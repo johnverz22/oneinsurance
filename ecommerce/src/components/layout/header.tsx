@@ -599,7 +599,7 @@ export function Header({
                     : 'text-white/90 hover:bg-white/15 hover:text-white dark:text-[var(--text-main)] dark:hover:bg-[#303232]'
                   : isActive
                     ? 'text-[#006838] underline underline-offset-8 decoration-2 font-bold dark:text-[#d0e3c8]'
-                    : 'text-[var(--text-main)] hover:bg-[#f1f2f0] hover:text-[#006838] dark:text-[var(--text-main)] dark:hover:bg-[#303232]',
+                    : 'text-[#006838] hover:bg-[#f1f2f0] dark:text-[var(--text-main)] dark:hover:bg-[#303232]',
                 isStuck ? 'focus-visible:outline-white' : 'focus-visible:outline-[#006838] dark:focus-visible:outline-white'
               )
               return isAnchor ? (
