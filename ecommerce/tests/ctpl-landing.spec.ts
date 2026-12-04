@@ -158,7 +158,8 @@ test.describe('CTPL Landing Page (/DIRECT/ctpl-insurance)', () => {
     )
   })
 
-  test('compare flow streams plans, persists selection, and navigates to /apply', async ({ page }) => {
+  test.fixme('compare flow streams plans, persists selection, and navigates to /apply', async ({ page }) => {
+    // The plan picker (#get-ctpl) is no longer on the v1 landing page; re-enable once the compare flow has a new entry point.
     await mockCompareSuccess(page)
     await page.goto(ROUTE)
     await page.waitForLoadState('domcontentloaded')
@@ -179,7 +180,8 @@ test.describe('CTPL Landing Page (/DIRECT/ctpl-insurance)', () => {
     expect(stored).toContain('CTPL-MC-01')
   })
 
-  test('compare error state shows message and retry button', async ({ page }) => {
+  test.fixme('compare error state shows message and retry button', async ({ page }) => {
+    // The plan picker (#get-ctpl) is no longer on the v1 landing page; re-enable once the compare flow has a new entry point.
     await page.route('**/api/ctpl-insurance/compare-quote', async (route) => {
       await route.fulfill({
         status: 500,

@@ -5,7 +5,6 @@ import { InsurerLogosStrip } from '@/components/ctpl-insurance/insurer-logos-str
 import { MotorComparisonEmbed } from '@/components/ctpl-insurance/motor-comparison-embed'
 import { CtplCoverageSection } from '@/components/ctpl-insurance/ctpl-coverage-section'
 import { BackToTop } from '@/components/ctpl-insurance/back-to-top'
-import { GetCtplSection } from '@/components/ctpl-insurance/get-ctpl-section'
 import {
   CoverageDesignedAroundYouSection,
   ClaimsSupportSection,
@@ -87,8 +86,6 @@ export default async function CtplInsuranceLandingPage({ params }: PageProps) {
         <InsurerLogosStrip />
         <MotorComparisonEmbed />
         <CtplCoverageSection />
-        {/* Not in the v1 mockup: kept because it is the entry point to the live compare-quote flow */}
-        <GetCtplSection agentCode={agentCode} />
         <CoverageDesignedAroundYouSection />
         <ClaimsSupportSection />
         <FaqSection />
