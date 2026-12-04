@@ -67,6 +67,7 @@ export default function AgentLandingPage() {
         agentCode={agentCode}
         currentProductSlug="home"
         productsLabel="Products"
+        cta={null}
       />
 
       <main id="main" tabIndex={-1} className="flex-1 focus:outline-hidden">
