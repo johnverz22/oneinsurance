@@ -18,6 +18,7 @@ This file configures Claude Code and other Anthropic AI assistants for working o
 - Step 5 Payment: `docs/design-specs/step-5-payment-design.md` & `docs/mockups/travel-step-5.html`
 - Policy Issuance: `docs/design-specs/policy-issuance-design.md` & `docs/mockups/travel-policy-issuance.html`
 - Policy Issued: `docs/design-specs/policy-issued-design.md` & `docs/mockups/travel-policy-issued.html`
+- CTPL Landing Implementation: `docs/design-specs/ctpl/ctpl-landing-implementation.md` (`/[agent-code]/ctpl-insurance`, `/[agent-code]/ctpl-insurance/apply`, gated by `NEXT_PUBLIC_PRODUCT_CTPL`, BFF `/api/ctpl-insurance/compare-quote` & `/api/ctpl-insurance/plans`, optional `NEXT_PUBLIC_MOTOR_COMPARISON_URL`)
 
 ## Useful Commands
 - `npm run dev`: Starts Next.js development server on port 3100

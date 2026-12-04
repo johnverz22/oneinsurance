@@ -1,28 +1,13 @@
-import { HoldingPage } from '@/components/holding-page'
-import { PRODUCT_FLAGS } from '@/lib/product-flags'
+import { redirect } from 'next/navigation'
+import { resolveAgentCode } from '@/lib/agent-code'
 
 export default async function MotorInsurancePage({
   params,
 }: {
   params: Promise<{ 'agent-code': string }>
 }) {
-  const { 'agent-code': agentCode } = await params
+  const { 'agent-code': rawAgentCode } = await params
+  const agentCode = resolveAgentCode(rawAgentCode)
 
-  if (!PRODUCT_FLAGS['motor-insurance']) {
-    return (
-      <HoldingPage
-        productSlug="motor-insurance"
-        productName="Motor Insurance"
-        agentCode={agentCode}
-      />
-    )
-  }
-
-  return (
-    <HoldingPage
-      productSlug="motor-insurance"
-      productName="Motor Insurance"
-      agentCode={agentCode}
-    />
-  )
+  redirect(`/${agentCode}/ctpl-insurance`)
 }

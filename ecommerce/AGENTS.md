@@ -104,6 +104,12 @@ The application communicates with the One Insurance Backend through Next.js App 
 5. **Strict TypeScript**: Never use `any` unless required by legacy third-party payloads. Define schemas with `zod`.
 6. **Sticky header CTA**: Once scrolled, `.travel-header.is-stuck` turns green and forces every link/button to white text (`globals.css` ~line 762). Any header CTA other than white text on the green bar (i.e. the primary pill, e.g. "Get a quote" / "Apply now") MUST carry the `travel-header__cta` class so it gets the white-background/green-text treatment in light mode and green/white in dark mode. Configure it via the `Header` `cta` prop (`{ label, href }`) — do not hardcode anchor-specific selectors like `a[href$="#trip-search"]` in the stylesheet.
 7. **Error pages**: All HTTP error states share one template — `ErrorPage` in `src/components/error-page.tsx` (shared `Header`/`Footer`, centered code + heading + copy + "Back to home"/"Get in touch" actions). Per-code copy lives in `src/lib/error-pages.ts`; add/adjust copy there, never inline. Wired into `app/not-found.tsx` (404 + unmatched URLs), `app/error.tsx` and `app/global-error.tsx` (500), `app/forbidden.tsx` (403) and `app/unauthorized.tsx` (401 — both require `experimental.authInterrupts` in `next.config.ts`, already enabled). Preview every code at `/errors` or `/errors/<code>`; unknown codes return the real 404.
+8. **CTPL Insurance Landing (`/[agent-code]/ctpl-insurance`)**:
+   - **Routes**: `src/app/[agent-code]/ctpl-insurance/page.tsx` (landing page) and `src/app/[agent-code]/ctpl-insurance/apply/page.tsx` (placeholder until the apply flow ships).
+   - **Feature Flag**: `NEXT_PUBLIC_PRODUCT_CTPL` (in `src/lib/product-flags.ts`; keep `false` in production until the apply flow ships).
+   - **BFF Routes**: `POST /api/ctpl-insurance/compare-quote` (validates `vehicleClass` with Zod, resolves `agentCode` server-side, forwards with `BACKEND_TOKEN`) and `GET /api/ctpl-insurance/plans?cacheKey=` (retries transient upstream failures).
+   - **Client State & Streaming**: `useCtplCompare` (`src/hooks/use-ctpl-compare.ts`) streams plans via Echo channel `.insurance.plan.received`; `useCtplInsuranceStore` (`src/store/ctpl-insurance-store.ts`) persists selection to `sessionStorage` (`ctpl-insurance-storage-v2`).
+   - **Optional Env**: `NEXT_PUBLIC_MOTOR_COMPARISON_URL` overrides the embedded IFRC motor comparison iframe URL.
 
 
 <!-- BEGIN:nextjs-agent-rules -->

@@ -320,6 +320,7 @@ export function Header({
   const basePath = `/${agentCode}/${activeSlug}`
   const homePath = `/${agentCode}/travel-insurance`
   const isHomePage = pathname === homePath || pathname === `${homePath}/`
+  const isCurrentLanding = pathname === basePath || pathname === `${basePath}/`
   const isLanding = !currentStep || currentStep === 1
   const isTravelJourney = !isLanding && isTravelLanding
 
@@ -337,8 +338,8 @@ export function Header({
 
   const rawNavItems = customNavItems || defaultNavItems
   const navItems = rawNavItems.map((item) => {
-    if (!isHomePage && item.href.startsWith('#') && item.href !== '#footer') {
-      return { ...item, href: `${homePath}${item.href}` }
+    if (!isHomePage && !isCurrentLanding && item.href.startsWith('#') && item.href !== '#footer') {
+      return { ...item, href: `${basePath}${item.href}` }
     }
     return item
   })
@@ -366,7 +367,7 @@ export function Header({
 
   // Scroll-spy for landing navigation links
   useEffect(() => {
-    if (!isLanding || !isTravelLanding) return
+    if (!isLanding || (!isTravelLanding && !customNavItems?.length)) return
     const sectionIds = ['coverage', 'how-it-works', 'faqs']
     const observer = new IntersectionObserver(
       (entries) => {
@@ -383,7 +384,7 @@ export function Header({
       if (el) observer.observe(el)
     })
     return () => observer.disconnect()
-  }, [isLanding, isTravelLanding])
+  }, [isLanding, isTravelLanding, customNavItems])
 
   // Focus trap, body scroll lock, and Escape listener for mobile menu
   useEffect(() => {
@@ -660,7 +661,7 @@ export function Header({
               href={cta?.href ?? `${homePath}#trip-search`}
               onClick={cta ? undefined : handleGetQuoteClick}
               className={cn(
-                'travel-header__cta inline-flex min-h-10 sm:min-h-11 items-center justify-center rounded-full sm:rounded-md px-3.5 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 shadow-xs',
+                'travel-header__cta inline-flex min-h-10 sm:min-h-11 items-center justify-center rounded-md px-3.5 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 shadow-xs',
                 isStuck
                   ? 'bg-white text-[#006838] hover:bg-[#f1f2f0] active:bg-[#dfe7df] focus-visible:outline-white dark:bg-[#006838] dark:text-white dark:hover:bg-[#00552e] dark:focus-visible:outline-white font-bold'
                   : 'bg-[#006838] text-white hover:bg-[#00552e] active:bg-[#004525] focus-visible:outline-[#006838] dark:focus-visible:outline-white'

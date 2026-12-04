@@ -47,3 +47,6 @@ yarn-error.log*
 deploy.sh
 deploy-stage.sh
 dev_john
+# Test artifacts
+test-results/
+playwright-report/
