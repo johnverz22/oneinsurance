@@ -304,6 +304,8 @@ interface HeaderProps {
   cta?: NavMenuItem | null
   /** Element id the landing CTA stays hidden until scrolled fully past (e.g. the hero form). */
   ctaRevealPast?: string
+  /** Force the CTA to use white-bg/green-text even before the navbar turns green (use when the hero is already dark/coloured). */
+  ctaInverted?: boolean
   onOpenRetrieveModal?: () => void
   onEditTrip?: () => void
 }
@@ -317,6 +319,7 @@ export function Header({
   productsLabel,
   cta,
   ctaRevealPast,
+  ctaInverted = false,
   onOpenRetrieveModal,
   onEditTrip,
 }: HeaderProps) {
@@ -732,7 +735,7 @@ export function Header({
               onClick={cta ? undefined : handleGetQuoteClick}
               className={cn(
                 'travel-header__cta inline-flex min-h-10 sm:min-h-11 items-center justify-center rounded-md px-3.5 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 shadow-xs',
-                isStuck
+                isStuck || ctaInverted
                   ? 'bg-white text-[#006838] hover:bg-[#f1f2f0] active:bg-[#dfe7df] focus-visible:outline-white dark:bg-[#006838] dark:text-white dark:hover:bg-[#00552e] dark:focus-visible:outline-white font-bold'
                   : 'bg-[#006838] text-white hover:bg-[#00552e] active:bg-[#004525] focus-visible:outline-[#006838] dark:focus-visible:outline-white'
               )}

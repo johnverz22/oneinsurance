@@ -72,6 +72,7 @@ export default async function AgentApplicationPage() {
         productsLabel="Products"
         customNavItems={NAV_ITEMS}
         cta={{ label: 'Apply now', href: '/agent-application#application' }}
+        ctaInverted
       />
 
       <main id="main" className="flex-1">
