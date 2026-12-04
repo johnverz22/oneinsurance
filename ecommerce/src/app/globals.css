@@ -928,19 +928,19 @@ select.ui-form-field {
 }
 .travel-header.is-stuck a.travel-header__cta {
   background-color: #ffffff;
-  color: #006838;
+  color: #006838 !important;
 }
 .travel-header.is-stuck a.travel-header__cta:hover {
   background-color: #f1f2f0;
-  color: #00552e;
+  color: #00552e !important;
 }
 .dark .travel-header.is-stuck a.travel-header__cta {
   background-color: #006838;
-  color: #ffffff;
+  color: #ffffff !important;
 }
 .dark .travel-header.is-stuck a.travel-header__cta:hover {
   background-color: #00552e;
-  color: #ffffff;
+  color: #ffffff !important;
 }
 .travel-header.is-stuck button[aria-controls='mobile-navigation'] {
   border-color: #d0e3c873;
