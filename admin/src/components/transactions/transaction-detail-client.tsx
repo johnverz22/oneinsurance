@@ -1,5 +1,6 @@
 'use client'
 
+import { useState } from 'react'
 import Link from 'next/link'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft } from 'lucide-react'
@@ -11,46 +12,13 @@ import { SummaryCardsSkeleton } from '@/components/ui/summary-card'
 import { TransactionSummaryCards } from '@/components/transactions/transaction-summary-cards'
 import { useAuthFetch } from '@/hooks/use-auth-fetch'
 import { useHasHydrated, useIsAuthenticated } from '@/store/admin-auth-store'
-import { exportToCSV } from '@/lib/export-to-csv'
+import { downloadExport } from '@/lib/download-export'
 import {
   buildTransactionSummary,
-  formatTimestamp,
   toPolicyPdfData,
   type TransactionSummary,
 } from '@/lib/transaction-summary'
 import { txStatus, type Transaction } from '@/lib/transactions'
-
-/** Flatten the summary into a single CSV row (one record per download). */
-function summaryToCsvRow(s: TransactionSummary): Record<string, unknown> {
-  const fmtAmount = (v: unknown) => {
-    if (v === null || v === undefined || v === '') return ''
-    const n = Number(v)
-    return Number.isFinite(n) ? n.toFixed(2) : String(v)
-  }
-  return {
-    policy_number: s.policyNumber ?? '',
-    proposal_number: s.proposalNumber ?? '',
-    certificate_number: s.certificateNumber ?? '',
-    plan: s.plan,
-    product: s.product,
-    insurer: s.insurer,
-    policy_holder: s.holderName,
-    trip_route: s.tripRoute,
-    travel_dates: s.travelDates,
-    trip_type: s.travelType,
-    travellers: s.travellers.map((t) => t.name).join('; '),
-    payment_reference: s.referenceId,
-    amount: fmtAmount(s.amount),
-    currency: s.currencyCode,
-    payment_method: s.method,
-    payment_status: s.rawStatus,
-    payment_timestamp: formatTimestamp(s.timestamp),
-    net_commission: fmtAmount(s.rawNetCommission),
-    agent: s.agentName ?? '',
-    agent_code: s.agentCode,
-    add_ons: s.addonItems.map((a) => a.name).join('; '),
-  }
-}
 
 async function downloadPdf(summary: TransactionSummary) {
   try {
@@ -67,6 +35,7 @@ export function TransactionDetailClient({ id }: { id: string }) {
   const hasHydrated = useHasHydrated()
   const isAuthenticated = useIsAuthenticated()
   const enabled = hasHydrated && isAuthenticated
+  const [isExporting, setIsExporting] = useState(false)
 
   const { data: tx, isLoading, isError } = useQuery<Transaction>({
     queryKey: ['admin-transaction', id],
@@ -80,6 +49,24 @@ export function TransactionDetailClient({ id }: { id: string }) {
   })
 
   const summary = tx ? buildTransactionSummary(tx, id) : null
+
+  async function handleExportCsv() {
+    if (!summary) return
+    setIsExporting(true)
+    try {
+      const identifier = summary.proposalNumber ?? id
+      const result = await downloadExport(
+        authFetch,
+        `/api/admin/transactions/${encodeURIComponent(identifier)}/export`,
+        `transaction-${identifier}.csv`
+      )
+      if (!result.ok) {
+        toast.error(result.message)
+      }
+    } finally {
+      setIsExporting(false)
+    }
+  }
 
   return (
     <>
@@ -108,6 +95,7 @@ export function TransactionDetailClient({ id }: { id: string }) {
               <StatusPill status={txStatus(tx)} />
               <ExportMenu
                 label="Download transaction"
+                disabled={isExporting}
                 items={[
                   {
                     id: 'pdf',
@@ -117,11 +105,7 @@ export function TransactionDetailClient({ id }: { id: string }) {
                   {
                     id: 'csv',
                     label: 'CSV',
-                    onSelect: () =>
-                      exportToCSV(
-                        [summaryToCsvRow(summary)],
-                        `transaction-${summary.policyNumber ?? id}.csv`
-                      ),
+                    onSelect: () => void handleExportCsv(),
                   },
                 ]}
               />

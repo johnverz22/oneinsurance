@@ -18,7 +18,7 @@ import { Modal } from '@/components/ui/modal'
 import { Skeleton } from '@/components/ui/skeleton'
 import { SummaryCardsSkeleton } from '@/components/ui/summary-card'
 import { TransactionSummaryCards } from '@/components/transactions/transaction-summary-cards'
-import { buildTransactionSummary } from '@/lib/transaction-summary'
+import { buildTransactionSummary, toPolicyPdfData } from '@/lib/transaction-summary'
 import { DateRangeField, type DateRange } from '@/components/ui/date-range-field'
 import { downloadExport } from '@/lib/download-export'
 import { extractApiError } from '@/lib/api-error'
@@ -481,6 +481,7 @@ function CaseDetailDialog({
   const isAuthenticated = useIsAuthenticated()
   const enabled =
     hasHydrated && isAuthenticated && transactionId !== null && !!transactionId
+  const [isExporting, setIsExporting] = useState(false)
 
   const { data: rawData, isLoading, isError } = useQuery<Transaction>({
     queryKey: ['admin-transaction', transactionId],
@@ -498,12 +499,68 @@ function CaseDetailDialog({
     summary.policyNumber ?? (transactionId ? `Case #${transactionId}` : 'Case details')
   const status = summary.status
 
+  async function handleExportPdf() {
+    if (!rawData) return
+    setIsExporting(true)
+    try {
+      const { downloadCoverageSummary } = await import('@/lib/generate-policy-pdfs')
+      await downloadCoverageSummary(toPolicyPdfData(summary))
+    } catch (err) {
+      console.error('Case PDF failed:', err)
+      toast.error('We could not create the PDF. Please try again.')
+    } finally {
+      setIsExporting(false)
+    }
+  }
+
+  async function handleExportCsv() {
+    if (!rawData || !transactionId) return
+    setIsExporting(true)
+    try {
+      const identifier = summary.proposalNumber ?? String(transactionId)
+      const result = await downloadExport(
+        authFetch,
+        `/api/admin/transactions/${encodeURIComponent(identifier)}/export`,
+        `transaction-${identifier}.csv`
+      )
+      if (!result.ok) {
+        toast.error(result.message)
+      }
+    } finally {
+      setIsExporting(false)
+    }
+  }
+
   return (
     <Modal
       open={transactionId !== null}
       onClose={onClose}
       title={headerTitle}
-      headerRight={status ? <StatusPill status={status} /> : undefined}
+      headerRight={
+        status || rawData ? (
+          <div className="flex items-center gap-2">
+            {status && <StatusPill status={status} />}
+            {rawData && (
+              <ExportMenu
+                label="Download case"
+                disabled={isExporting}
+                items={[
+                  {
+                    id: 'pdf',
+                    label: 'PDF',
+                    onSelect: () => void handleExportPdf(),
+                  },
+                  {
+                    id: 'csv',
+                    label: 'CSV',
+                    onSelect: () => void handleExportCsv(),
+                  },
+                ]}
+              />
+            )}
+          </div>
+        ) : undefined
+      }
       className="sm:max-w-2xl lg:max-w-5xl xl:max-w-6xl"
     >
       {isLoading ? (

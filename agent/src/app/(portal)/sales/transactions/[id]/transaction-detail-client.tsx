@@ -14,14 +14,12 @@ import {
   Download,
   XCircle,
 } from 'lucide-react'
-import { escapeCsvCell } from '@/lib/export-to-csv'
 import type { LucideIcon } from 'lucide-react'
 import { formatCurrency } from '@/lib/utils'
 import { useAuthFetch } from '@/hooks/use-auth-fetch'
 import { StatusBadge } from '@/components/ui/status-badge'
 import type { BadgeVariant } from '@/components/ui/status-badge'
 import type { PolicyDocData } from '@/utils/generate-policy-pdfs'
-import { useAgentUser } from '@/store/agent-auth-store'
 import { toast } from 'sonner'
 
 // ─── Formatters ─────────────────────────────────────────────────────────────
@@ -100,64 +98,6 @@ function formatTravelDates(start?: string | null, end?: string | null): string {
   return days && days > 0 ? `${range} (${days} days)` : range
 }
 
-function parseDisplayDate(value?: string | null): Date | null {
-  if (!value) return null
-  const raw = String(value).trim()
-  const dateOnly = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/)
-  if (dateOnly) {
-    return new Date(
-      Number(dateOnly[1]),
-      Number(dateOnly[2]) - 1,
-      Number(dateOnly[3])
-    )
-  }
-  const normalized = raw.includes('T') ? raw : raw.replace(' ', 'T')
-  const date = new Date(normalized)
-  return isNaN(date.getTime()) ? null : date
-}
-
-function exportDateParts(value?: string | null): {
-  date: string
-  dateLabel: string
-  time: string
-} {
-  const raw = rawText(value) || 'Not available'
-  const date = parseDisplayDate(value)
-  if (!date) return { date: raw, dateLabel: raw, time: 'Not available' }
-  const yyyy = date.getFullYear()
-  const mm = String(date.getMonth() + 1).padStart(2, '0')
-  const dd = String(date.getDate()).padStart(2, '0')
-  return {
-    date: `${yyyy}-${mm}-${dd}`,
-    dateLabel: date.toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    }),
-    time: date.toLocaleTimeString('en-US', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: true,
-    }),
-  }
-}
-
-function formatCompactTravelDates(
-  start?: string | null,
-  end?: string | null
-): string {
-  if (!start && !end) return 'Not available'
-  if (!start || !end) return formatDateOnly(start ?? end)
-  const startYear = rawText(start).slice(0, 4)
-  const endYear = rawText(end).slice(0, 4)
-  const sameYear = !!startYear && startYear === endYear
-  const startLabel = formatDateOnly(start)
-  const startCompact = sameYear
-    ? startLabel.replace(/, \d{4}$/, '')
-    : startLabel
-  return `${startCompact} – ${formatDateOnly(end)}`
-}
-
 function fullName(person: any): string {
   if (!person) return 'Not available'
   return (
@@ -198,22 +138,6 @@ function rawText(...values: unknown[]): string {
     if (typeof value === 'number' && Number.isFinite(value)) return String(value)
   }
   return ''
-}
-
-function toFiniteNumber(value: unknown): number | null {
-  if (typeof value === 'number') return Number.isFinite(value) ? value : null
-  if (typeof value === 'string') {
-    const cleaned = value.replace(/[^0-9.-]/g, '')
-    if (!cleaned || cleaned === '-' || cleaned === '.') return null
-    const num = Number(cleaned)
-    return Number.isFinite(num) ? num : null
-  }
-  return null
-}
-
-function exportAmount(value: unknown): string {
-  const num = toFiniteNumber(value)
-  return num == null ? '0.00' : num.toFixed(2)
 }
 
 function firstText(...values: unknown[]): string {
@@ -399,31 +323,49 @@ function CopyReference({ value, label }: { value: string; label: string }) {
 }
 
 function DownloadMenu({
+  authFetch,
   docData,
-  rows,
+  proposalNumber,
   fileBase,
 }: {
+  authFetch: ReturnType<typeof useAuthFetch>
   docData: PolicyDocData | null
-  rows: Array<[string, string]>
+  proposalNumber: string | null
   fileBase: string
 }) {
   const [busy, setBusy] = useState(false)
   const ready = docData !== null
 
-  const downloadCsv = () => {
-    const csv = [
-      'Field,Value',
-      ...rows.map(([f, v]) => `${escapeCsvCell(f)},${escapeCsvCell(v)}`),
-    ].join('\r\n')
-    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `transaction-${fileBase}.csv`
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    URL.revokeObjectURL(url)
+  const downloadCsvFromApi = async () => {
+    const identifier = proposalNumber ?? fileBase
+    setBusy(true)
+    try {
+      const res = await authFetch(
+        `/api/transactions/${encodeURIComponent(identifier)}/export`
+      )
+      if (!res.ok) {
+        const json = await res.json().catch(() => null)
+        toast.error(json?.message ?? 'Transaction not found')
+        return
+      }
+      const name =
+        /filename="?([^";]+)"?/.exec(
+          res.headers.get('Content-Disposition') ?? ''
+        )?.[1] ?? `transaction-${identifier}.csv`
+      const url = URL.createObjectURL(await res.blob())
+      const a = document.createElement('a')
+      a.href = url
+      a.download = name
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      console.error('Transaction CSV failed:', err)
+      toast.error('We could not download the CSV. Please try again.')
+    } finally {
+      setBusy(false)
+    }
   }
 
   const downloadPdf = async () => {
@@ -472,10 +414,10 @@ function DownloadMenu({
         </button>
         <button
           type="button"
-          disabled={!ready}
+          disabled={!ready || busy}
           onClick={(e) => {
-            downloadCsv()
             close(e.currentTarget)
+            void downloadCsvFromApi()
           }}
           className={itemCls}
         >
@@ -569,7 +511,6 @@ function groupCoverages(coverages: any[]) {
 
 export function TransactionDetailClient({ id }: { id: string }) {
   const authFetch = useAuthFetch()
-  const agentUser = useAgentUser()
   const { data, isLoading, isError } = useQuery({
     queryKey: ['transaction', id],
     queryFn: async () => {
@@ -682,11 +623,6 @@ export function TransactionDetailClient({ id }: { id: string }) {
     pdTravellers.map((t) => rawText(t?.certificate_number)).find(Boolean) ||
     null
 
-  const policyStatusLabel =
-    policyNumber || certificateNumber || pd?.issued_at || pd?.policy_no
-      ? 'Issued'
-      : 'Not issued'
-
   const plan = titleCase(
     firstText(pd.plan?.name, tx?.plan_name, pd.CarrierPlanCode, pd.PlanCode)
   )
@@ -767,16 +703,11 @@ export function TransactionDetailClient({ id }: { id: string }) {
     tx?.merchant_transaction_id ?? tx?.payment_id ?? String(tx?.id ?? id)
   const amount = tx?.amount ?? tx?.premium ?? pd.premium?.amount
   const method = rawText(tx?.payment_brand, tx?.payment_method) || 'Not available'
-  const paymentChannel =
-    rawText(tx?.payment_channel, tx?.channel, tx?.payment_method) ||
-    'Not available'
   const currencyCode = rawText(tx?.currency, pd?.premium?.currency) || 'PHP'
   const netCommission =
     tx?.net_commission ??
     tx?.commission_log?.net_commission ??
     tx?.commission_log?.agent_commission
-  const premiumNumber = toFiniteNumber(amount)
-  const commissionNumber = toFiniteNumber(netCommission) ?? 0
   const rawStatus =
     tx?.transaction_status || tx?.payment_status || tx?.status || 'pending'
   const timestamp = tx?.transaction_date ?? tx?.created_at ?? pd.issued_at ?? null
@@ -896,85 +827,6 @@ export function TransactionDetailClient({ id }: { id: string }) {
 
   const displayTitle = policyNumber || 'Not available'
 
-  const exportDate = exportDateParts(timestamp)
-  const compactTravelDates = formatCompactTravelDates(pdfDeparture, pdfReturn)
-  const agentCode =
-    rawText(tx?.agent_code_used, agentUser?.agent_code) || 'Not available'
-  const partnerCode =
-    rawText(tx?.partner_code, tx?.agent_code_used, agentUser?.agent_code) ||
-    'Not available'
-
-  const exportRows: Array<[string, string]> = [
-    ['id', String(tx?.id ?? id)],
-    ['payment', String(referenceId)],
-    ['policy', policyNumber || 'Not available'],
-    ['certificate', certificateNumber || 'N/A'],
-    ['holder', holderName],
-    ['product', product],
-    ['plan', plan],
-    ['premium', formatCurrency(premiumNumber ?? 0, currencyCode)],
-    ['premium amount', exportAmount(amount)],
-    ['commission', formatCurrency(commissionNumber, currencyCode)],
-    ['commission amount', exportAmount(netCommission)],
-    ['currency', currencyCode],
-    ['status', titleCase(rawStatus)],
-    ['date', exportDate.date],
-    ['date label', exportDate.dateLabel],
-    ['time', exportDate.time],
-    ['payment channel', paymentChannel],
-    ['method', method],
-    [
-      'agent',
-      rawText(agentUser?.name, tx?.agent_name, tx?.agent?.name) ||
-        'Not available',
-    ],
-    ['agent code', agentCode],
-    ['route', tripRoute],
-    ['travellers', travellerSummary],
-  ]
-
-  const pushTravellerRows = (prefix: string) => {
-    travellers.forEach((traveller, index) => {
-      exportRows.push(
-        [`${prefix}${index}.name`, traveller.name],
-        [`${prefix}${index}.birthday`, traveller.birthdayRaw],
-        [`${prefix}${index}.gender`, traveller.gender],
-        [`${prefix}${index}.type`, traveller.type]
-      )
-    })
-  }
-  pushTravellerRows('traveller details.')
-
-  exportRows.push(
-    ['partner code', partnerCode],
-    ['timestamp', formatTimestamp(timestamp)],
-    ['policy details.policy status', policyStatusLabel],
-    ['policy details.provider', insurer],
-    ['policy details.proposal', proposalNumber || 'Not available'],
-    ['policy details.insured', holderName],
-    ['policy details.trip route', tripRoute],
-    ['policy details.return destination', returnDestination],
-    ['policy details.travel dates', compactTravelDates],
-    ['policy details.duration', pdfDuration || 'Not available'],
-    ['policy details.travellers', travellerSummary]
-  )
-  pushTravellerRows('policy details.traveller details.')
-
-  coverageGroups.forEach((group) => {
-    group.items.forEach((item, index) => {
-      exportRows.push(
-        [`policy details.coverage.${group.name}.${index}.0`, item.name],
-        [`policy details.coverage.${group.name}.${index}.1`, item.limit]
-      )
-    })
-  })
-  addonItems.forEach((item, index) => {
-    exportRows.push(
-      [`policy details.add ons.${index}.0`, item.name],
-      [`policy details.add ons.${index}.1`, item.limit]
-    )
-  })
-
   return (
     <div>
       <Link
@@ -1002,8 +854,9 @@ export function TransactionDetailClient({ id }: { id: string }) {
             label={titleCase(rawStatus)}
           />
           <DownloadMenu
+            authFetch={authFetch}
             docData={pdfDocData}
-            rows={exportRows}
+            proposalNumber={proposalNumber}
             fileBase={String(referenceId)}
           />
         </div>

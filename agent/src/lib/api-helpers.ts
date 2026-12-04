@@ -55,3 +55,60 @@ export function unauthorized(req: NextRequest): NextResponse {
     { status: 401, headers: buildApiHeaders(req) }
   )
 }
+
+/**
+ * Stream a binary/file download (e.g. CSV) from the upstream API through the BFF,
+ * preserving Content-Type and Content-Disposition without parsing or re-encoding.
+ */
+export async function proxyFileDownload(
+  req: NextRequest,
+  upstreamPath: string
+): Promise<Response> {
+  const token = getAuthToken(req)
+  if (!token) return unauthorized(req)
+
+  const url = `${BASE_URL}${upstreamPath}${req.nextUrl.search}`
+
+  try {
+    const upstream = await fetch(url, {
+      headers: {
+        Authorization: token,
+        Accept: 'text/csv, application/json',
+      },
+      cache: 'no-store',
+    })
+
+    if (!upstream.ok) {
+      const raw = await upstream.text()
+      let body: unknown = { success: false, message: 'Export failed' }
+      try {
+        body = JSON.parse(raw)
+      } catch {
+        if (raw) body = { success: false, message: raw }
+      }
+      return NextResponse.json(body, {
+        status: upstream.status,
+        headers: buildApiHeaders(req),
+      })
+    }
+
+    const headers = new Headers(buildApiHeaders(req))
+    headers.set(
+      'Content-Type',
+      upstream.headers.get('Content-Type') ?? 'text/csv; charset=UTF-8'
+    )
+    headers.set('Cache-Control', 'no-store')
+    const disposition = upstream.headers.get('Content-Disposition')
+    if (disposition) headers.set('Content-Disposition', disposition)
+
+    return new Response(upstream.body, {
+      status: upstream.status,
+      headers,
+    })
+  } catch {
+    return NextResponse.json(
+      { success: false, message: 'Export failed' },
+      { status: 500, headers: buildApiHeaders(req) }
+    )
+  }
+}
