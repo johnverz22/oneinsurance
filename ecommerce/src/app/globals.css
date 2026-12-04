@@ -950,11 +950,28 @@ select.ui-form-field {
   border-color: #d0e3c84d;
 }
 .travel-header.is-stuck :is(.travel-products-menu, .travel-products-menu__arrow) {
-  color: #f4f5f2;
+  /* Dropdown is always a floating card — reset to card colors regardless of sticky state */
+  color: var(--text-main);
+  background: var(--card);
+  border-color: var(--border);
+}
+.dark .travel-header.is-stuck :is(.travel-products-menu, .travel-products-menu__arrow) {
+  color: var(--text-main);
   background: var(--header);
   border-color: var(--field-border);
 }
+.travel-header.is-stuck .travel-products-menu a {
+  color: var(--text-main);
+}
+.travel-header.is-stuck .travel-products-menu a:hover {
+  background-color: var(--subtle);
+  color: var(--text-main);
+}
 .travel-header.is-stuck .travel-products-menu a[aria-current='page'] {
+  color: var(--primary);
+  background: var(--subtle);
+}
+.dark .travel-header.is-stuck .travel-products-menu a[aria-current='page'] {
   color: #d0e3c8;
   background: #d0e3c81f;
 }
