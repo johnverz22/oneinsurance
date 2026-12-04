@@ -61,7 +61,15 @@ export function useIssueQuoteRequest() {
       }
 
       if (!result.data?.policy_no) {
-        // Issued but no policy_no yet — insurer may still be processing
+        // Backend acknowledged the request but hasn't recorded the policy_no yet
+        // (e.g. Malayan is still processing). Treat as a retryable transient failure
+        // so the issuance page keeps retrying rather than navigating to /policy
+        // with an empty policy number.
+        console.warn('[issue-quote] success:true but no policy_no — treating as still processing', result)
+        throw new IssueQuoteError(
+          result.message || 'Your policy is still being processed by the insurer.',
+          202
+        )
       }
 
       return result

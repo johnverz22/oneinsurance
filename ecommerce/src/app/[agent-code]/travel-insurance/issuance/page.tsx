@@ -27,6 +27,7 @@ import { formatAmount } from '@/utils/currency'
 import { getPrincipal } from '@/utils/traveller-form'
 import { cn } from '@/lib/utils'
 import { resolveAgentCode } from '@/lib/agent-code'
+import { recoverIssuedPolicy } from '@/utils/proposal-loader'
 
 type Stage = 'verifying' | 'issuing' | 'pending' | 'rejected' | 'unknown' | 'issueError' | 'noPayment' | 'noSession'
 
@@ -34,8 +35,8 @@ type Stage = 'verifying' | 'issuing' | 'pending' | 'rejected' | 'unknown' | 'iss
 // before falling back to the manual "Check payment status" button.
 const POLL_ATTEMPTS = 30
 const POLL_DELAY_MS = 3000
-const ISSUE_ATTEMPTS = 4
-const ISSUE_RETRY_DELAY_MS = 5000
+const ISSUE_ATTEMPTS = 6  // Increased from 4 to give Malayan more time
+const ISSUE_RETRY_BASE_DELAY_MS = 5000  // Base delay, increases per attempt
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 export default function PolicyIssuancePage() {
@@ -151,10 +152,22 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
         const status = err instanceof IssueQuoteError ? err.status : undefined
         const permanent = !!status && status >= 400 && status < 500 && ![400, 408, 429].includes(status)
         if (permanent || i === ISSUE_ATTEMPTS) {
+          // Final attempt: check if the policy was issued despite timeouts
+          if (proposalNo && alive.current) {
+            console.log('[issuance] attempting recovery probe for', proposalNo)
+            const recoveredPolicyNo = await recoverIssuedPolicy(proposalNo, paidTxn)
+            if (recoveredPolicyNo) {
+              console.log('[issuance] ✓ recovery successful, policy_no:', recoveredPolicyNo)
+              return goToPolicy()
+            }
+            console.log('[issuance] recovery probe found no issued policy')
+          }
           setError(err instanceof Error ? err.message : 'We couldn\u2019t create your policy this time.')
           return setStage('issueError')
         }
-        await sleep(ISSUE_RETRY_DELAY_MS * i)
+        // Longer delays for later attempts (5s, 10s, 15s, 20s, 30s, 40s → ~2min total)
+        const delay = i <= 2 ? ISSUE_RETRY_BASE_DELAY_MS * i : ISSUE_RETRY_BASE_DELAY_MS * (i + 1)
+        await sleep(delay)
         if (!alive.current) return
         setIssueTry(i + 1)
       }

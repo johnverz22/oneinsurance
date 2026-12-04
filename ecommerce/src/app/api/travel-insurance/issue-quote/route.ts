@@ -5,10 +5,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 // Per-attempt cap so a hung IGW connection becomes a retryable failure
 // instead of stalling the whole retry loop forever.
-const ATTEMPT_TIMEOUT_MS = 20_000
+const ATTEMPT_TIMEOUT_MS = 30_000
 // Total wall-clock cap per request; the client retries the whole call, so
 // the server must not stack long timeouts on top of that.
-const TOTAL_BUDGET_MS = 45_000
+const TOTAL_BUDGET_MS = 90_000
 
 /**
  * POST /api/travel-insurance/issue-quote
@@ -96,12 +96,34 @@ export async function POST(req: NextRequest) {
     try {
       const response = await axios.post(url, requestBody, { headers, timeout: ATTEMPT_TIMEOUT_MS })
 
+      // Log successful responses to debug Malayan timing issues
+      if (response.data?.success !== false && response.data?.data?.policy_no) {
+        console.log(
+          '[issue-quote] ✓ policy issued',
+          JSON.stringify({
+            proposal: body.proposal_number,
+            policy_no: response.data.data.policy_no,
+            attempt,
+            elapsed_ms: Date.now() - startedAt,
+          })
+        )
+      }
+
       if (response.data?.success !== false) {
         return NextResponse.json(response.data, { status: 200 })
       }
 
       // 200 but success:false — IGW hasn't recorded the payment yet or is
       // still processing. Wait and retry on the same schedule as a 400.
+      console.log(
+        '[issue-quote] success:false response',
+        JSON.stringify({
+          proposal: body.proposal_number,
+          attempt,
+          elapsed_ms: Date.now() - startedAt,
+          message: response.data?.message,
+        })
+      )
       failStatus = 200
       failData = response.data
       failMessage = response.data?.message || 'Issuance is still in progress'
@@ -113,6 +135,19 @@ export async function POST(req: NextRequest) {
       failStatus = error.response?.status ?? 0 // 0 = network failure / timeout — no response at all
       failData = error.response?.data
       failMessage = failData?.message || error.message || 'Issue quote failed'
+
+      console.log(
+        '[issue-quote] attempt failed',
+        JSON.stringify({
+          proposal: body.proposal_number,
+          attempt,
+          elapsed_ms: Date.now() - startedAt,
+          status: failStatus,
+          message: failMessage,
+          data: failData,
+          is_timeout: error.code === 'ECONNABORTED',
+        })
+      )
 
 
       // 400: payment not yet recorded by IGW — wait and retry

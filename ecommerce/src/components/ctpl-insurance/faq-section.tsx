@@ -39,14 +39,34 @@ function FaqDetailsItem({
   )
 }
 
-export function FaqSection() {
+interface FaqFooterLink {
+  label: string
+  href: string
+  external?: boolean
+}
+
+interface FaqSectionProps {
+  faqs?: CtplFaqItem[]
+  subtitle?: string
+  footerLink?: FaqFooterLink
+}
+
+export function FaqSection({
+  faqs = CTPL_FAQS,
+  subtitle = 'Find answers about basic CTPL coverage, proof of insurance, and what to do if you need to make a claim.',
+  footerLink = {
+    label: 'Read the Insurance Commission’s CTPL FAQs',
+    href: 'https://site.insurance.gov.ph/faqs/',
+    external: true,
+  },
+}: FaqSectionProps) {
   const [hashId, setHashId] = useState<string>('')
 
   useEffect(() => {
     if (typeof window === 'undefined') return
     const syncHash = () => {
       const hash = window.location.hash.replace('#', '')
-      if (hash && CTPL_FAQS.some((f) => f.id === hash)) {
+      if (hash && faqs.some((f) => f.id === hash)) {
         setHashId(hash)
         window.setTimeout(() => {
           const el = document.getElementById(hash)
@@ -61,11 +81,11 @@ export function FaqSection() {
       window.cancelAnimationFrame(rafId)
       window.removeEventListener('hashchange', syncHash)
     }
-  }, [])
+  }, [faqs])
 
-  const splitIndex = Math.ceil(CTPL_FAQS.length / 2)
-  const col1Faqs = CTPL_FAQS.slice(0, splitIndex)
-  const col2Faqs = CTPL_FAQS.slice(splitIndex)
+  const splitIndex = Math.ceil(faqs.length / 2)
+  const col1Faqs = faqs.slice(0, splitIndex)
+  const col2Faqs = faqs.slice(splitIndex)
 
   return (
     <section
@@ -84,7 +104,7 @@ export function FaqSection() {
           Frequently asked questions
         </h2>
         <p className="mt-4 max-w-2xl text-base leading-7 text-[var(--text-sub)] dark:text-[var(--text-sub)]">
-          Find answers about basic CTPL coverage, proof of insurance, and what to do if you need to make a claim.
+          {subtitle}
         </p>
 
         <div className="mt-9 grid items-start gap-x-8 lg:grid-cols-2 lg:gap-x-12">
@@ -109,12 +129,12 @@ export function FaqSection() {
         </div>
 
         <a
-          href="https://site.insurance.gov.ph/faqs/"
-          target="_blank"
-          rel="noopener noreferrer"
+          href={footerLink.href}
+          target={footerLink.external ? '_blank' : undefined}
+          rel={footerLink.external ? 'noopener noreferrer' : undefined}
           className="mt-8 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-[#006838] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#006838] dark:text-[var(--text-main)] dark:focus-visible:outline-white"
         >
-          Read the Insurance Commission’s CTPL FAQs
+          {footerLink.label}
         </a>
       </div>
     </section>
