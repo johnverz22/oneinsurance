@@ -648,7 +648,12 @@ export function Header({
                 aria-expanded={productsOpen}
                 aria-haspopup="true"
                 aria-controls={isTravelJourney ? 'mobile-navigation' : 'products-dropdown'}
-                className="inline-grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5 sm:gap-2 rounded-md bg-white px-3 py-2 text-xs sm:text-sm font-semibold text-brand-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary dark:bg-header-dark dark:text-white dark:focus-visible:outline-white"
+                className={cn(
+                  'inline-grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5 sm:gap-2 rounded-md px-3 py-2 text-xs sm:text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2',
+                  isStuck
+                    ? 'bg-white/15 text-white hover:bg-white/25 focus-visible:outline-white dark:bg-white/10 dark:text-white dark:hover:bg-white/20'
+                    : 'bg-white text-[#006838] hover:bg-[#f1f2f0] focus-visible:outline-[#006838] dark:bg-[#171919] dark:text-white dark:focus-visible:outline-white'
+                )}
               >
                 <span
                   className="truncate font-semibold"

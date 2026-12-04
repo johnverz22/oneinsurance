@@ -917,13 +917,13 @@ select.ui-form-field {
 .travel-header.is-stuck .travel-header__logo-dark {
   display: block;
 }
-.travel-header.is-stuck :is(a, button) {
+.travel-header.is-stuck :is(a, button):not(.travel-products-selector button) {
   color: #f4f5f2;
 }
-.travel-header.is-stuck :is(a, button):hover {
+.travel-header.is-stuck :is(a, button):not(.travel-products-selector button):hover {
   background-color: #d0e3c81f;
 }
-.travel-header.is-stuck :is(a, button):focus-visible {
+.travel-header.is-stuck :is(a, button):not(.travel-products-selector button):focus-visible {
   outline-color: #fff;
 }
 .travel-header.is-stuck a.travel-header__cta {
