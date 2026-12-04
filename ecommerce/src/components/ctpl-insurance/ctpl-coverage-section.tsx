@@ -81,7 +81,7 @@ export function CtplCoverageSection() {
           ))}
         </div>
 
-        <p className="mx-auto mt-7 max-w-3xl text-center text-xs leading-6 text-[var(--text-sub)] dark:text-[var(--text-sub)]">
+        <p className="mx-auto mt-7 max-w-3xl text-center text-base leading-6 text-[var(--text-sub)] dark:text-[var(--text-sub)]">
           The amount payable for a claim depends on the applicable benefit schedule and policy terms.
         </p>
       </div>

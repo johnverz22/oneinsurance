@@ -1,20 +1,18 @@
-interface ContactPerson {
-  role: string
-  name: string
-  phone: string
-  viberNumber: string
-}
+import { ContactList, type ContactPerson } from './contact-list'
+import { PresentationModal } from './presentation-modal'
 
 const SALES_EXECUTIVES: ContactPerson[] = [
   {
     role: 'Medical & HMO',
     name: 'Cloden Malate',
+    photo: '/images/mockups/sales-team/cloden-malate.png',
     phone: '+63 995 643 9820',
     viberNumber: '%2B639956439820',
   },
   {
     role: 'Travel & Non-Life',
     name: 'Kim Alcantara',
+    photo: '/images/mockups/sales-team/kim-alcantara.png',
     phone: '+63 991 836 3873',
     viberNumber: '%2B639918363873',
   },
@@ -24,12 +22,14 @@ const SERVICING_TEAM: ContactPerson[] = [
   {
     role: 'Business Support Manager',
     name: 'Ronjie Aguilar',
+    photo: '/images/mockups/servicing-team/ronjie-aguilar.png',
     phone: '+63 998 531 1088',
     viberNumber: '%2B639985311088',
   },
   {
     role: 'Business Support Officer',
     name: 'Sweet Lumogdang',
+    photo: '/images/mockups/servicing-team/sweet-lumogdang.png',
     phone: '+63 968 110 5889',
     viberNumber: '%2B639681105889',
   },
@@ -71,40 +71,9 @@ export function CoverageDesignedAroundYouSection() {
             Connect with one of our sales executives.
           </p>
 
-          <ul className="mt-4 divide-y divide-[#dfe7df] border-y border-[#dfe7df] dark:divide-[#3d4140] dark:border-[#3d4140]">
-            {SALES_EXECUTIVES.map((person) => (
-              <li
-                key={person.name}
-                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-4"
-              >
-                <div>
-                  <h4 className="font-semibold text-[#006838] dark:text-[#d0e3c8]">
-                    {person.role}
-                  </h4>
-                  <p className="mt-1 text-sm leading-6 text-[var(--text-sub)] dark:text-[var(--text-sub)]">
-                    {person.name}{' '}
-                    <span className="block sm:inline-block">{person.phone}</span>
-                  </p>
-                </div>
-                <a
-                  href={`viber://chat?number=${person.viberNumber}`}
-                  aria-label={`Chat with ${person.name} via Viber`}
-                  className="inline-flex min-h-11 items-center justify-center rounded-md border border-[#006838] px-4 py-2 text-sm font-semibold text-[#006838] hover:bg-[#f1f2f0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#006838] dark:border-[#707873] dark:text-[var(--text-main)] dark:hover:bg-[#303232] dark:focus-visible:outline-white"
-                >
-                  Chat via Viber
-                </a>
-              </li>
-            ))}
-          </ul>
+          <ContactList people={SALES_EXECUTIVES} />
 
-          <a
-            href="https://script.google.com/macros/s/AKfycbzfusn3DTrW4TGYr3MjnaCH1HN1JW5q5d9aJJx2inRjBtq53hqzGBApJD-05r9NNlUr/exec"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="mt-4 inline-flex min-h-11 items-center text-sm font-semibold text-[#006838] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#006838] dark:text-[#d0e3c8] dark:focus-visible:outline-white"
-          >
-            Schedule a Product Presentation
-          </a>
+          <PresentationModal />
         </div>
       </div>
     </section>
@@ -144,31 +113,7 @@ export function ClaimsSupportSection() {
             Assigned Servicing Team
           </h3>
 
-          <ul className="mt-4 divide-y divide-[#dfe7df] border-y border-[#dfe7df] dark:divide-[#3d4140] dark:border-[#3d4140]">
-            {SERVICING_TEAM.map((person) => (
-              <li
-                key={person.name}
-                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-4"
-              >
-                <div>
-                  <h4 className="font-semibold text-[#006838] dark:text-[#d0e3c8]">
-                    {person.role}
-                  </h4>
-                  <p className="mt-1 text-sm leading-6 text-[var(--text-sub)] dark:text-[var(--text-sub)]">
-                    {person.name}{' '}
-                    <span className="block sm:inline-block">{person.phone}</span>
-                  </p>
-                </div>
-                <a
-                  href={`viber://chat?number=${person.viberNumber}`}
-                  aria-label={`Chat with ${person.name} via Viber`}
-                  className="inline-flex min-h-11 items-center justify-center rounded-md border border-[#006838] px-4 py-2 text-sm font-semibold text-[#006838] hover:bg-[#f1f2f0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#006838] dark:border-[#707873] dark:text-[var(--text-main)] dark:hover:bg-[#303232] dark:focus-visible:outline-white"
-                >
-                  Chat via Viber
-                </a>
-              </li>
-            ))}
-          </ul>
+          <ContactList people={SERVICING_TEAM} />
         </div>
       </div>
     </section>

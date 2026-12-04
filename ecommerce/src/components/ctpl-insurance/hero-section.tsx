@@ -48,6 +48,7 @@ export function HeroSection() {
 
   return (
     <section
+      data-customer-hero
       aria-labelledby="hero-title"
       className="travel-one-hero dark:bg-[#171919] travel-one-hero--banner-background"
     >
@@ -103,8 +104,6 @@ export function HeroSection() {
               />
             )
           })}
-          <div aria-hidden="true" className="insurance-hero-banners__blob insurance-hero-banners__blob--upper" />
-          <div aria-hidden="true" className="insurance-hero-banners__blob insurance-hero-banners__blob--lower" />
         </div>
       </figure>
     </section>

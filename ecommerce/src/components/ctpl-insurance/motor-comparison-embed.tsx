@@ -24,7 +24,7 @@ export function MotorComparisonEmbed() {
             Compare motor insurance
           </h2>
           <p className="mt-4 text-base leading-7 text-[var(--text-sub)] dark:text-[var(--text-sub)]">
-            Review motor cover options from IFRC’s partner insurers.
+            Review motor cover options from our partner insurers.
           </p>
         </div>
 
@@ -38,7 +38,7 @@ export function MotorComparisonEmbed() {
           style={{ height: '1200px' }}
         />
 
-        <p className="mx-auto mt-5 max-w-3xl text-center text-xs leading-6 text-[var(--text-sub)] dark:text-[var(--text-sub)]">
+        <p className="mx-auto mt-5 max-w-3xl text-center text-base leading-6 text-[var(--text-sub)] dark:text-[var(--text-sub)]">
           This tool compares comprehensive motor insurance from partner insurers and is not a CTPL quotation. It is hosted by IFRC Insurance Agency. If it does not load,{' '}
           <a
             href={IFRC_FALLBACK_URL}

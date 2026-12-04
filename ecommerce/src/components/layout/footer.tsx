@@ -7,9 +7,11 @@ import { PRIMARY_AGENT_CODE } from '@/lib/agent-code'
 
 interface FooterProps {
   agentCode?: string
+  /** Show the licensed-provider disclaimer as a fourth column on the insurance landing pages. */
+  showDisclaimer?: boolean
 }
 
-export function Footer({ agentCode = PRIMARY_AGENT_CODE }: FooterProps) {
+export function Footer({ agentCode = PRIMARY_AGENT_CODE, showDisclaimer = false }: FooterProps) {
   const scrollToTop = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -18,7 +20,11 @@ export function Footer({ agentCode = PRIMARY_AGENT_CODE }: FooterProps) {
     <footer id="footer" className="border-t border-[#dfe7df] bg-white p-3 dark:border-[#3d4140] dark:bg-[#171919] sm:p-5">
       <div className="mx-auto max-w-7xl px-6 pt-10 pb-6 sm:px-10 lg:px-12 lg:pt-12 text-[var(--text-main)] dark:text-[var(--text-main)]">
         {/* Main 3-column / 2-column Grid */}
-        <div className="grid gap-10 md:grid-cols-2 xl:grid-cols-[1.1fr_1fr_1.1fr] xl:gap-16">
+        <div
+          className={`grid gap-10 md:grid-cols-2 ${
+            showDisclaimer ? 'xl:grid-cols-4 xl:gap-8' : 'xl:grid-cols-[1.1fr_1fr_1.1fr] xl:gap-16'
+          }`}
+        >
           {/* Column 1: Brand & Agent */}
           <div className="flex flex-col">
             <Link
@@ -130,7 +136,7 @@ export function Footer({ agentCode = PRIMARY_AGENT_CODE }: FooterProps) {
             <h2 className="text-xs font-bold uppercase tracking-wider text-[#006838] dark:text-[#d0e3c8]">
               Get in touch
             </h2>
-            <address className="mt-4 space-y-3 text-sm not-italic text-[var(--text-sub)] dark:text-[var(--text-sub)]">
+            <address className={`mt-4 space-y-3 ${showDisclaimer ? 'text-base' : 'text-sm'} not-italic text-[var(--text-sub)] dark:text-[var(--text-sub)]`}>
               <div className="flex items-start gap-3">
                 <MapPin className="size-5 mt-1 shrink-0 text-[#006838] dark:text-[#d0e3c8]" aria-hidden="true" />
                 <p className="leading-snug break-words [overflow-wrap:anywhere]">
@@ -169,6 +175,15 @@ export function Footer({ agentCode = PRIMARY_AGENT_CODE }: FooterProps) {
               <ArrowUpRight className="size-4 shrink-0" aria-hidden="true" />
             </Link>
           </div>
+
+          {showDisclaimer && (
+            <p className="text-base leading-6 text-[#333333] italic dark:text-text-sub-dark">
+              <strong className="font-semibold text-brand-primary dark:text-brand-sage">Disclaimer:</strong> Insurance
+              products are offered, underwritten, and processed by our respective licensed insurance provider partners.
+              IFRC Insurance Agency, Inc provides access to these platforms as a value-added service to our clients. Your
+              personal data is handled securely and only used for quote generation.
+            </p>
+          )}
         </div>
 
         {/* Bottom Legal Links & Copyright */}

@@ -31,7 +31,7 @@ function FaqDetailsItem({
         />
       </summary>
       <div className="px-3 pb-5 pl-11">
-        <p className="text-sm leading-6 text-[var(--text-sub)] dark:text-[var(--text-sub)]">
+        <p className="text-base leading-6 text-[var(--text-sub)] dark:text-[var(--text-sub)]">
           {faq.a}
         </p>
       </div>
