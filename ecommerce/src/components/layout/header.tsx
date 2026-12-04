@@ -4,7 +4,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useTheme } from 'next-themes'
-import { ChevronLeft, ChevronRight, Check } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Check, Car, Ship, Wrench } from 'lucide-react'
 import { useState, useRef, useEffect, useSyncExternalStore } from 'react'
 
 import { PRIMARY_AGENT_CODE } from '@/lib/agent-code'
@@ -25,6 +25,29 @@ export const PRODUCTS_CONFIG: ProductConfig[] = [
   { name: 'Engineering Insurance', slug: 'engineering-insurance', flagKey: 'engineering-insurance' },
   { name: 'Mandatory and Specialized Insurance Coverage', slug: 'specialized-insurance', flagKey: 'specialized-insurance' },
 ]
+
+const PRODUCT_ICON_BASE = '/images/mockups/travel-insurance/shared/icons'
+
+const PRODUCT_MASK_ICONS: Record<string, string> = {
+  'travel-insurance': `${PRODUCT_ICON_BASE}/plane.svg`,
+  'health-insurance': `${PRODUCT_ICON_BASE}/first-aid-kit.svg`,
+  'specialized-insurance': `${PRODUCT_ICON_BASE}/shield-check.svg`,
+}
+
+function ProductIcon({ slug }: { slug: string }) {
+  const maskUrl = PRODUCT_MASK_ICONS[slug]
+  if (maskUrl) {
+    return (
+      <span
+        aria-hidden="true"
+        className="landing-card__glyph mt-0.5 size-5 shrink-0"
+        style={{ '--landing-card-icon-url': `url('${maskUrl}')` } as React.CSSProperties}
+      />
+    )
+  }
+  const Icon = slug === 'ctpl-insurance' ? Car : slug === 'marine-cargo-insurance' ? Ship : Wrench
+  return <Icon className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+}
 
 export interface NavMenuItem {
   label: string
@@ -348,6 +371,43 @@ export function Header({
   const [ctaRevealed, setCtaRevealed] = useState(false)
   const [activeSection, setActiveSection] = useState<string>('')
   const productsBtnRef = useRef<HTMLButtonElement>(null)
+  const productsListRef = useRef<HTMLUListElement>(null)
+  const pendingFocusRef = useRef<'first' | 'last' | null>(null)
+
+  const focusProductLink = (target: 'first' | 'last' | number) => {
+    const links = Array.from(productsListRef.current?.querySelectorAll<HTMLAnchorElement>('a') ?? [])
+    if (links.length === 0) return
+    if (target === 'first') links[0].focus()
+    else if (target === 'last') links[links.length - 1].focus()
+    else {
+      const current = links.indexOf(document.activeElement as HTMLAnchorElement)
+      links[(current + target + links.length) % links.length].focus()
+    }
+  }
+
+  const handleProductsListKeyDown = (e: React.KeyboardEvent<HTMLUListElement>) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      focusProductLink(1)
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      focusProductLink(-1)
+    } else if (e.key === 'Home') {
+      e.preventDefault()
+      focusProductLink('first')
+    } else if (e.key === 'End') {
+      e.preventDefault()
+      focusProductLink('last')
+    }
+  }
+
+  // Move focus into the list when the menu was opened with the arrow keys
+  useEffect(() => {
+    if (!productsOpen || !pendingFocusRef.current) return
+    const target = pendingFocusRef.current
+    pendingFocusRef.current = null
+    focusProductLink(target)
+  }, [productsOpen])
 
   // Reveal the landing CTA once its anchor (e.g. the hero form) is scrolled past
   useEffect(() => {
@@ -567,26 +627,31 @@ export function Header({
             aria-label="Insurance products"
             className={isTravelJourney ? 'block' : 'hidden lg:block'}
           >
-            <div className="relative" ref={dropdownRef}>
+            <div
+              className="travel-products-selector relative"
+              ref={dropdownRef}
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setProductsOpen(false)
+              }}
+            >
               <button
                 ref={productsBtnRef}
                 type="button"
                 onClick={() => setProductsOpen((prev) => !prev)}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                    e.preventDefault()
+                    pendingFocusRef.current = e.key === 'ArrowDown' ? 'first' : 'last'
+                    setProductsOpen(true)
+                  }
+                }}
                 aria-expanded={productsOpen}
                 aria-haspopup="true"
                 aria-controls={isTravelJourney ? 'mobile-navigation' : 'products-dropdown'}
-                className={cn(
-                  'inline-grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5 sm:gap-2 rounded-md px-3 py-2 text-xs sm:text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2',
-                  isStuck
-                    ? 'text-white hover:bg-white/15 focus-visible:outline-white dark:text-[var(--text-main)] dark:hover:bg-[#303232]'
-                    : 'text-[var(--text-main)] hover:bg-[#f1f2f0] focus-visible:outline-[#006838] dark:text-[var(--text-main)] dark:hover:bg-[#303232] dark:focus-visible:outline-white'
-                )}
+                className="inline-grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5 sm:gap-2 rounded-md bg-white px-3 py-2 text-xs sm:text-sm font-semibold text-brand-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary dark:bg-header-dark dark:text-white dark:focus-visible:outline-white"
               >
                 <span
-                  className={cn(
-                    'truncate font-semibold',
-                    isStuck ? 'text-white dark:text-[#d0e3c8]' : 'text-[#006838] dark:text-[#d0e3c8]'
-                  )}
+                  className="truncate font-semibold"
                 >
                   {activeName}
                 </span>
@@ -603,8 +668,7 @@ export function Header({
                   aria-hidden="true"
                   className={cn(
                     'size-4 sm:size-5 shrink-0 transition-transform duration-150',
-                    productsOpen ? 'rotate-180' : '',
-                    isStuck ? 'text-white dark:text-[#d0e3c8]' : 'text-[#006838] dark:text-[#d0e3c8]'
+                    productsOpen ? 'rotate-180' : ''
                   )}
                 >
                   <path d="M6 9l6 6l6 -6" />
@@ -621,7 +685,7 @@ export function Header({
                     aria-hidden="true"
                     className="travel-products-menu__arrow absolute -top-2 right-7 size-4 rotate-45 border-t border-l border-[#dfe7df] bg-white dark:border-[#3d4140] dark:bg-[#262828]"
                   />
-                  <ul className="relative">
+                  <ul ref={productsListRef} onKeyDown={handleProductsListKeyDown} className="relative">
                     {PRODUCTS_CONFIG.map((prod) => {
                       const isCurrent = prod.slug === activeSlug
                       const isEnabled = PRODUCT_FLAGS[prod.flagKey] ?? false
@@ -633,13 +697,14 @@ export function Header({
                             href={targetHref}
                             aria-current={isCurrent ? 'page' : undefined}
                             onClick={() => setProductsOpen(false)}
-                            className={`flex min-h-12 items-center justify-between gap-3 px-4 py-3 text-sm font-semibold leading-6 transition-colors ${
+                            className={`flex min-h-12 items-start gap-3 px-4 py-3 text-sm font-semibold leading-6 transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand-primary dark:focus-visible:outline-white ${
                               isCurrent
                                 ? 'bg-[#f1f2f0] text-[#006838] dark:bg-[#303232] dark:text-[#d0e3c8]'
                                 : 'hover:bg-[#f1f2f0] dark:hover:bg-[#303232]'
                             }`}
                           >
-                            <span>{prod.name}</span>
+                            <ProductIcon slug={prod.slug} />
+                            <span className="grow">{prod.name}</span>
                             {!isEnabled && (
                               <span className="shrink-0 text-[10px] font-normal text-[var(--text-muted)] dark:text-[var(--text-muted)]">
                                 Soon

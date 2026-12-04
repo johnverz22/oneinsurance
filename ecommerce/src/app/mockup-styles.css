@@ -543,27 +543,27 @@
 }
 
 /* Top-level stuck nav items: links and buttons, EXCLUDING brand logo and dropdown popover menu */
-.travel-header.is-stuck :is(nav[aria-label="Main navigation"] a, button[aria-controls="products-dropdown"], button[aria-controls="desktop-products"], button[aria-haspopup="true"], button[aria-label*="mode"], button[aria-controls="mobile-navigation"]) {
+.travel-header.is-stuck :is(nav[aria-label="Main navigation"] a, button[aria-controls="products-dropdown"], button[aria-controls="desktop-products"], button[aria-haspopup="true"], button[aria-label*="mode"], button[aria-controls="mobile-navigation"]):not(.travel-products-selector *) {
   color: #f4f5f2 !important;
 }
 
-.travel-header.is-stuck :is(nav[aria-label="Main navigation"] a, button[aria-controls="products-dropdown"], button[aria-controls="desktop-products"], button[aria-haspopup="true"], button[aria-label*="mode"]):focus-visible {
+.travel-header.is-stuck :is(nav[aria-label="Main navigation"] a, button[aria-controls="products-dropdown"], button[aria-controls="desktop-products"], button[aria-haspopup="true"], button[aria-label*="mode"]):not(.travel-products-selector *):focus-visible {
   outline-color: #ffffff !important;
 }
 
-.travel-header.is-stuck :is(nav[aria-label="Main navigation"] a, button[aria-controls="products-dropdown"], button[aria-controls="desktop-products"], button[aria-haspopup="true"], button[aria-label*="mode"]):hover {
+.travel-header.is-stuck :is(nav[aria-label="Main navigation"] a, button[aria-controls="products-dropdown"], button[aria-controls="desktop-products"], button[aria-haspopup="true"], button[aria-label*="mode"]):not(.travel-products-selector *):hover {
   background-color: rgba(255, 255, 255, 0.15) !important;
 }
 
-.dark .travel-header.is-stuck :is(nav[aria-label="Main navigation"] a, button[aria-controls="products-dropdown"], button[aria-controls="desktop-products"], button[aria-haspopup="true"], button[aria-label*="mode"]):hover {
+.dark .travel-header.is-stuck :is(nav[aria-label="Main navigation"] a, button[aria-controls="products-dropdown"], button[aria-controls="desktop-products"], button[aria-haspopup="true"], button[aria-label*="mode"]):not(.travel-products-selector *):hover {
   background-color: #303232 !important;
 }
 
-.travel-header.is-stuck :is(nav[aria-label="Main navigation"] a, button[aria-controls="products-dropdown"], button[aria-controls="desktop-products"], button[aria-haspopup="true"], button[aria-label*="mode"]):active {
+.travel-header.is-stuck :is(nav[aria-label="Main navigation"] a, button[aria-controls="products-dropdown"], button[aria-controls="desktop-products"], button[aria-haspopup="true"], button[aria-label*="mode"]):not(.travel-products-selector *):active {
   background-color: rgba(255, 255, 255, 0.25) !important;
 }
 
-.dark .travel-header.is-stuck :is(nav[aria-label="Main navigation"] a, button[aria-controls="products-dropdown"], button[aria-controls="desktop-products"], button[aria-haspopup="true"], button[aria-label*="mode"]):active {
+.dark .travel-header.is-stuck :is(nav[aria-label="Main navigation"] a, button[aria-controls="products-dropdown"], button[aria-controls="desktop-products"], button[aria-haspopup="true"], button[aria-label*="mode"]):not(.travel-products-selector *):active {
   background-color: #3d4140 !important;
 }
 
@@ -739,7 +739,7 @@
   content: "";
   z-index: 2;
   pointer-events: none;
-  background: #080f0bb8;
+  background: linear-gradient(to top right, var(--color-brand-forest) 25%, var(--color-brand-forest-fade));
   position: absolute;
   inset: 0;
 }
@@ -757,61 +757,9 @@
   z-index: 1;
 }
 
-.insurance-hero-banners__blob {
-  z-index: 3;
-  aspect-ratio: 1;
-  opacity: 0.4;
-  pointer-events: none;
-  width: clamp(30rem, 68vw, 65rem);
-  position: absolute;
-}
-
-.insurance-hero-banners__blob--upper {
-  background-color: #b88e28;
-  --blob-offset: -7%;
-  border-radius: 39% 61% 64% 36% / 49% 38% 62% 51%;
-  animation: 14s ease-in-out infinite alternate insurance-hero-blob-drift;
-  top: -28%;
-  left: -24%;
-}
-
-.insurance-hero-banners__blob--lower {
-  background-color: #006838;
-  --blob-offset: 7%;
-  border-radius: 60% 40% 38% 62% / 45% 54% 46% 55%;
-  animation: 18s ease-in-out infinite alternate insurance-hero-blob-drift;
-  bottom: -32%;
-  left: -14%;
-}
-
-@keyframes insurance-hero-blob-drift {
-  to {
-    transform: translate(-4%, var(--blob-offset)) rotate(9deg);
-  }
-}
-
 @media (min-width: 1024px) {
   .insurance-hero-banners__frame img {
     object-position: center;
-  }
-  .insurance-hero-banners__blob--upper {
-    top: auto;
-    bottom: 40%;
-    left: -9%;
-  }
-  .insurance-hero-banners__blob--lower {
-    top: 10%;
-    bottom: auto;
-    left: 4%;
-  }
-  .insurance-hero-banners__frame:after {
-    background: linear-gradient(90deg, #080f0ba8, #080f0bab 42%, #080f0b2e 82%);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .insurance-hero-banners__blob {
-    animation: none;
   }
 }
 

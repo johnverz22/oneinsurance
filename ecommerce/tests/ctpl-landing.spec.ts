@@ -92,9 +92,9 @@ test.describe('CTPL Landing Page (/DIRECT/ctpl-insurance)', () => {
     await expect(skipLink).toHaveCount(1)
     await expect(page.locator('#main')).toHaveCount(1)
 
-    // Hero CTAs: Get CTPL (#get-ctpl) and Compare motor insurance (#compare-motor), no Read the FAQs
+    // Hero CTAs: Compare motor insurance (#compare-motor) and See what’s covered (#coverage), no Read the FAQs
     const heroSection = page.locator('section').filter({ has: page.locator('h1') }).first()
-    await expect(heroSection.locator('a[href="#get-ctpl"]')).toBeVisible()
+    await expect(heroSection.locator('a[href="#coverage"]')).toBeVisible()
     await expect(heroSection.locator('a[href="#compare-motor"]')).toBeVisible()
     await expect(heroSection.getByRole('link', { name: /read the faqs/i })).toHaveCount(0)
 
@@ -119,6 +119,10 @@ test.describe('CTPL Landing Page (/DIRECT/ctpl-insurance)', () => {
       }
     })
     expect(hasFaqSchema).toBe(true)
+
+    // v1 mockup parity: eight FAQs, no journey guide, no header CTA
+    await expect(page.locator('#faqs details')).toHaveCount(8)
+    await expect(page.locator('#how-it-works')).toHaveCount(0)
   })
 
   test('IFRC motor comparison iframe attributes and clickable fallback when blocked', async ({ page }) => {
