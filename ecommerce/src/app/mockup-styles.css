@@ -689,12 +689,23 @@
 }
 
 /* CTPL Hero Banner Background & Carousel */
+.travel-one-hero--banner-background {
+  min-height: calc(100dvh - 5rem);
+}
+
 .travel-one-hero--banner-background:before {
   content: none;
 }
 
 .travel-one-hero--banner-background .travel-one-hero__inner {
   padding-block-end: 48px;
+  min-height: calc(100dvh - 5rem);
+}
+
+@media (min-width: 1024px) {
+  .travel-one-hero--banner-background .travel-one-hero__inner {
+    padding-block-end: 32px;
+  }
 }
 
 .travel-one-hero--banner-background .travel-one-hero__copy :is(h1, p) {
