@@ -1,87 +1,128 @@
 # CTPL landing page — mockup v1 vs `ecommerce` implementation
 
 Route: `/[agent-code]/ctpl-insurance` · Mockup: `developers.oneinsurance.shop/mockups/ctpl/landing-page`
-Repo state compared: `main` @ `7860b5b` · Design system reference: UI theme spec rev. 20 Nov 2026 (`/downloads/design/ui-theme`)
+Repo state compared: `main` @ `7860b5b` · Revision 2 of this report (replaces the first, which had no rendered mockup)
 
-## 0. How this was produced (read first)
+## 0. Sources
 
-- **Mockup sources actually read:** the v1 page's `design.md` handoff, the shared UI theme spec, and the Developer view page. The rendered canvas (`/mockups/ctpl/landing-page?_canvas=1`) could **not** be fetched in this session, so anything that depends on exact pixels, class names or copy is marked **verify visually**.
-- **Implementation read:** every file under `src/components/ctpl-insurance/`, the route `page.tsx`/`layout.tsx`/`benefits/[slug]`, constants, hook, store, BFF routes, and the existing plan `ctpl-landing-implementation.md`.
-- **No code was changed.** This is a report only.
+| Source | Used for |
+|---|---|
+| Saved rendered canvas (`CTPL_insurance_for_LTO_registration_preview___UnoSure.webarchive`, `?_canvas=1` frame plus its CSS) | Exact markup, classes, copy, tokens, gradients |
+| `FRONTEND-UPDATE-HANDOFF-2026-12-02_152021-SGT.md` (`oi-developer` `aa6fd96..ee92190`) | Intended behavior, section order, modal and back-to-top rules |
+| v1 `design.md` and shared UI theme spec (rev. 20 Nov 2026) | Design-system rules |
+| `ecommerce/src/**` CTPL files, `layout/header.tsx`, `layout/footer.tsx`, `mockup-styles.css` | Current implementation |
+
+Scope decisions: **Health is ignored** (no Health nav link, product registry or page work). No code was changed.
+
+Legend: ✅ matches · ⚠️ partial or minor drift · ❌ gap · 🚫 present in the app, **not part of this mockup**
 
 ## 1. Integration that must not change
-
-Presentation work stays out of these. Nothing in the diff below requires touching them.
 
 | Area | Files |
 |---|---|
 | BFF routes | `src/app/api/ctpl-insurance/compare-quote/route.ts`, `plans/route.ts` |
 | Compare hook (Echo/Reverb, dedupe, timeouts) | `src/hooks/use-ctpl-compare.ts` |
 | Persisted selection | `src/store/ctpl-insurance-store.ts` |
-| Payload builder, types, Zod schemas | `src/utils/mappers/ctpl-insurance/compare-quote.ts`, `src/types/ctpl-insurance.ts` |
-| Select plan → `/apply` hand-off | `benefits-detail-view.tsx` (`handleCompare`, select handler), `plan-results.tsx`, `plan-row.tsx`, `apply/page.tsx` |
+| Payload builder, types, Zod | `src/utils/mappers/ctpl-insurance/compare-quote.ts`, `src/types/ctpl-insurance.ts` |
+| Select plan → `/apply` | `benefits-detail-view.tsx`, `plan-results.tsx`, `plan-row.tsx`, `apply/page.tsx` |
 | Flag and layout gate | `lib/product-flags.ts`, `ctpl-insurance/layout.tsx` |
 
-Coupling to respect: `benefits-detail-view.tsx` imports `CtplCertificateCard` from `get-ctpl-section.tsx` and `getPlanPremium` from `plan-row.tsx`. Keep those exports and their names if either file is edited.
+Coupling to respect: `benefits-detail-view.tsx` imports `CtplCertificateCard` from `get-ctpl-section.tsx` and `getPlanPremium` from `plan-row.tsx`. Keep those exports if either file moves.
 
-## 2. Section-by-section diff
+## 2. Not part of this mockup
 
-Legend: ✅ matches · ⚠️ partial / verify visually · ❌ gap · ➕ intentional addition (not in v1)
+The mockup's section order is **header → hero → insurer logos → comparison → coverage → sales support → claims support → FAQs → footer**, and the handoff says the journey guide and the extra navbar CTA were removed. The app currently has these extras:
 
-| # | Mockup v1 (per design.md) | Implementation | Status |
+| Item in the app | Where | Why it is outside v1 | Recommendation |
 |---|---|---|---|
-| 1 | Hero cycles motorcycle, sedan, pickup, SUV banners; first image loads immediately | `hero-section.tsx`: same 4 webp banners, 4.5 s rotation, `priority` on index 0, reduced-motion respected | ✅ |
-| 2 | Dark-green diagonal overlay on hero | `.insurance-hero-banners__frame:after` in `mockup-styles.css` | ⚠️ verify angle/opacity at sm/md/lg |
-| 3 | Insurer marquee below hero | `insurer-logos-strip.tsx`, 12 logos, duplicated aria-hidden group | ✅ |
-| 4 | Embedded IFRC comprehensive comparison, with fallback link to IFRC Get Covered | `motor-comparison-embed.tsx`: attributes per handoff, fallback link, note that it is not a CTPL quote | ✅ |
-| 5 | CTPL coverage section | `ctpl-coverage-section.tsx`, 4 cards | ⚠️ copy and icons verify |
-| 6 | Sales and claims contact sections: transparent PNG portraits in borderless 112 px pale-gold circles | `support-sections.tsx`: **no portraits**, text-only rows | ❌ |
-| 7 | Names and phone numbers 16 px, on separate lines | `text-sm`; name and phone share a line from `sm` up (`block sm:inline-block`) | ❌ |
-| 8 | Viber actions are right-aligned **tertiary** | Outlined **secondary** button, "Chat via Viber" | ❌ |
-| 9 | Presentation scheduler opens in a responsive modal from below the sales list; top-right close; focus returns to trigger | Plain link that opens the Apps Script URL in a new tab | ❌ |
-| 10 | Insurance selector keeps theme colors when header changes on scroll | Header uses `.travel-header.is-stuck` and `travel-header__cta` via `cta` prop | ⚠️ verify product selector in light/dark, stuck and unstuck |
-| 11 | Icon-only **Back to top** appears after the hero leaves the viewport | Only the footer's text link "Back to top" (`footer.tsx`, `min-h-8`) | ❌ |
-| 12 | FAQs | `faq-section.tsx` + `constants/ctpl/faqs.ts` (9 merged v1/v2 items), JSON-LD in `page.tsx` | ✅ copy verify |
-| 13 | Shared footer | `Footer` rendered from `layout.tsx` | ✅ |
-| 14 | — | ➕ `#plans` "Choose your CTPL plan": 7 vehicle-class rows with "See full benefits" links (merged from v2) | ➕ |
-| 15 | — | ➕ `#how-it-works` LTO timeline | ➕ |
-| 16 | — | ➕ Header CTA "See plans" → `#plans` | ➕ |
+| 🚫 "Choose your CTPL plan" (`#plans`, 7 vehicle-class rows, "See full benefits") | `get-ctpl-section.tsx`, mounted in `page.tsx` | It belongs to **CTPL v2** (`landing-page-v2`). The handoff says v2's plan picker and benefits view are a separate route. | Keep the code (it feeds the live compare flow), but decide where it lives: move it behind the v2 route or keep it as a deliberate product addition. Do not delete the benefits routes. |
+| 🚫 "How to prepare for LTO registration" (`#how-it-works`, scroll timeline, LTO PDF link) | `how-it-works-section.tsx` | The handoff states v1 **omits the journey guide**. | Remove from the v1 page; keep the component file if v2 or another route needs it. |
+| 🚫 Header CTA "See plans" → `#plans` | `page.tsx` `cta` prop | Handoff: the extra navbar CTA was removed. The mockup header has no CTA button. | Pass `cta={null}` (the header supports it). |
+| 🚫 Nav link "How it works" | `constants/ctpl/nav.ts` | Mockup nav is **Coverage** and **FAQs** only. | Remove the item. |
+| 🚫 `/benefits/[slug]` pages, live `PlanResults`, `/apply` | `app/[agent-code]/ctpl-insurance/**` | v2 benefits view plus app-only integration. Not on the v1 canvas. | Preserve. This is the API integration. |
+| 🚫 9th FAQ "Who can use CTPL?" | `constants/ctpl/faqs.ts` | The mockup has **8** FAQs. | Remove, or keep only if product wants it (the handoff says to preserve eight). |
+| 🚫 Hero blobs (`insurance-hero-banners__blob--upper/--lower`) | `hero-section.tsx`, `mockup-styles.css` | Handoff: remove the decorative blobs from CTPL v1 and Health heroes. | Remove markup and CSS. |
+| 🚫 `InfoStrip` | `info-strip.tsx` | Not on the v1 canvas and not mounted anywhere. | Delete or park for v2. |
 
-## 3. Design-system conformance (against the UI theme spec)
+The mockup also has things the app lacks (section 3).
 
-| Finding | Where | Spec reference | Severity |
+## 3. Section-by-section diff
+
+| # | Mockup v1 (rendered) | Implementation | Status |
 |---|---|---|---|
-| Body-type notes use `text-xs`; the mockup convention is 16 px for body copy, help text, notices and contact details | embed note, coverage note, plans footnote, contact lines | "Shared mockup conventions" in v1 design.md; §6 | Medium |
-| FAQ answers and questions use `text-sm` | `faq-section.tsx` | §6: body is `text-base` | Medium |
-| Colors outside the token table: `#5faf1a` (bullet hover), `#8f641a` (row subtitle), `#e2eddb` and `#304538` (info strip) | `get-ctpl-section.tsx`, `info-strip.tsx` | §4: one definition per color, no ad-hoc values; gold small text discouraged | Medium |
-| Raw hex repeated across files (`#006838`, `#fcfdfb`, `#262828`, `#dfe7df`) instead of tokens | all CTPL components | §4 token source of truth | Low (consistent with how travel is built today) |
-| Viber action not tertiary | `support-sections.tsx` | §8 button hierarchy | Medium |
-| Footer "Back to top" target is 32 px tall | `footer.tsx` | §8: 44 px targets | Low (shared component) |
-| Scheduler would need the shared dialog pattern when built | — | §12: native `<dialog>`, title only, 44 px X close, `x-card-actions`-style footer, focus return | Required when implemented |
+| 1 | Header: logo, nav **Coverage**, **FAQs**, product selector, theme control. No CTA button | Adds "How it works" link and "See plans" CTA | ❌ (section 2) |
+| 2 | Product selector items have a 20 px decorative icon before the label, 12 px gap: plane, first-aid kit, **car**, **ship**, **tools**, shield-check | Text only, no icons. Local icon folder has plane, first-aid-kit and shield-check but **no car, ship or tools** | ❌ |
+| 3 | Selector is excluded from sticky recoloring: `.travel-header.is-stuck :is(a,button):not(.travel-products-selector *)`. Trigger keeps `bg-white dark:bg-ink-43`, `text-brand`/white | `header.tsx` recolors the trigger and chevron when `isStuck` (white text, `hover:bg-white/15`) | ❌ |
+| 4 | Dropdown right-anchored on desktop, 288 px (`w-72`), arrow on the right; arrow keys, Home, End, Escape, focus-out and outside-click dismissal | Right-anchored, `w-72`, arrow ✔. Keyboard model beyond click is not implemented (no arrow/Home/End handling seen) | ⚠️ |
+| 5 | Hero: 4 banners, first `fetchpriority="high"`, others deferred; `object-position: 75% center` mobile, `center` at lg | 4 banners, `priority` on first ✔; same object-position rules ✔ | ✅ |
+| 6 | Hero overlay: `linear-gradient(to top right, #183d2c 25%, #183d2c1a)`, **no blobs** | Flat `#080f0bb8` overlay (left-to-right gradient at lg) **plus two animated blobs** | ❌ |
+| 7 | Hero copy, CTAs: **Compare motor insurance** → `#compare-motor` (primary), **See what's covered** → `#coverage` (secondary). Always centered | Same labels and targets ✔. Adds `lg:justify-start` / `lg:mx-0`; `h1` second line has no `text-brand dark:text-main-text-dark`; paragraph lacks `text-ink-35 dark:text-ink-07`; secondary lacks `dark:border-ink-16 dark:text-main-text-dark` | ⚠️ verify against the banner-background CSS |
+| 8 | Insurer marquee directly below the hero, 12 insurers, first group with alt text, duplicate group hidden, `loading="eager"` | Same 12 insurers in the same order, duplicate group `aria-hidden` ✔. Local assets instead of Drive thumbnails (better). `next/image` defaults to lazy | ✅ (⚠️ eager vs lazy) |
+| 9 | Comparison: eyebrow, h2 "Compare motor insurance", intro "Review motor cover options from **our** partner insurers.", iframe 1200 px, `scrolling="no"`, title "Compare Motor Insurance", same sandbox/allow | Intro reads "from **IFRC's** partner insurers". Iframe attributes ✔; no `scrolling` attribute (matches the Next.js handoff); adds `bg-white dark:rounded-xl` | ⚠️ copy |
+| 10 | Comparison note is `text-base leading-6`; fallback link ✔ | Note is `text-xs` | ❌ typography |
+| 11 | Coverage: eyebrow, h2, 4 cards, footnote `text-base leading-6` | Copy ✔ identical. Footnote is `text-xs` | ⚠️ typography |
+| 12 | Sales support: left copy and **Explore Our Products**, right contact list | Copy and link ✔ | ✅ |
+| 13 | Contact row: 112 px (`size-28`) borderless circle, `bg-gold-04` (`#f8efd8`), `object-cover`, empty alt, `loading="lazy"` | **No portraits** | ❌ |
+| 14 | Name and phone 16 px (`text-base leading-6`), phone in its own `block` span | `text-sm`; phone `block sm:inline-block` (same line from sm up) | ❌ |
+| 15 | **Chat via Viber** tertiary: transparent, `hover:bg-ink-02`, `active:bg-sage`, `ml-auto` so wrapped actions stay flush right | Outlined secondary button; no `ml-auto` | ❌ |
+| 16 | **Schedule a Product Presentation** is a **primary button**, right-aligned under the list (`mt-4 flex justify-end`) | Text link to the Apps Script URL in a new tab | ❌ |
+| 17 | Modal: native `<dialog>`, `@cancel.prevent`, `closedby="none"`, `h-[85dvh] w-[calc(100%-2rem)] max-w-7xl rounded-2xl`, header with h2 and 44 px top-right close (autofocus), iframe titled "Product presentation scheduling form" filling the rest | Not implemented | ❌ |
+| 18 | Claims support: copy, **Notify Our Service Team**, Assigned Servicing Team with portraits | Copy and link ✔; same contact gaps as rows 13–15 | ⚠️ |
+| 19 | FAQs: shell, 8 disclosures, answers `text-base leading-6`, IC link | 9 disclosures (section 4); answers `text-sm`; IC link ✔ | ⚠️ |
+| 20 | Floating **Back to top**: 48 px round, `bg-brand text-white shadow-lg`, `right/bottom max(1rem, safe-area)` and `sm:right-6 sm:bottom-6`, shown only after the hero leaves the viewport (`data-customer-hero`) | Only the footer text link | ❌ |
+| 21 | Footer: 4 columns at xl (brand, explore, contact, **disclaimer**), 2 at md, 1 on phones; disclaimer is italic `text-base` with a brand/sage "Disclaimer:" label; address `text-base` | 3-column grid (`xl:grid-cols-[1.1fr_1fr_1.1fr]`), **no disclaimer**, address `text-sm` | ❌ |
 
-## 4. Code and content issues found along the way
+## 4. FAQ copy diff (mockup has 8)
 
-1. **`InfoStrip` is built but never rendered.** `info-strip.tsx` (the v2 four-card strip) is not imported by `page.tsx`. Either mount it or delete it.
-2. **Hard-coded no-fault figure.** `benefits-detail-view.tsx` shows "No-fault indemnity ₱30,000". The plan flags a ₱15,000 vs ₱30,000 discrepancy and says not to hard-code it unless confirmed. FAQ and info strip deliberately avoid the number.
-3. **Hero CTA conflict in the plan.** The original request replaced "Read the FAQs" with v2's **Get CTPL**. The shipped hero has **Compare motor insurance** and **See what's covered**, and the header CTA is **See plans**. The plan doc contradicts itself on this (CT-02-2 vs section 3 and D12). Confirm which is intended.
-4. **Mockup captures are not in the repo.** `docs/mockups/` holds only the travel HTML; the CTPL captures cited by "Revision 3" of the plan are not committed, so this diff cannot be reproduced offline.
-5. **Mockup asset provenance.** `public/images/mockups/ctpl/README.md` still says rights are unverified for the v2-derived 3D images.
-
-## 5. Suggested change list (presentation only, API untouched)
-
-| Priority | Change | Files |
+| # | Question | Difference in the app |
 |---|---|---|
-| 1 | Add transparent portraits in 112 px pale-gold (`#f8efd8`) borderless circles, names and phones on separate 16 px lines, tertiary right-aligned Viber action | `support-sections.tsx`, new assets in `public/images/` |
-| 2 | Presentation scheduler modal under the sales list: native `<dialog>`, top-right 44 px close, focus returns to trigger, scrollable on small screens | `support-sections.tsx` (client island) |
-| 3 | Floating icon-only Back to top, visible once the hero leaves the viewport, 44 px, reduced-motion aware | new component mounted in `page.tsx` |
-| 4 | Bump notes and FAQ copy to `text-base`; replace off-token colors | `faq-section.tsx`, `motor-comparison-embed.tsx`, `ctpl-coverage-section.tsx`, `get-ctpl-section.tsx` |
-| 5 | Decide on `InfoStrip` (mount or remove) and on the ₱30,000 figure | `page.tsx`, `benefits-detail-view.tsx` |
-| 6 | Resolve the hero CTA question (item 3 above) | `hero-section.tsx`, `page.tsx` |
+| 1 | What is CTPL, and when do I need it? | Reworded ("required by the LTO…", passenger wording) |
+| 2 | How much can CTPL pay? | Identical |
+| 3 | Repairs or property damage? | App adds "your own vehicle" and "such as comprehensive motor insurance" |
+| 4 | Already have comprehensive? | Identical |
+| 5 | What is a Certificate of Cover? | App: "Keep your Certificate of Cover ready and confirm…"; mockup: "Ask your insurer how it is submitted or validated…" |
+| 6 | How long does CTPL last? | "dates shown on your certificate" vs "dates on your certificate" |
+| 7 | What does "no-fault" mean? | **Material.** Mockup states **₱30,000 per person**. App says "the no-fault limit in your policy's schedule of benefits" and has no figure |
+| 8 | How do I start a claim? | "states" vs "says" |
+| — | Who can use CTPL? | **App only** |
 
-## 6. Responsive checks to run for each change
+Correction to report revision 1: the ₱30,000 figure in `benefits-detail-view.tsx` is **consistent with mockup v1**, which also states ₱30,000. The risk is now the reverse: the landing FAQ omits it. Confirm the figure with compliance, then use one value everywhere.
 
-- **sm (≤ 639):** contact rows stack, portrait above or beside text without overflow; Viber action full-width or right-aligned without wrapping badly; modal is full-width with scrollable body; Back to top clear of the bottom edge.
-- **md (640–1023):** two-column contact layout holds; modal max width and centered; no horizontal page scroll.
-- **lg (≥ 1024):** two-column sections match v1; Back to top does not collide with the footer.
-- Light and dark at 390 px and 1366×768; keyboard traversal and visible focus; `prefers-reduced-motion`.
-- Existing Playwright spec `tests/ctpl-landing.spec.ts` must still pass (hero CTAs, iframe attributes, compare flow, overflow at 390/768/1280).
+## 5. Design-system conformance
+
+| Finding | Where | Rule |
+|---|---|---|
+| Body-type notes at `text-xs`, FAQ answers `text-sm`, contact lines `text-sm`, footer address `text-sm` | embed note, coverage note, plans footnote, FAQs, contacts, footer | Handoff: `text-base` (16 px) for body, FAQ answers, notices, help copy, contact info, footer explanatory text. Headings, nav, labels and controls keep their scale |
+| Off-token colors: `#5faf1a`, `#8f641a`, `#e2eddb`, `#304538` | `get-ctpl-section.tsx`, `info-strip.tsx` | UI theme §4 |
+| Selector recolors on sticky | `header.tsx` | Handoff: exclude the whole selector from sticky recoloring |
+| Viber is secondary, not tertiary | `support-sections.tsx` | UI theme §8 |
+| 44 px targets: footer "Back to top" is `min-h-8` | `footer.tsx` | UI theme §8 |
+| Modal must be the shared card-style dialog pattern | new | UI theme §12 |
+
+## 6. Implementation prompt (single prompt, sm / md / lg)
+
+> Update `ecommerce/src/app/[agent-code]/ctpl-insurance/page.tsx` and its presentation components to match the CTPL v1 mockup, without touching any API integration (BFF routes under `src/app/api/ctpl-insurance`, `use-ctpl-compare`, `ctpl-insurance-store`, mappers, types, benefits routes, `/apply`, flag gate).
+>
+> **Remove from the v1 page:** `HowItWorksSection`, the `GetCtplSection` mount (keep the file; `CtplCertificateCard` is imported by `benefits-detail-view.tsx`), the `cta` prop (`cta={null}`), the "How it works" nav item, the 9th FAQ, and the hero blobs (markup and CSS). Delete or park `info-strip.tsx`.
+>
+> **Hero:** replace the `.insurance-hero-banners__frame:after` background with `linear-gradient(to top right, #183d2c 25%, #183d2c1a)` at every breakpoint (drop the lg-only gradient). Add the missing `h1` span, paragraph and secondary-button color classes; keep the CTA row centered at sm, md and lg.
+>
+> **Header:** exclude the product selector from `is-stuck` recoloring (stable `bg-white dark:bg-[#171919]` trigger); add 20 px decorative icons with a 12 px gap (plane, first-aid-kit, car, ship, tools, shield-check; copy `car.svg`, `ship.svg`, `tools.svg` from the reference repo, since only three of six exist locally); add arrow, Home, End and Escape keyboard handling.
+>
+> **Copy and type:** comparison intro → "…from our partner insurers."; move the embed note, coverage footnote, FAQ answers, contact lines and footer address to `text-base`; sync the 8 FAQ answers to the mockup, including the ₱30,000 no-fault line once compliance confirms it.
+>
+> **Contacts (sales and claims):** add the four 336×336 PNG portraits from `public/images/mockups/{sales-team,servicing-team}/` in 112×112 borderless `rounded-full bg-[#f8efd8] object-cover` circles with empty alt, shown before the text; name and phone on separate 16 px lines; **Chat via Viber** as a borderless tertiary button (hover `#f1f2f0`, active `#d0e3c8`, dark hover `#303232`, active `#3d4140`, `ml-auto`, min 44 px).
+>
+> **Presentation modal:** make **Schedule a Product Presentation** a primary button right-aligned under the sales list. It opens a native `<dialog>` (`showModal()`), `max-w-7xl`, `w-[calc(100%-2rem)]`, `h-[85dvh]`, with a header (h2 and a 44 px top-right close icon that takes initial focus) and the scheduler iframe filling the rest. Only the close button dismisses it (prevent `cancel`, ignore backdrop clicks); focus returns to the trigger. Reuse the existing sandbox and `allow` attributes.
+>
+> **Back to top:** add a client component, 48 px round brand-green chevron button with an accessible name, `bottom/right: max(1rem, safe-area)` and 24 px from `sm`, revealed when the hero has scrolled above the viewport (IntersectionObserver). Scroll to 0 (instant under reduced motion) and move focus to `#main` before hiding.
+>
+> **Footer:** on landing pages add the verbatim disclaimer as the fourth desktop column (one column on phones, two at md, four at xl); address text at `text-base`.
+>
+> **Verify at sm (390), md (768) and lg (1366), light and dark:** no horizontal overflow, contact rows wrap with Viber flush right, modal scrolls inside, selector colors do not change when the header turns green, keyboard traversal and visible focus, reduced motion, and the existing `tests/ctpl-landing.spec.ts` (update its expectations for removed sections and the 8 FAQs).
+
+## 7. Open questions
+
+1. Should the v2 plan picker stay on the v1 route as a product addition, or move to a `landing-page-v2` equivalent? It currently sits between coverage and the journey guide.
+2. Is ₱30,000 the confirmed no-fault limit? The plan's earlier ₱15,000 vs ₱30,000 note should be closed.
+3. Portrait PNGs and the missing `car`/`ship`/`tools` icons are not in the saved archive for the selector; they need to come from the reference repo (`oi-developer`). The four portraits are in the archive and can be extracted.
