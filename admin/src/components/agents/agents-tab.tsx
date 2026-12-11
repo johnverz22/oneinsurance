@@ -25,20 +25,60 @@ import { DateRangeField, type DateRange } from '@/components/ui/date-range-field
 import { exportToCSV } from '@/lib/export-to-csv'
 import { downloadExport } from '@/lib/download-export'
 import { extractApiError } from '@/lib/api-error'
-import type { Agent, AgentsResponse } from '@/types/admin/people'
+import type { Agent, AgentsResponse, Applicant } from '@/types/admin/people'
+import type { Paginated } from '@/types/admin/catalog'
 
 const SIGNUP_URL = `${process.env.NEXT_PUBLIC_AFFILIATE_BASE_URL ?? 'https://stage-agent.oneinsurance.shop'}/signup`
 
-function agentDisplayName(agent: Agent): string {
-  if (agent.name) {
-    return agent.name
+/** Applicant application_type values that map to a licensed agent */
+function isAgentApplicant(a: Applicant): boolean {
+  return a.application_type === 'agent'
+}
+
+/**
+ * A unified row — either a registered agent account or an approved applicant
+ * waiting to sign up (no account yet).
+ */
+type AgentRow =
+  | { kind: 'registered'; data: Agent }
+  | { kind: 'applicant'; data: Applicant }
+
+function rowKey(row: AgentRow): string {
+  return row.kind === 'registered' ? `r-${row.data.id}` : `a-${row.data.id}`
+}
+
+function rowEmail(row: AgentRow): string {
+  return row.data.email
+}
+
+function rowDisplayName(row: AgentRow): string {
+  if (row.kind === 'applicant') {
+    return `${row.data.first_name} ${row.data.last_name}`.trim() || 'N/A'
+  }
+  const a = row.data
+  if (a.name) {
+    return a.name
       .split(' ')
       .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
       .join(' ')
   }
-  return (
-    [agent.first_name, agent.last_name].filter(Boolean).join(' ') || 'N/A'
-  )
+  return [a.first_name, a.last_name].filter(Boolean).join(' ') || 'N/A'
+}
+
+function rowCode(row: AgentRow): string {
+  if (row.kind === 'applicant') return 'N/A'
+  const a = row.data
+  return (a.settings?.code ?? a.agent_code ?? 'N/A').toUpperCase()
+}
+
+function rowPhone(row: AgentRow): string {
+  if (row.kind === 'applicant') return 'N/A'
+  return row.data.phone || 'N/A'
+}
+
+function rowStatus(row: AgentRow): string {
+  if (row.kind === 'applicant') return 'pending signup'
+  return row.data.status
 }
 
 export function AgentsTab() {
@@ -69,6 +109,8 @@ export function AgentsTab() {
     return () => clearTimeout(t)
   }, [search])
 
+  // ── Registered agents (have an account) ─────────────────────────────────
+
   const {
     data: listData,
     isLoading: listLoading,
@@ -82,6 +124,7 @@ export function AgentsTab() {
         per_page: String(perPage),
         sort_by: 'created_at',
         sort_order: 'desc',
+        partner_type: 'agent',
       })
       if (dateFrom) params.set('date_from', dateFrom)
       if (dateTo) params.set('date_to', dateTo)
@@ -106,7 +149,7 @@ export function AgentsTab() {
       const res = await authFetch('/api/admin/agents/search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ keyword: searchDebounced }),
+        body: JSON.stringify({ keyword: searchDebounced, partner_type: 'agent' }),
       })
       if (!res.ok) {
         const json = await res.json().catch(() => null)
@@ -117,16 +160,63 @@ export function AgentsTab() {
     enabled: enabled && isSearching,
   })
 
-  const data = isSearching ? searchData : listData
+  // ── Approved applicants (no account yet, waiting to sign up) ─────────────
+
+  const { data: applicantsData } = useQuery<Paginated<Applicant>>({
+    queryKey: ['admin-agent-applicants'],
+    queryFn: async (): Promise<Paginated<Applicant>> => {
+      const params = new URLSearchParams({
+        per_page: '100',
+        sort_by: 'created_at',
+        sort_order: 'desc',
+        status: 'approved',
+      })
+      const res = await authFetch(`/api/admin/applicants?${params}`)
+      if (!res.ok) {
+        return { data: [], current_page: 1, last_page: 1, total: 0, per_page: 100, from: null, to: null, next_page_url: null, prev_page_url: null }
+      }
+      const json = await res.json()
+      return (json?.data ?? json) as Paginated<Applicant>
+    },
+    enabled,
+  })
+
+  const registeredData = isSearching ? searchData : listData
+  const registeredAgents = registeredData?.data?.data ?? []
+
+  const registeredEmails = new Set(registeredAgents.map((a) => a.email.toLowerCase()))
+  const pendingApplicants = (applicantsData?.data ?? [])
+    .filter(isAgentApplicant)
+    .filter((a) => !registeredEmails.has(a.email.toLowerCase()))
+
+  const filteredApplicants = pendingApplicants.filter((a) => {
+    if (isSearching) {
+      const q = searchDebounced.toLowerCase()
+      return (
+        a.first_name.toLowerCase().includes(q) ||
+        a.last_name.toLowerCase().includes(q) ||
+        a.email.toLowerCase().includes(q)
+      )
+    }
+    if (dateFrom && a.created_at < dateFrom) return false
+    if (dateTo && a.created_at > dateTo + 'T23:59:59') return false
+    return true
+  })
+
+  const rows: AgentRow[] = [
+    ...filteredApplicants.map((a): AgentRow => ({ kind: 'applicant', data: a })),
+    ...registeredAgents.map((a): AgentRow => ({ kind: 'registered', data: a })),
+  ]
+
   const isLoading = isSearching ? searchLoading : listLoading
   const isError = isSearching ? searchError : listError
   const error = isSearching ? searchErrorObj : listErrorObj
-
-  const agents = data?.data?.data ?? []
-  const pagination = isSearching ? undefined : data?.data
+  const pagination = isSearching ? undefined : registeredData?.data
+  const totalCount = (registeredData?.data?.total ?? 0) + pendingApplicants.length
 
   async function refresh() {
     await queryClient.invalidateQueries({ queryKey: ['admin-agents'] })
+    await queryClient.invalidateQueries({ queryKey: ['admin-agent-applicants'] })
   }
 
   async function handleDelete() {
@@ -163,55 +253,48 @@ export function AgentsTab() {
       setActivateTarget(null)
       await refresh()
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : 'Failed to activate agent'
-      )
+      toast.error(err instanceof Error ? err.message : 'Failed to activate agent')
     } finally {
       setBusy(false)
     }
   }
 
-  async function handleSendSignupLink(agent: Agent) {
+  async function handleSendSignupLink(email: string) {
     try {
       const res = await authFetch('/api/admin/invitations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email: agent.email,
+          email,
           role: 'agent',
           invitation_url: SIGNUP_URL,
         }),
       })
       const json = await res.json().catch(() => null)
-      if (!res.ok) {
-        throw new Error(json?.message ?? 'Failed to send signup link')
-      }
-      toast.success(json?.message ?? `Signup link sent to ${agent.email}`)
+      if (!res.ok) throw new Error(extractApiError(json, 'Failed to send signup link'))
+      toast.success(json?.message ?? `Signup link sent to ${email}`)
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : 'Failed to send signup link'
-      )
+      toast.error(err instanceof Error ? err.message : 'Failed to send signup link')
     }
   }
 
   async function handleExport() {
     if (isSearching) {
-      if (agents.length === 0) {
+      if (rows.length === 0) {
         toast.info('No agents to export')
         return
       }
       exportToCSV(
-        agents.map((a) => ({
-          agent_code: a.settings?.code ?? a.agent_code ?? '',
-          name: agentDisplayName(a),
-          type: a.role ?? a.designation ?? '',
-          email: a.email,
-          phone: a.phone ?? '',
-          status: a.status,
+        rows.map((row) => ({
+          agent_code: rowCode(row),
+          name: rowDisplayName(row),
+          email: rowEmail(row),
+          phone: rowPhone(row),
+          status: rowStatus(row),
         })),
         `agents-${new Date().toISOString().split('T')[0]}.csv`
       )
-      toast.success(`Exported ${agents.length} agent(s)`)
+      toast.success(`Exported ${rows.length} agent(s)`)
       return
     }
 
@@ -220,6 +303,7 @@ export function AgentsTab() {
       const params = new URLSearchParams({
         sort_by: 'created_at',
         sort_order: 'desc',
+        partner_type: 'agent',
       })
       if (dateFrom) params.set('date_from', dateFrom)
       if (dateTo) params.set('date_to', dateTo)
@@ -242,7 +326,7 @@ export function AgentsTab() {
     <div>
       <TableHeader
         title="Agent management"
-        count={data?.data?.total ?? pagination?.total ?? null}
+        count={totalCount || null}
         noun="agent"
       />
 
@@ -295,9 +379,7 @@ export function AgentsTab() {
             >
               <ExportMenu
                 disabled={isExporting}
-                items={[
-                  { id: 'csv', label: 'CSV', onSelect: handleExport },
-                ]}
+                items={[{ id: 'csv', label: 'CSV', onSelect: handleExport }]}
               />
             </div>
           </form>
@@ -309,7 +391,7 @@ export function AgentsTab() {
         )}
       </div>
 
-      <DataTable<Agent>
+      <DataTable<AgentRow>
         className="mt-5"
         minWidth="min-w-[760px]"
         bodyClassName="text-sm"
@@ -318,88 +400,94 @@ export function AgentsTab() {
             header: 'Agent code',
             rowHeader: true,
             className: 'font-normal',
-            cell: (agent) => (
-              <span className={tableMutedCls}>
-                {(agent.settings?.code ?? agent.agent_code ?? 'N/A').toUpperCase()}
-              </span>
+            cell: (row) => (
+              <span className={tableMutedCls}>{rowCode(row)}</span>
             ),
           },
           {
             header: 'Name',
             mobile: 'primary',
-            cell: (agent) => (
+            cell: (row) => (
               <span className={`font-semibold ${tableMutedCls}`}>
-                {agentDisplayName(agent)}
+                {rowDisplayName(row)}
               </span>
             ),
           },
-
           {
             header: 'Email',
-            cell: (agent) => (
-              <span className={tableMutedCls}>
-                {agent.email || 'N/A'}
-              </span>
+            cell: (row) => (
+              <span className={tableMutedCls}>{rowEmail(row)}</span>
             ),
           },
           {
             header: 'Phone',
             className: 'whitespace-nowrap',
-            cell: (agent) => (
-              <span className={tableMutedCls}>
-                {agent.phone || 'N/A'}
-              </span>
+            cell: (row) => (
+              <span className={tableMutedCls}>{rowPhone(row)}</span>
             ),
           },
           {
             header: 'Status',
             mobile: 'badge',
-            cell: (agent) => <StatusPill status={agent.status} />,
+            cell: (row) => <StatusPill status={rowStatus(row)} />,
           },
           {
             header: 'Actions',
             mobile: 'action',
             className: 'py-3',
-            cell: (agent) => {
-              const status = agent.status?.toLowerCase()
+            cell: (row) => {
+              if (row.kind === 'applicant') {
+                return (
+                  <div className="flex items-center gap-1">
+                    <ActionIcon
+                      label={`Resend signup link to ${rowDisplayName(row)}`}
+                      hint="Resend link"
+                      onClick={() => handleSendSignupLink(rowEmail(row))}
+                    >
+                      <Send aria-hidden="true" />
+                    </ActionIcon>
+                  </div>
+                )
+              }
+              const status = row.data.status?.toLowerCase()
               return (
                 <div className="flex items-center gap-1">
                   <ActionIcon
-                    href={`/agents/${agent.id}/cases`}
-                    label={`View cases for ${agentDisplayName(agent)}`}
+                    href={`/agents/${row.data.id}/cases`}
+                    label={`View cases for ${rowDisplayName(row)}`}
                     hint="Cases"
                   >
                     <Briefcase aria-hidden="true" />
                   </ActionIcon>
                   <ActionIcon
-                    href={`/agents/${agent.id}/profile`}
-                    label={`View profile of ${agentDisplayName(agent)}`}
+                    href={`/agents/${row.data.id}/profile`}
+                    label={`View profile of ${rowDisplayName(row)}`}
                     hint="Profile"
                   >
                     <UserRound aria-hidden="true" />
                   </ActionIcon>
                   <ActionIcon
-                    label={`Delete ${agentDisplayName(agent)}`}
+                    label={`Delete ${rowDisplayName(row)}`}
                     hint="Delete"
                     failure
-                    onClick={() => setDeleteTarget(agent)}
+                    onClick={() => setDeleteTarget(row.data)}
                   >
                     <Trash2 aria-hidden="true" />
                   </ActionIcon>
                   {status === 'inactive' && (
                     <ActionIcon
-                      label={`Activate ${agentDisplayName(agent)}`}
+                      label={`Activate ${rowDisplayName(row)}`}
                       hint="Activate"
-                      onClick={() => setActivateTarget(agent)}
+                      onClick={() => setActivateTarget(row.data)}
                     >
                       <Check aria-hidden="true" />
                     </ActionIcon>
                   )}
                   {(status === 'pending' || status === 'for interview') && (
                     <ActionIcon
-                      label={`Resend signup link to ${agentDisplayName(agent)}`}
+                      label={`Resend signup link to ${rowDisplayName(row)}`}
                       hint="Resend link"
-                      onClick={() => handleSendSignupLink(agent)}
+                      onClick={() => handleSendSignupLink(rowEmail(row))}
                     >
                       <Send aria-hidden="true" />
                     </ActionIcon>
@@ -409,8 +497,8 @@ export function AgentsTab() {
             },
           },
         ]}
-        rows={agents}
-        getRowKey={(agent) => agent.id}
+        rows={rows}
+        getRowKey={rowKey}
         isLoading={isLoading}
         isError={isError}
         errorMessage={
@@ -450,7 +538,13 @@ export function AgentsTab() {
         message={
           <>
             Remove{' '}
-            <strong>{deleteTarget ? agentDisplayName(deleteTarget) : ''}</strong>{' '}
+            <strong>
+              {deleteTarget
+                ? [deleteTarget.name, deleteTarget.first_name, deleteTarget.last_name]
+                    .filter(Boolean)
+                    .join(' ') || deleteTarget.email
+                : ''}
+            </strong>{' '}
             ({deleteTarget?.email})? This action cannot be undone.
           </>
         }
@@ -468,7 +562,11 @@ export function AgentsTab() {
           <>
             Activate{' '}
             <strong>
-              {activateTarget ? agentDisplayName(activateTarget) : ''}
+              {activateTarget
+                ? [activateTarget.name, activateTarget.first_name, activateTarget.last_name]
+                    .filter(Boolean)
+                    .join(' ') || activateTarget.email
+                : ''}
             </strong>
             ? The agent will regain access to the portal.
           </>

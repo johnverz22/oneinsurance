@@ -35,10 +35,13 @@ export type Agent = {
   profile_photo_url?: string | null
   created_at: string
   updated_at: string
+  /** Partner type from PR #59: 'agent' | 'referral_partner'. Null for pre-migration records. */
+  partner_type?: 'agent' | 'referral_partner' | null
   settings?: {
     id: number
     agent_id: number
     code: string
+    partner_type?: 'agent' | 'referral_partner' | null
   }
   bank_details?: Array<Record<string, unknown>>
   ewallets?: Array<Record<string, unknown>>
@@ -110,6 +113,8 @@ export type ReferralPartner = {
   status: string
   role?: number | string
   designation?: string | null
+  /** Partner type from PR #59: 'agent' | 'referral_partner'. Null for pre-migration records. */
+  partner_type?: 'agent' | 'referral_partner' | null
   phone?: string | null
   agent_code?: string | null
   avatar?: string | null
@@ -119,6 +124,7 @@ export type ReferralPartner = {
     id: number
     agent_id: number
     code: string
+    partner_type?: 'agent' | 'referral_partner' | null
   }
 }
 

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileCheck2, Pencil, Plus, Trash2 } from 'lucide-react'
+import { ArrowUpRight, FileCheck2, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAuthFetch } from '@/hooks/use-auth-fetch'
 import { useHasHydrated, useIsAuthenticated } from '@/store/admin-auth-store'
@@ -17,6 +17,7 @@ import { ExportMenu } from '@/components/ui/export-menu'
 import { TableHeader } from '@/components/ui/table-header'
 import { DateRangeField, type DateRange } from '@/components/ui/date-range-field'
 import { exportToCSV } from '@/lib/export-to-csv'
+import { formatPercentDisplay } from '@/lib/commission-calculator'
 import { cn } from '@/lib/utils'
 import {
   btnPrimaryCls,
@@ -130,7 +131,7 @@ export function ProductsTab({ onCreateLob }: { onCreateLob: () => void }) {
       product
         ? {
             name: product.name,
-            description: product.description,
+            description: product.description ?? '',
             carrier_product_code: product.carrier_product_code ?? '',
             provider_id: product.provider_id,
             lob_id: product.lob_id ?? 0,
@@ -194,7 +195,7 @@ export function ProductsTab({ onCreateLob }: { onCreateLob: () => void }) {
             agent_admin_overrider_commission: 10,
             referral_commission: 25,
             referral_overrider_commission: 5,
-            referral_admin_commission: 10,
+            referral_admin_commission: 5,
             referral_admin_overrider_commission: 5,
             vat: 12,
             witholding_tax: 10,
@@ -258,6 +259,7 @@ export function ProductsTab({ onCreateLob }: { onCreateLob: () => void }) {
         carrier_product_code: p.carrier_product_code ?? '',
         provider: p.provider?.name ?? '',
         line_of_business: p.line_of_business?.name ?? '',
+        commission: formatPercentDisplay(p.active_commission_configuration?.base_commission),
         status: p.status,
       })),
       `products-${new Date().toISOString().split('T')[0]}.csv`
@@ -395,6 +397,26 @@ export function ProductsTab({ onCreateLob }: { onCreateLob: () => void }) {
             ),
           },
           {
+            header: 'Commission',
+            cell: (product) => {
+              const rate = product.active_commission_configuration?.base_commission
+              const display = formatPercentDisplay(rate)
+              const isConfigured = display !== 'Not configured'
+              return (
+                <span
+                  className={cn(
+                    'whitespace-nowrap tabular-nums',
+                    isConfigured
+                      ? 'text-[var(--text-main)]'
+                      : 'text-[var(--text-sub)]'
+                  )}
+                >
+                  {display}
+                </span>
+              )
+            },
+          },
+          {
             header: 'Status',
             mobile: 'badge',
             cell: (product) => <StatusPill status={product.status} />,
@@ -405,11 +427,11 @@ export function ProductsTab({ onCreateLob }: { onCreateLob: () => void }) {
             cell: (product) => (
               <div className="flex items-center gap-1">
                 <ActionIcon
-                  label={`Edit ${product.name}`}
-                  hint="Edit"
-                  onClick={() => openForm(product)}
+                  href={`/products/${product.id}`}
+                  label={`View profile for ${product.name}`}
+                  hint="View product profile"
                 >
-                  <Pencil aria-hidden="true" />
+                  <ArrowUpRight aria-hidden="true" />
                 </ActionIcon>
                 <ActionIcon
                   label={`Delete ${product.name}`}

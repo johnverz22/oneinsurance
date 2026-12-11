@@ -37,12 +37,37 @@ export type LineOfBusiness = {
   deleted_at: string | null
 }
 
+export type VatOption = 'DEDUCT' | 'RETURN' | 'VOID' | 'WITH_GROSS_VAT'
+
+export type CommissionConfiguration = {
+  id: number
+  product_id: number
+  base_commission: string
+  agent_commission: string
+  agent_overrider_commission: string
+  agent_admin_commission: string
+  agent_admin_overrider_commission: string
+  referral_commission: string
+  referral_overrider_commission: string
+  referral_admin_commission: string
+  referral_admin_overrider_commission: string
+  vat: string
+  witholding_tax: string
+  gross_vat: string
+  vatOptions: VatOption
+  effectivity_date: string | null
+  status: string
+  created_at?: string
+  updated_at?: string
+  deleted_at?: string | null
+}
+
 export type Product = {
   id: number | string
   provider_id: number
   lob_id: number | null
   name: string
-  description: string
+  description: string | null
   price?: number
   status: string
   carrier_product_code?: string | null
@@ -51,15 +76,16 @@ export type Product = {
   deleted_at: string | null
   provider: Provider
   line_of_business: LineOfBusiness | null
+  active_commission_configuration?: CommissionConfiguration | null
 }
 
 export type ProductPayload = {
   name: string
-  description: string
+  description: string | null
   carrier_product_code: string
   provider_id: number
   lob_id: number
-  price: number
+  price?: number
   status: string
 }
 
