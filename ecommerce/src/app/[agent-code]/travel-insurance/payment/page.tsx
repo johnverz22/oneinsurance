@@ -742,7 +742,7 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
                   Payer details
                 </h3>
                 <p className="mt-1 text-base leading-6 text-[var(--text-muted)]">
-                  Prefilled from the lead traveller. All fields are required. You will be redirected to the secure
+                  Prefilled from the lead traveler. All fields are required. You will be redirected to the secure
                   payment page to complete payment.
                 </p>
                 <div className="mt-4 grid gap-5 sm:grid-cols-2">
@@ -831,7 +831,7 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
                     onChange={(e) => toggleLeadAddress(e.target.checked)}
                     className="size-4 shrink-0 accent-[var(--primary)]"
                   />
-                  Use principal traveller’s address
+                  Use principal traveler’s address
                 </label>
                 <div className="mt-3 grid gap-5 sm:grid-cols-6">
                   <Field id="billing-country" label="Country" className="sm:col-span-4" error={errors.country}>
@@ -1042,7 +1042,7 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
             to generate a new quote.
           </li>
           <li>
-            Generated proposals cannot be edited. To change your trip, plan or traveller details, create a new quote.
+            Generated proposals cannot be edited. To change your trip, plan or traveler details, create a new quote.
           </li>
         </ol>
         <div className="mt-6 flex flex-wrap gap-3">

@@ -153,7 +153,7 @@ function TravellersSetupContent({ agentCode }: { agentCode: string }) {
       )
       const { travellers: ensured, reassignedToIndex } = ensureLead(updated, departureIso)
       if (reassignedToIndex !== null) {
-        setPartyNotice(`Lead changed to Traveller ${reassignedToIndex + 1}.`)
+        setPartyNotice(`Lead changed to Traveler ${reassignedToIndex + 1}.`)
       }
       return ensured
     })
@@ -179,7 +179,7 @@ function TravellersSetupContent({ agentCode }: { agentCode: string }) {
       const next = prev.filter((_, i) => i !== index)
       const { travellers: ensured, reassignedToIndex } = ensureLead(next, departureIso)
       if (reassignedToIndex !== null) {
-        setPartyNotice(`Lead changed to Traveller ${reassignedToIndex + 1}.`)
+        setPartyNotice(`Lead changed to Traveler ${reassignedToIndex + 1}.`)
       }
       return ensured
     })
@@ -215,7 +215,7 @@ function TravellersSetupContent({ agentCode }: { agentCode: string }) {
       setFormError(
         Object.values(ageOutcome.rowErrors)[0] ||
           ageOutcome.blockingMessage ||
-          'Please check the highlighted traveller details.'
+          'Please check the highlighted traveler details.'
       )
       return
     }
@@ -257,7 +257,7 @@ function TravellersSetupContent({ agentCode }: { agentCode: string }) {
         Travellers
       </h1>
       <p className="mt-2 text-base text-[var(--text-sub)]">
-        Review each traveller&apos;s birth date and age group, then confirm who will be the lead traveller.
+        Review each traveler&apos;s birth date and age group, then confirm who will be the lead traveler.
       </p>
 
       <form noValidate onSubmit={handleContinue} className="mt-6 space-y-5">

@@ -23,7 +23,7 @@ describe('mapIgwResponseToInternal', () => {
     expect(plans[0].TravellerPremiums).toHaveLength(2)
 
     expect(plans[1].IsViewOnly).toBe(true)
-    expect(plans[1].ViewOnlyReason).toContain('Traveller(s) 0')
+    expect(plans[1].ViewOnlyReason).toContain('Traveler(s) 0')
     expect(plans[1].TravellerPremiums?.[0].is_insurable).toBe(false)
   })
 

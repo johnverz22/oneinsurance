@@ -37,11 +37,11 @@ export interface PlanViewModel {
   addonHint: string | null
 }
 
-/** Secondary line under a traveller row, e.g. "Adult · 24 yrs". Age bands are intentionally omitted. */
-export function formatTravellerMeta(row: Pick<PlanBreakdownRow, 'ageGroupLabel' | 'age' | 'isInsurable'>): string {
-  return row.isInsurable
-    ? `${row.ageGroupLabel} · ${row.age} yrs`
-    : `Not insurable · ${row.age} yrs`
+/** Single-line row label, e.g. "Traveler 1 · Adult". Ages and age bands are intentionally omitted. */
+export function formatTravellerRowLabel(
+  row: Pick<PlanBreakdownRow, 'label' | 'ageGroupLabel'>
+): string {
+  return `${row.label} · ${row.ageGroupLabel}`
 }
 
 function joinWithAnd(items: (string | number)[]): string {
@@ -64,11 +64,11 @@ function buildViewOnlySentence(plan: InsurancePlan): string | null {
 
   if (flagged.length === 1) {
     const t = flagged[0]
-    return `Traveller ${t.index + 1} (${t.age} yrs) is outside the ages this plan insures (${bandMin}–${bandMax}). The price uses the nearest age band, for viewing only.`
+    return `Traveler ${t.index + 1} (${t.age} yrs) is outside the ages this plan insures (${bandMin}–${bandMax}). The price uses the nearest age band, for viewing only.`
   }
 
   const nums = joinWithAnd(flagged.map((t) => t.index + 1))
-  return `Travellers ${nums} are outside the ages this plan insures (${bandMin}–${bandMax}). The price uses the nearest age band, for viewing only.`
+  return `Travelers ${nums} are outside the ages this plan insures (${bandMin}–${bandMax}). The price uses the nearest age band, for viewing only.`
 }
 
 export function buildPlanViewModel(
@@ -104,7 +104,7 @@ export function buildPlanViewModel(
       const localAge = travellers[tp.index]?.age
       if (localAge !== null && localAge !== undefined && localAge !== tp.age) {
         console.warn(
-          `[travel] Age drift for traveller ${tp.index + 1}: FE=${localAge}, BE=${tp.age}`
+          `[travel] Age drift for traveler ${tp.index + 1}: FE=${localAge}, BE=${tp.age}`
         )
       }
     }
@@ -118,7 +118,7 @@ export function buildPlanViewModel(
       .sort((a, b) => a.index - b.index)
       .map((tp) => ({
         index: tp.index,
-        label: `Traveller ${tp.index + 1}`,
+        label: `Traveler ${tp.index + 1}`,
         isLead: tp.is_lead,
         ageGroupLabel: tp.age_group === 'adult' ? 'Adult' : 'Child',
         age: tp.age,
@@ -145,7 +145,7 @@ export function buildPlanViewModel(
   const addonCount = (plan.AddonBenefits ?? []).filter((b) => !b.ParentBenefit).length
   const addonHint =
     isOona && addonCount > 0
-      ? `${addonCount} optional add-on${addonCount === 1 ? '' : 's'}, chosen per traveller`
+      ? `${addonCount} optional add-on${addonCount === 1 ? '' : 's'}, chosen per traveler`
       : null
 
   let policyPill: string | null = null
@@ -155,12 +155,12 @@ export function buildPlanViewModel(
     totalCaption = 'Indicative total'
   } else if (variant === 'malayan-individual-group') {
     policyPill = `${count} policies · paid once`
-    totalCaption = `Total for ${count} travellers`
+    totalCaption = `Total for ${count} travelers`
   } else if (variant === 'oona-shared') {
-    totalCaption = count >= 2 ? '1 shared policy' : 'Total for 1 traveller'
+    totalCaption = count >= 2 ? '1 shared policy' : 'Total for 1 traveler'
   } else {
     totalCaption =
-      count >= 2 ? `One policy for ${count} travellers` : 'Total for 1 traveller'
+      count >= 2 ? `One policy for ${count} travelers` : 'Total for 1 traveler'
   }
 
   return {

@@ -19,7 +19,7 @@ export type RetrieveNotice =
   | null
 
 const GENERIC_SENT_COPY =
-  'If this quotation can still be resumed, we have emailed a 6-digit code to the main traveller. It can take a few minutes. If nothing arrives, the quotation may have expired or already be completed. You can start a new quotation.'
+  'If this quotation can still be resumed, we have emailed a 6-digit code to the main traveler. It can take a few minutes. If nothing arrives, the quotation may have expired or already be completed. You can start a new quotation.'
 
 export function RetrieveNoticeAlert({
   notice,

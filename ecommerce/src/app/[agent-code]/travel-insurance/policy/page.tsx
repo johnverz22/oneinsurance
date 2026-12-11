@@ -281,7 +281,7 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
   const dests = [...new Set(issuedDests.length ? issuedDests : storeDests)]
   const routeDests = dests.filter((d) => d !== origin)
   const stops = [
-    { kind: 'Travelling from', name: origin },
+    { kind: 'Traveling from', name: origin },
     ...(routeDests.length ? routeDests : dests).map((name, i, arr) => ({
       kind: arr.length > 1 ? `Destination ${i + 1}` : 'Destination',
       name,
@@ -490,7 +490,7 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
                     <dd>{docData.route}</dd>
                   </div>
                   <div>
-                    <dt>Travellers</dt>
+                    <dt>Travelers</dt>
                     <dd>{travellers}</dd>
                   </div>
                   <div>
@@ -656,7 +656,7 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
                   <dd>{formatDays(days)}</dd>
                 </div>
                 <div>
-                  <dt>Travellers</dt>
+                  <dt>Travelers</dt>
                   <dd>{travellers}</dd>
                 </div>
                 <div>

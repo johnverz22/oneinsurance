@@ -26,7 +26,7 @@ describe('travelInsuranceSchema', () => {
     expect(res.success).toBe(true)
   })
 
-  it('rejects 1 traveller with family or group partyType', () => {
+  it('rejects 1 traveler with family or group partyType', () => {
     const res = travelInsuranceSchema.safeParse({
       ...baseTrip,
       partyType: 'family',

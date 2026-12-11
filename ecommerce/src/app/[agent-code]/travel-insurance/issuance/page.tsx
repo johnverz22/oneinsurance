@@ -512,7 +512,7 @@ function PaymentSidebar({
                 &#x20B1;{fmt(totalPremium)}
               </p>
               <p className="mt-1 text-xs text-[var(--text-sub)] dark:text-[var(--text-sub)]">
-                For {travellers} {travellers === 1 ? 'traveller' : 'travellers'}
+                For {travellers} {travellers === 1 ? 'traveler' : 'travelers'}
               </p>
             </div>
           </>
@@ -627,8 +627,8 @@ function TravelDetailsDisclosure({
             <div className="flex items-start gap-2">
               <Users className="mt-0.5 size-4 shrink-0 text-[var(--text-sub)] dark:text-[var(--text-sub)]" aria-hidden />
               <div>
-                <p className="text-xs text-[var(--text-sub)] dark:text-[var(--text-sub)]">Travellers</p>
-                <p className="mt-0.5 text-sm font-medium">{travellers} {travellers === 1 ? 'traveller' : 'travellers'}</p>
+                <p className="text-xs text-[var(--text-sub)] dark:text-[var(--text-sub)]">Travelers</p>
+                <p className="mt-0.5 text-sm font-medium">{travellers} {travellers === 1 ? 'traveler' : 'travelers'}</p>
               </div>
             </div>
           </div>

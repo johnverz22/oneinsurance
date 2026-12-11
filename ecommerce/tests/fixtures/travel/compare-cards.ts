@@ -70,7 +70,7 @@ export const malayanViewOnlyLead78Card = {
   ],
   is_view_only: true,
   view_only_reason:
-    'Traveller(s) 0 are outside the ages this plan insures; the premium uses the nearest age band, for viewing only. It cannot be quoted.',
+    'Traveler(s) 0 are outside the ages this plan insures; the premium uses the nearest age band, for viewing only. It cannot be quoted.',
 }
 
 export const oonaCardWithAddons = {

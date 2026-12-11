@@ -146,7 +146,7 @@ export const fullQuote422DobMismatch = {
   message: 'The given data was invalid.',
   errors: {
     'travellers.1.date_of_birth': [
-      'Traveller 1 was compared with the birth date 2018-02-20. Compare again to quote a different birth date.',
+      'Traveler 1 was compared with the birth date 2018-02-20. Compare again to quote a different birth date.',
     ],
   },
 }
@@ -156,7 +156,7 @@ export const fullQuote422ViewOnlyPlan = {
   message: 'The given data was invalid.',
   errors: {
     plan_code: [
-      'This plan was priced for viewing only: Traveller(s) 0 are outside the ages this plan insures.',
+      'This plan was priced for viewing only: Traveler(s) 0 are outside the ages this plan insures.',
     ],
   },
 }
@@ -174,7 +174,7 @@ export const fullQuote422PrincipalMismatch = {
   message: 'The given data was invalid.',
   errors: {
     'travellers.1.is_principal_applicant': [
-      'The principal applicant must be traveller 0, the lead at compare-quote.',
+      'The principal applicant must be traveler 0, the lead at compare-quote.',
     ],
   },
 }

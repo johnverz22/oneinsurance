@@ -202,7 +202,7 @@ export function TravellerCard({
         className="grid w-full min-h-11 cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 text-left sm:flex sm:justify-between"
       >
         <h3 className="min-w-0 flex flex-wrap items-center gap-2 text-base font-semibold">
-          <span>Traveller {index + 1}</span>
+          <span>Traveler {index + 1}</span>
           {isLead && (
             <span className="rounded-full bg-[#e2eddb] px-2 py-0.5 text-xs font-semibold text-[#006838] dark:bg-[#1c3020] dark:text-[#d0e3c8]">
               Lead
@@ -239,14 +239,14 @@ export function TravellerCard({
       >
         <fieldset>
           <legend className="sr-only">
-            Details for Traveller {index + 1} ({type})
+            Details for Traveler {index + 1} ({type})
           </legend>
 
           {/* ──────────────────── Section 1: ID ──────────────────── */}
           <SectionHeading>1 &middot; ID</SectionHeading>
 
           <IdUpload
-            label={`ID images for traveller ${index + 1}`}
+            label={`ID images for traveler ${index + 1}`}
             required={rules.requiresIdFront}
             backRequired={rules.requiresIdBack}
             initialFront={idFilesStore.get(index)?.frontId ?? null}
@@ -344,7 +344,7 @@ export function TravellerCard({
                       onClick={onEditTravellers}
                       className="font-semibold text-[var(--primary)] underline underline-offset-4 hover:no-underline dark:text-[#d0e3c8]"
                     >
-                      Edit travellers
+                      Edit travelers
                     </button>
                   )}
                 </p>
@@ -366,7 +366,7 @@ export function TravellerCard({
                   onChange={(e) => copySameContact(e.target.checked)}
                   className="size-4 accent-[var(--primary)]"
                 />
-                Same contact details as primary traveller
+                Same contact details as primary traveler
               </label>
             )}
 
@@ -431,7 +431,7 @@ export function TravellerCard({
                   onChange={(e) => copySameAddress(e.target.checked)}
                   className="size-4 accent-[var(--primary)]"
                 />
-                Same address as primary traveller
+                Same address as primary traveler
               </label>
             )}
 

@@ -176,8 +176,8 @@ export function validateTravellerSet(
   if (travellers.length < min || travellers.length > MAX_TRAVELLERS) {
     errors['travellers.count'] =
       travellers.length < min
-        ? `${partyType === 'individual' ? 'Individual' : 'Family or group'} trips require at least ${min} traveller${min > 1 ? 's' : ''}.`
-        : `Maximum ${MAX_TRAVELLERS} travellers allowed.`
+        ? `${partyType === 'individual' ? 'Individual' : 'Family or group'} trips require at least ${min} traveler${min > 1 ? 's' : ''}.`
+        : `Maximum ${MAX_TRAVELLERS} travelers allowed.`
   }
 
   const hasDeparture = parseLocalIsoDate(departureIso) !== null
@@ -187,7 +187,7 @@ export function validateTravellerSet(
 
   travellers.forEach((t, idx) => {
     if (!t.dateOfBirth) {
-      errors[`travellers.${idx}.dateOfBirth`] = 'Enter the traveller’s birth date'
+      errors[`travellers.${idx}.dateOfBirth`] = 'Enter the traveler’s birth date'
       return
     }
     const parsed = parseLocalIsoDate(t.dateOfBirth)
@@ -202,19 +202,19 @@ export function validateTravellerSet(
     )
     if (!hasAdult) {
       errors['travellers.adult'] =
-        'At least one traveller must be 18 or older on the departure date.'
+        'At least one traveler must be 18 or older on the departure date.'
     }
   }
 
   const leads = travellers.filter((t) => t.isLead)
   if (leads.length !== 1) {
-    errors['travellers.lead'] = 'Exactly one traveller must be the lead.'
+    errors['travellers.lead'] = 'Exactly one traveler must be the lead.'
   } else if (
     hasDeparture &&
     !errors['travellers.adult'] &&
     deriveAgeGroup(leads[0].dateOfBirth, departureIso) !== 'adult'
   ) {
-    errors['travellers.lead'] = 'Lead traveller must be 18 or older on the departure date.'
+    errors['travellers.lead'] = 'Lead traveler must be 18 or older on the departure date.'
   }
 
   return errors

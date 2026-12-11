@@ -80,7 +80,7 @@ const FAQS: FaqItem[] = [
   {
     id: 'including-family-members',
     q: 'Can I include my family members under one quote?',
-    a: 'Yes. Select Family or update traveller counts in the quote form. Up to 10 travellers (adults and dependent children) can be quoted together in one unified proposal.',
+    a: 'Yes. Select Family or update traveler counts in the quote form. Up to 10 travelers (adults and dependent children) can be quoted together in one unified proposal.',
   },
   {
     id: 'claims-and-emergency-assistance',
@@ -532,7 +532,7 @@ export default function TravelInsuranceLandingPage({ params }: PageProps) {
                       <span className="sr-only">Step 1: </span>1. Trip details
                     </h3>
                     <p className="mt-1 text-base leading-normal text-[var(--text-sub)] dark:text-[var(--text-sub)]">
-                      Enter your destination, departure and return dates, and traveller count.
+                      Enter your destination, departure and return dates, and traveler count.
                     </p>
                   </div>
                 </li>
@@ -562,7 +562,7 @@ export default function TravelInsuranceLandingPage({ params }: PageProps) {
                       <span className="sr-only">Step 3: </span>3. Generate quote
                     </h3>
                     <p className="mt-1 text-base leading-normal text-[var(--text-sub)] dark:text-[var(--text-sub)]">
-                      Add optional riders and fill in traveller passport & beneficiary details to create your proposal.
+                      Add optional riders and fill in traveler passport & beneficiary details to create your proposal.
                     </p>
                   </div>
                 </li>
@@ -577,7 +577,7 @@ export default function TravelInsuranceLandingPage({ params }: PageProps) {
                       <span className="sr-only">Step 4: </span>4. Review quote
                     </h3>
                     <p className="mt-1 text-base leading-normal text-[var(--text-sub)] dark:text-[var(--text-sub)]">
-                      Inspect your locked proposal, verify traveller information, and confirm the final premium.
+                      Inspect your locked proposal, verify traveler information, and confirm the final premium.
                     </p>
                   </div>
                 </li>

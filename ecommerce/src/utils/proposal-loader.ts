@@ -449,7 +449,7 @@ export async function loadProposalIntoStore(proposalNo: string): Promise<Proposa
       status: 'needs_verification',
       message:
         checkBody?.message ||
-        'Verify your identity with a code sent to the main traveller’s email.',
+        'Verify your identity with a code sent to the main traveler’s email.',
     }
   }
   if (checkResponse.status === 422 || state === 'invalid') {

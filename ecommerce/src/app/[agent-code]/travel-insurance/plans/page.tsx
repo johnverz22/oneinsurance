@@ -351,7 +351,7 @@ export default function Step2ChoosePlanPage() {
 
         {travellerViews.length > 0 && (
           <ul
-            aria-label="Travellers in this search"
+            aria-label="Travelers in this search"
             className="mb-6 flex flex-wrap items-center gap-2"
           >
             <li className="rounded-full border border-[#dfe7df] bg-[var(--subtle)] px-3 py-1 text-xs font-semibold capitalize text-[var(--text-main)] dark:border-[#3d4140]">
@@ -362,7 +362,7 @@ export default function Step2ChoosePlanPage() {
                 key={t.id}
                 className="rounded-full border border-[#dfe7df] bg-white px-3 py-1 text-xs text-[var(--text-sub)] dark:border-[#3d4140] dark:bg-[#262828]"
               >
-                {`Traveller ${t.index + 1}${t.isLead ? ' · Lead' : ''}${t.age !== null ? ` · ${t.age} yrs` : ''}${t.ageGroup ? ` · ${t.ageGroup === 'adult' ? 'Adult' : 'Child'}` : ''}`}
+                {`Traveler ${t.index + 1}${t.isLead ? ' · Lead' : ''}${t.age !== null ? ` · ${t.age} yrs` : ''}${t.ageGroup ? ` · ${t.ageGroup === 'adult' ? 'Adult' : 'Child'}` : ''}`}
               </li>
             ))}
           </ul>
@@ -524,7 +524,7 @@ export default function Step2ChoosePlanPage() {
                 className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-3 text-sm text-[var(--warn-text)]"
               >
                 <p>
-                  None of these plans can insure every traveller. Check the birth dates and travel
+                  None of these plans can insure every traveler. Check the birth dates and travel
                   dates, or edit your trip.
                 </p>
                 <button

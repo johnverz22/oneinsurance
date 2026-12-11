@@ -4,7 +4,7 @@ import { CalendarDays, MapPin, Plane, Users } from 'lucide-react'
 const HIGHLIGHTS = [
   { icon: MapPin, label: 'Your destination' },
   { icon: CalendarDays, label: 'Your travel dates' },
-  { icon: Users, label: 'Who’s travelling' },
+  { icon: Users, label: 'Who’s traveling' },
 ] as const
 
 export function QuoteCoverPanel() {

@@ -146,8 +146,7 @@ test.describe('CTPL Landing Page (/DIRECT/ctpl-insurance)', () => {
     await expect(iframe).toHaveAttribute('allow', 'clipboard-write')
     await expect(iframe).toHaveAttribute('loading', 'lazy')
 
-    const fallbackLink = page.getByRole('link', { name: /open IFRC's Get Covered page/i })
-    await expect(fallbackLink).toBeVisible()
+    const fallbackLink = page.getByRole('link', { name: /open IFRC's Get Covered page/i })'    await expect(fallbackLink).toBeVisible()
     await expect(fallbackLink).toHaveAttribute('target', '_blank')
     const rel = await fallbackLink.getAttribute('rel')
     expect(rel).toContain('noopener')

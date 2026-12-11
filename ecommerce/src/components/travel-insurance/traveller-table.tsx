@@ -69,7 +69,7 @@ export function TravellerTable({
       {/* Rows */}
       <div
         role="radiogroup"
-        aria-label="Lead traveller"
+        aria-label="Lead traveler"
         className="divide-y divide-[#dfe7df] dark:divide-[#3d4140]"
       >
         {travellers.map((traveller, idx) => {
@@ -93,7 +93,7 @@ export function TravellerTable({
                 {/* No. */}
                 <div className="flex items-center gap-2 sm:min-h-11 sm:justify-start">
                   <span className="text-sm font-semibold text-[var(--text-main)] sm:hidden">
-                    Traveller {idx + 1}
+                    Traveler {idx + 1}
                   </span>
                   <span className="hidden text-sm font-medium text-[var(--text-main)] sm:inline">
                     {idx + 1}
@@ -115,7 +115,7 @@ export function TravellerTable({
                       checked={traveller.isLead}
                       disabled={!canBeLead}
                       onChange={() => onChangeLead(idx)}
-                      aria-label={`Set Traveller ${idx + 1} as lead`}
+                      aria-label={`Set Traveler ${idx + 1} as lead`}
                       className="size-4 accent-[#006838] focus-visible:outline-2 focus-visible:outline-[#006838]"
                     />
                     <span className="text-xs font-medium text-[var(--text-sub)] sm:hidden">
@@ -128,11 +128,11 @@ export function TravellerTable({
                     type="button"
                     onClick={() => onRemove(idx)}
                     disabled={!canRemove}
-                    aria-label={`Remove traveller ${idx + 1}`}
+                    aria-label={`Remove traveler ${idx + 1}`}
                     title={
                       !canRemove
-                        ? `${PARTY_LABELS[partyType]} trips require at least ${minCount} traveller${minCount > 1 ? 's' : ''}`
-                        : `Remove traveller ${idx + 1}`
+                        ? `${PARTY_LABELS[partyType]} trips require at least ${minCount} traveler${minCount > 1 ? 's' : ''}`
+                        : `Remove traveler ${idx + 1}`
                     }
                     className="ml-2 inline-flex size-11 items-center justify-center rounded-md text-[#006838] hover:bg-[#f1f2f0] focus-visible:outline-2 focus-visible:outline-[#006838] disabled:cursor-not-allowed disabled:opacity-35 dark:text-[#d0e3c8] dark:hover:bg-[#303232] sm:hidden"
                   >
@@ -147,14 +147,14 @@ export function TravellerTable({
                   htmlFor={dobInputId}
                   className="mb-1 block text-xs font-medium text-[var(--text-sub)] sm:sr-only"
                 >
-                  Traveller {idx + 1} birth date
+                  Traveler {idx + 1} birth date
                 </label>
                 <input
                   id={dobInputId}
                   type="date"
                   value={traveller.dateOfBirth}
                   max={yesterdayIso}
-                  aria-label={`Traveller ${idx + 1} birth date`}
+                  aria-label={`Traveler ${idx + 1} birth date`}
                   aria-invalid={Boolean(dobError)}
                   aria-describedby={dobError ? dobErrorId : undefined}
                   onChange={(e) => onChangeDob(idx, e.target.value)}
@@ -175,7 +175,7 @@ export function TravellerTable({
                 {traveller.dateOfBirth ? (
                   <div>
                     <span
-                      aria-label={`Traveller ${idx + 1} age group: ${derivedGroup}${age !== null ? `, ${age} years old` : ''}`}
+                      aria-label={`Traveler ${idx + 1} age group: ${derivedGroup}${age !== null ? `, ${age} years old` : ''}`}
                       className={cn(
                         'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-sm font-semibold',
                         derivedGroup === 'adult'
@@ -208,11 +208,11 @@ export function TravellerTable({
                   type="button"
                   onClick={() => onRemove(idx)}
                   disabled={!canRemove}
-                  aria-label={`Remove traveller ${idx + 1}`}
+                  aria-label={`Remove traveler ${idx + 1}`}
                   title={
                     !canRemove
-                      ? `${PARTY_LABELS[partyType]} trips require at least ${minCount} traveller${minCount > 1 ? 's' : ''}`
-                      : `Remove traveller ${idx + 1}`
+                      ? `${PARTY_LABELS[partyType]} trips require at least ${minCount} traveler${minCount > 1 ? 's' : ''}`
+                      : `Remove traveler ${idx + 1}`
                   }
                   className="inline-flex size-11 items-center justify-center rounded-md text-[#006838] hover:bg-[#f1f2f0] focus-visible:outline-2 focus-visible:outline-[#006838] disabled:cursor-not-allowed disabled:opacity-35 dark:text-[#d0e3c8] dark:hover:bg-[#303232]"
                 >
@@ -230,11 +230,11 @@ export function TravellerTable({
           type="button"
           onClick={onAdd}
           disabled={!canAdd}
-          title={!canAdd ? `Maximum ${MAX_TRAVELLERS} travellers allowed` : undefined}
+          title={!canAdd ? `Maximum ${MAX_TRAVELLERS} travelers allowed` : undefined}
           className="inline-flex min-h-11 items-center gap-2 rounded-md border border-[#c7d4c9] bg-[var(--subtle)] px-4 py-2 text-sm font-semibold text-[#006838] hover:bg-[#e2eddb] focus-visible:outline-2 focus-visible:outline-[#006838] disabled:cursor-not-allowed disabled:opacity-45 dark:border-[#565c58] dark:text-[#d0e3c8] dark:hover:bg-[#303232]"
         >
           <Plus className="size-4" aria-hidden="true" />
-          <span>Add traveller</span>
+          <span>Add traveler</span>
         </button>
       </div>
     </div>

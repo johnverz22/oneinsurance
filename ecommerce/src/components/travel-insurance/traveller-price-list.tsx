@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import type { PlanBreakdownRow } from '@/utils/travel/plan-view-model'
-import { formatTravellerMeta } from '@/utils/travel/plan-view-model'
+import { formatTravellerRowLabel } from '@/utils/travel/plan-view-model'
 import { formatAmount as money } from '@/utils/currency'
 import { cn } from '@/lib/utils'
 
@@ -30,22 +30,19 @@ export function TravellerPriceList({
 
   const list = (
     <>
-      <ul className="traveller-price-list__rows" aria-label="Price per traveller">
+      <ul className="traveller-price-list__rows" aria-label="Price per traveler">
         {visibleRows.map((row) => (
           <li key={row.index} className="traveller-price-list__row">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-semibold text-[var(--text-main)]">{row.label}</span>
-                {row.isLead && <span className="traveller-price-list__lead">Lead</span>}
-              </div>
-              <p
-                className={cn(
-                  'mt-0.5 text-xs',
-                  row.isInsurable ? 'text-[var(--text-sub)]' : 'font-medium text-[var(--warn-text)]'
-                )}
-              >
-                {formatTravellerMeta(row)}
-              </p>
+            <div className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+              <span className="font-medium text-[var(--text-main)]">
+                {formatTravellerRowLabel(row)}
+              </span>
+              {row.isLead && <span className="traveller-price-list__lead">Lead</span>}
+              {!row.isInsurable && (
+                <span className="w-full text-xs font-medium text-[var(--warn-text)]">
+                  Not insurable
+                </span>
+              )}
             </div>
             <span className="shrink-0 font-semibold tabular-nums text-[var(--text-main)]">
               {currency} {money(row.premium)}
@@ -59,7 +56,7 @@ export function TravellerPriceList({
           onClick={() => setShowAll((v) => !v)}
           className="mt-2 text-xs font-semibold text-[var(--primary)] underline underline-offset-2 hover:text-[var(--primary-hover)] dark:text-[#d0e3c8]"
         >
-          {showAll ? 'Show fewer travellers' : `Show all ${rows.length} travellers`}
+          {showAll ? 'Show fewer travelers' : `Show all ${rows.length} travelers`}
         </button>
       )}
     </>
@@ -75,7 +72,7 @@ export function TravellerPriceList({
           onClick={() => setMobileOpen((v) => !v)}
           className="flex w-full items-center justify-between text-xs font-semibold text-[var(--text-main)]"
         >
-          <span>Price per traveller ({rows.length})</span>
+          <span>Price per traveler ({rows.length})</span>
           <ChevronDown
             className={cn('size-4 transition-transform', mobileOpen && 'rotate-180')}
             aria-hidden="true"
@@ -86,7 +83,7 @@ export function TravellerPriceList({
 
       {/* Tablet / desktop: always visible */}
       <div className="hidden sm:block">
-        <p className="mb-2 text-xs font-semibold text-[var(--text-main)]">Price per traveller</p>
+        <p className="mb-2 text-xs font-semibold text-[var(--text-main)]">Price per traveler</p>
         {list}
       </div>
     </div>

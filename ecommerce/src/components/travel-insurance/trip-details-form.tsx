@@ -319,7 +319,7 @@ function TripDetailsFormInner({
     const { travellers: nextTravellers, reassignedToIndex } = ensureLead(travellers, nextDep)
     setTravellers(nextTravellers)
     if (reassignedToIndex !== null) {
-      setPartyNotice(`Lead changed to Traveller ${reassignedToIndex + 1}.`)
+      setPartyNotice(`Lead changed to Traveler ${reassignedToIndex + 1}.`)
     }
   }
 
@@ -328,7 +328,7 @@ function TripDetailsFormInner({
     const rec = reconcilePartyAndCount(partyType, nextCount, 'count')
     setPartyType(rec.partyType)
     if (rec.partyResetToIndividual) {
-      setPartyNotice('Party type reset to Individual for 1 traveller.')
+      setPartyNotice('Party type reset to Individual for 1 traveler.')
     }
     setTravellers((prev) => {
       if (rec.count === prev.length) return prev
@@ -341,7 +341,7 @@ function TripDetailsFormInner({
       const sliced = prev.slice(0, rec.count)
       const { travellers: ensured, reassignedToIndex } = ensureLead(sliced, departure)
       if (reassignedToIndex !== null) {
-        setPartyNotice(`Lead changed to Traveller ${reassignedToIndex + 1}.`)
+        setPartyNotice(`Lead changed to Traveler ${reassignedToIndex + 1}.`)
       }
       return ensured
     })
@@ -373,7 +373,7 @@ function TripDetailsFormInner({
       )
       const { travellers: ensured, reassignedToIndex } = ensureLead(updated, departure)
       if (reassignedToIndex !== null) {
-        setPartyNotice(`Lead changed to Traveller ${reassignedToIndex + 1}.`)
+        setPartyNotice(`Lead changed to Traveler ${reassignedToIndex + 1}.`)
       }
       return ensured
     })
@@ -454,7 +454,7 @@ function TripDetailsFormInner({
       const next = prev.filter((_, i) => i !== index)
       const { travellers: ensured, reassignedToIndex } = ensureLead(next, departure)
       if (reassignedToIndex !== null) {
-        setPartyNotice(`Lead changed to Traveller ${reassignedToIndex + 1}.`)
+        setPartyNotice(`Lead changed to Traveler ${reassignedToIndex + 1}.`)
       }
       return ensured
     })
@@ -489,7 +489,7 @@ function TripDetailsFormInner({
 
     const errors: Record<string, string> = {}
     if (!originCode) {
-      errors.origin = 'Please select where you are travelling from'
+      errors.origin = 'Please select where you are traveling from'
     }
     if (countryCodes.length === 0) {
       errors.travelDetailList = 'Please select at least one destination'
@@ -590,7 +590,7 @@ function TripDetailsFormInner({
     if (!ageOutcome.canProceed) {
       setIsSubmitting(false)
       setFieldErrors(ageOutcome.rowErrors)
-      const firstErr = Object.values(ageOutcome.rowErrors)[0] || ageOutcome.blockingMessage || 'Please check your traveller details.'
+      const firstErr = Object.values(ageOutcome.rowErrors)[0] || ageOutcome.blockingMessage || 'Please check your traveler details.'
       setFormError(firstErr)
       return
     }
@@ -742,7 +742,7 @@ function TripDetailsFormInner({
                     htmlFor="trip-from"
                     className="text-sm font-medium text-[var(--text-main)]"
                   >
-                    Travelling from <span aria-hidden className="text-red-600">*</span>
+                    Traveling from <span aria-hidden className="text-red-600">*</span>
                   </label>
                 </div>
                 <div className="mt-2">
@@ -753,7 +753,7 @@ function TripDetailsFormInner({
                     value={originCode}
                     onValueChange={setOriginCode}
                     placeholder="Select origin"
-                    label="Travelling from"
+                    label="Traveling from"
                     required
                     error={Boolean(fieldErrors.origin)}
                     describedBy={fieldErrors.origin ? 'travelling-from-error' : undefined}
@@ -1163,7 +1163,7 @@ function TripDetailsFormInner({
                       : variant === 'modal'
                       ? 'Update search'
                       : travellers.length >= 2
-                      ? 'Set up travellers'
+                      ? 'Set up travelers'
                       : 'Find plans'}
                   </span>
                   {variant !== 'modal' && <ArrowRight className="size-4" aria-hidden="true" />}
@@ -1202,7 +1202,7 @@ function TripDetailsFormInner({
         onContinue={() => previewPayload && commitSearch(previewPayload)}
         isSubmitting={isSubmitting}
         stops={[
-          { kind: 'Travelling from', name: destinationLabelOf(originCode) },
+          { kind: 'Traveling from', name: destinationLabelOf(originCode) },
           ...countryCodes.map((c, i) => ({
             kind: countryCodes.length > 1 ? `Destination ${i + 1}` : 'Destination',
             name: destinationLabelOf(c),
@@ -1212,7 +1212,7 @@ function TripDetailsFormInner({
         dates={formatDateRange(departure, returnDate)}
         days={tripDaysLabel(departure, returnDate)}
         rows={[
-          { label: 'Travellers', value: String(travellers.length) },
+          { label: 'Travelers', value: String(travellers.length) },
           {
             label: 'Party type',
             value:

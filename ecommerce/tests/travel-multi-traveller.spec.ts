@@ -79,7 +79,7 @@ async function seedStoreAndGo(
 }
 
 test.describe('Travel multi-traveller E2E matrix (T8.1 & T8.2)', () => {
-  test('Step 1: cover panel, single traveller DOB only, multi-traveller routes to /travellers setup page', async ({
+  test('Step 1: cover panel, single traveler DOB only, multi-traveler routes to /travelers setup page', async ({
     page,
   }) => {
     await page.goto(LANDING_URL)
@@ -91,37 +91,37 @@ test.describe('Travel multi-traveller E2E matrix (T8.1 & T8.2)', () => {
     )
     expect(overflow).toBe(false)
 
-    // Single traveller: birth date only (no "Lead traveller", no "Age group" field), button = "Find plans"
-    await expect(page.getByLabel(/Traveller birth date/i)).toBeVisible()
-    await expect(page.getByText('Lead traveller')).toHaveCount(0)
+    // Single traveler: birth date only (no "Lead traveler", no "Age group" field), button = "Find plans"
+    await expect(page.getByLabel(/Traveler birth date/i)).toBeVisible()
+    await expect(page.getByText('Lead traveler')).toHaveCount(0)
     await expect(page.getByRole('button', { name: /Find plans/i })).toBeVisible()
 
-    // Increment travellers to 2 -> landing hides table & changes CTA to "Set up travellers"
-    await page.getByRole('button', { name: /Increase travellers/i }).click()
-    await expect(page.getByRole('button', { name: /Set up travellers/i })).toBeVisible()
-    await expect(page.getByText(/Travellers \(2\)/i)).toHaveCount(0)
+    // Increment travelers to 2 -> landing hides table & changes CTA to "Set up travelers"
+    await page.getByRole('button', { name: /Increase travelers/i }).click()
+    await expect(page.getByRole('button', { name: /Set up travelers/i })).toBeVisible()
+    await expect(page.getByText(/Travelers \(2\)/i)).toHaveCount(0)
 
-    // Navigate to Step 1 /travellers setup page with seeded trip
-    await seedStoreAndGo(page, '/DIRECT/travel-insurance/travellers', {
+    // Navigate to Step 1 /travelers setup page with seeded trip
+    await seedStoreAndGo(page, '/DIRECT/travel-insurance/travelers', {
       partyType: 'group',
       travellers: [
         { id: 't-0', dateOfBirth: '1988-03-12', isLead: true },
         { id: 't-1', dateOfBirth: '2008-12-21', isLead: false },
       ],
     })
-    await expect(page.getByRole('heading', { name: 'Travellers', exact: true })).toBeVisible()
-    await expect(page.getByText(/Travellers \(2\)/i)).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Travelers', exact: true })).toBeVisible()
+    await expect(page.getByText(/Travelers \(2\)/i)).toBeVisible()
 
     // Child DOB -> Age group auto-selects Child & lead radio disabled
-    const dob2 = page.getByLabel(/Traveller 2 birth date/i)
+    const dob2 = page.getByLabel(/Traveler 2 birth date/i)
     await dob2.fill('2008-12-21')
-    await expect(page.getByLabel(/Traveller 2 age group/i)).toHaveValue('child')
-    const leadRadio2 = page.getByRole('radio', { name: /Set Traveller 2 as lead/i })
+    await expect(page.getByLabel(/Traveler 2 age group/i)).toHaveValue('child')
+    const leadRadio2 = page.getByRole('radio', { name: /Set Traveler 2 as lead/i })
     await expect(leadRadio2).toBeDisabled()
 
     // Adult DOB -> Age group auto-selects Adult & lead radio enabled
     await dob2.fill('2008-12-10')
-    await expect(page.getByLabel(/Traveller 2 age group/i)).toHaveValue('adult')
+    await expect(page.getByLabel(/Traveler 2 age group/i)).toHaveValue('adult')
     await expect(leadRadio2).toBeEnabled()
   })
 
@@ -181,10 +181,10 @@ test.describe('Travel multi-traveller E2E matrix (T8.1 & T8.2)', () => {
     await expect(page.getByText(/2 policies · paid once/i)).toBeVisible()
     await expect(page.getByText(/1 shared policy/i)).toBeVisible()
 
-    // View-only card: shows FE-built reason naming Traveller 1, no button inside card
+    // View-only card: shows FE-built reason naming Traveler 1, no button inside card
     const viewOnlyCard = page.locator('.travel-plan-card', { hasText: /View only/i }).first()
     await expect(viewOnlyCard).toBeVisible()
-    await expect(viewOnlyCard.getByText(/Traveller 1 \(78 yrs\)/i)).toBeVisible()
+    await expect(viewOnlyCard.getByText(/Traveler 1 \(78 yrs\)/i)).toBeVisible()
     await expect(viewOnlyCard.getByRole('button', { name: /Choose|Buy/i })).toHaveCount(0)
 
     // View-only sorts last even under Lowest price
@@ -230,7 +230,7 @@ test.describe('Travel multi-traveller E2E matrix (T8.1 & T8.2)', () => {
     })
 
     await expect(
-      page.getByText(/None of these plans can insure every traveller/i)
+      page.getByText(/None of these plans can insure every traveler/i)
     ).toBeVisible({ timeout: 15000 })
   })
 
@@ -265,7 +265,7 @@ test.describe('Travel multi-traveller E2E matrix (T8.1 & T8.2)', () => {
       ],
     })
 
-    await expect(page.getByText(/One policy for 3 travellers/i)).toBeVisible({ timeout: 15000 })
+    await expect(page.getByText(/One policy for 3 travelers/i)).toBeVisible({ timeout: 15000 })
   })
 
   test('Step 3 Quote page: locked DOB, Lead badge, per-traveller add-ons, PremiumSummary', async ({
@@ -293,12 +293,12 @@ test.describe('Travel multi-traveller E2E matrix (T8.1 & T8.2)', () => {
     await expect(dobInput).toHaveAttribute('readonly', '')
     await expect(dobInput).toHaveValue('1988-03-12')
 
-    // Lead badge on Traveller 1
+    // Lead badge on Traveler 1
     await expect(
       page.locator('[data-applicant-index="0"]').getByText('Lead', { exact: true })
     ).toBeVisible()
 
-    // Per-traveller add-ons inside Traveller 1 card
+    // Per-traveller add-ons inside Traveler 1 card
     await expect(page.locator('[data-field="0.selectedAddons"]')).toBeVisible()
 
     // Keyboard tabbing works

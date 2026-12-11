@@ -20,7 +20,7 @@ const makeTraveller = (
   isLead = false
 ): TravellerEntry => ({ id, dateOfBirth, isLead })
 
-describe('traveller rules', () => {
+describe('traveler rules', () => {
   it('enforces minTravellers and party/count reconciliation', () => {
     expect(minTravellers('individual')).toBe(1)
     expect(minTravellers('family')).toBe(2)
@@ -56,7 +56,7 @@ describe('traveller rules', () => {
     expect(res.travellers.map((t) => t.isLead)).toEqual([false, true, false])
   })
 
-  it('moves lead to index 0 while preserving order of other travellers', () => {
+  it('moves lead to index 0 while preserving order of other travelers', () => {
     const list = [
       makeTraveller('a', '2018-02-20', false),
       makeTraveller('b', '1964-03-12', true),
@@ -95,7 +95,7 @@ describe('traveller rules', () => {
     )
     expect(badDobsAndCount['travellers.count']).toBeTruthy()
     expect(badDobsAndCount['travellers.0.dateOfBirth']).toBe(
-      'Enter the traveller’s birth date'
+      'Enter the traveler’s birth date'
     )
     expect(badDobsAndCount['travellers.lead']).toBeTruthy()
 
@@ -110,7 +110,7 @@ describe('traveller rules', () => {
     )
   })
 
-  it('maps canonical travellers to compare payload and counts adults/children', () => {
+  it('maps canonical travelers to compare payload and counts adults/children', () => {
     const list = [
       makeTraveller('1', '2018-02-20', false),
       makeTraveller('2', '1964-03-12', true),

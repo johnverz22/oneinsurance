@@ -1,4 +1,5 @@
 import { CARRIER_BRAND_COLORS, COMPANIES } from '@/constants/companies'
+import { carrierCodeForInsurer } from '@/utils/insurer-codes'
 
 export interface ResolvedInsurerLogo {
   src: string
@@ -22,7 +23,11 @@ export function resolveInsurerLogo(
   carrierCode: string | null | undefined,
   fallbackUrl?: string | null
 ): ResolvedInsurerLogo | null {
-  const code = carrierCode || ''
+  // Accept either a carrier code (MALAYAN) or an IGW insurer code (MIC, OONA):
+  // plan.InsurerCode is the latter, and missing the brand map falls back to the
+  // backend's padded logo, which renders tiny.
+  const raw = carrierCode || ''
+  const code = CARRIER_BRAND_COLORS[raw] ? raw : carrierCodeForInsurer({ code: raw }) || raw
   const brand = CARRIER_BRAND_COLORS[code]
   const provider = COMPANIES.find((c) => c.carrierCode === code)
   const src = brand?.cardLogoTight || brand?.planCardLogo || provider?.image || fallbackUrl

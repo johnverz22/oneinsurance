@@ -118,7 +118,7 @@ export function interpretAgeGroupValidation(
       rowErrors,
       blockingMessage:
         Object.keys(rowErrors).length === 0
-          ? body?.message || 'Please check your traveller details.'
+          ? body?.message || 'Please check your traveler details.'
           : null,
       warnings: [],
     }
@@ -154,7 +154,7 @@ export function interpretAgeGroupValidation(
       const failingInsurer = row.insurers?.find((ins) => ins.age_group?.expected)
       const expected = failingInsurer?.age_group?.expected ?? row.age_group?.expected
       const agePart = typeof row.age === 'number' ? `At ${row.age} on departure, ` : ''
-      rowErrors[`travellers.${rowIdx}.ageGroup`] = `${agePart}this traveller is ${expectedGroupLabel(expected)}.`
+      rowErrors[`travellers.${rowIdx}.ageGroup`] = `${agePart}this traveler is ${expectedGroupLabel(expected)}.`
     }
 
     // Warn (don't block) when an insurer is missing from a row's insurable_by
@@ -163,7 +163,7 @@ export function interpretAgeGroupValidation(
       for (const ins of allInsurers) {
         const code = insurerCode(ins).toUpperCase()
         if (code && !rowSet.has(code)) {
-          warnings.push(`${insurerName(ins)} plans will be view-only for Traveller ${rowIdx + 1}.`)
+          warnings.push(`${insurerName(ins)} plans will be view-only for Traveler ${rowIdx + 1}.`)
         }
       }
     }

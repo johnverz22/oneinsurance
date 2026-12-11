@@ -633,30 +633,18 @@ input.ui-number-field::-webkit-inner-spin-button {
   .traveller-price-list {
     width: 100%;
     margin-bottom: 20px;
-    padding: 10px 12px;
-    border: 1px solid var(--plan-border);
-    border-radius: 8px;
-    background: var(--plan-surface);
   }
   .traveller-price-list__rows {
     display: grid;
+    gap: 6px;
   }
   .traveller-price-list__row {
     display: flex;
-    align-items: flex-start;
+    align-items: baseline;
     justify-content: space-between;
     gap: 8px;
-    padding: 8px 0;
-    border-top: 1px solid var(--plan-border);
     font-size: 0.75rem;
     line-height: 1.4;
-  }
-  .traveller-price-list__row:first-child {
-    padding-top: 0;
-    border-top: 0;
-  }
-  .traveller-price-list__row:last-child {
-    padding-bottom: 0;
   }
   .traveller-price-list__lead {
     padding: 1px 6px;

@@ -92,8 +92,8 @@ export function TripSummary({
       <div>
         <Users className="size-5" aria-hidden />
         <span>
-          <span className="travel-trip-label">Travellers</span>
-          {travellers} {travellers === 1 ? 'traveller' : 'travellers'} · {partyLabel}
+          <span className="travel-trip-label">Travelers</span>
+          {travellers} {travellers === 1 ? 'traveler' : 'travelers'} · {partyLabel}
         </span>
       </div>
     </>
@@ -186,7 +186,7 @@ export function TripSummary({
             )}
           </div>
           <div className="travel-trip-bar__details" hidden={!detailsOpen}>
-            {dates} · {travellers} {travellers === 1 ? 'traveller' : 'travellers'} · {partyLabel}
+            {dates} · {travellers} {travellers === 1 ? 'traveler' : 'travelers'} · {partyLabel}
           </div>
         </aside>
       )}

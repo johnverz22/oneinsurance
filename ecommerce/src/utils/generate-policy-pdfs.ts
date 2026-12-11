@@ -477,7 +477,7 @@ export async function buildCoverageSummaryDoc(d: PolicyDocData): Promise<jsPDF> 
   w.band(d.planName, `${d.insurer}  \u00b7  Policy issued`, 'Policy premium', money(policyPremium), 'Includes taxes and fees', [
     { label: 'Route', value: d.route.replace(/ - /g, ' -> ') },
     { label: 'Travel dates', value: `${d.dates} (${d.duration})` },
-    { label: 'Travellers', value: travellersSummary },
+    { label: 'Travelers', value: travellersSummary },
   ])
   const policyFields: Field[] = [
     { label: 'Policy number', value: d.policyNo },
@@ -492,8 +492,8 @@ export async function buildCoverageSummaryDoc(d: PolicyDocData): Promise<jsPDF> 
 
   if (Array.isArray(d.travellers) && d.travellers.length > 0) {
     w.table(
-      'Covered travellers',
-      ['Traveller', 'Age group / eCOC'],
+      'Covered travelers',
+      ['Traveler', 'Age group / eCOC'],
       d.travellers.map((t) => ({
         label: `${t.name}${t.isLead ? ' (Lead)' : ''}`,
         value: t.certificateNumber ? `${t.ageGroup} · eCOC ${t.certificateNumber}` : t.ageGroup,

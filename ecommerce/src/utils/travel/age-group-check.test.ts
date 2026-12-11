@@ -28,7 +28,7 @@ describe('interpretAgeGroupValidation (Step 7)', () => {
 
     expect(res.canProceed).toBe(false)
     expect(res.rowErrors['travellers.0.ageGroup']).toBe(
-      'At 30 on departure, this traveller is an Adult.'
+      'At 30 on departure, this traveler is an Adult.'
     )
   })
 
@@ -49,7 +49,7 @@ describe('interpretAgeGroupValidation (Step 7)', () => {
       },
     })
     expect(partial.canProceed).toBe(true)
-    expect(partial.warnings).toContain('Malayan plans will be view-only for Traveller 1.')
+    expect(partial.warnings).toContain('Malayan plans will be view-only for Traveler 1.')
 
     const noneBuyable = interpretAgeGroupValidation(200, {
       success: true,

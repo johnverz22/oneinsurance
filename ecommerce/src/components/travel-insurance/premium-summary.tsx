@@ -5,7 +5,8 @@ import Link from 'next/link'
 import { Info } from 'lucide-react'
 import { COMPANIES } from '@/constants/companies'
 import type { InsurancePlan } from '@/utils/travel/plan-view-model'
-import { buildPlanViewModel, formatTravellerMeta } from '@/utils/travel/plan-view-model'
+import { buildPlanViewModel, formatTravellerRowLabel } from '@/utils/travel/plan-view-model'
+import { carrierCodeForInsurer } from '@/utils/insurer-codes'
 import { resolveInsurerLogo } from '@/utils/travel/insurer-logo'
 import { InsurerLogo } from '@/components/travel-insurance/insurer-logo'
 import type { PartyType, TravellerView } from '@/types/travel-insurance/travellers'
@@ -61,7 +62,7 @@ export function PremiumSummary({
     [plan, travellers, partyType]
   )
 
-  const carrierCode = plan.InsurerCode || ''
+  const carrierCode = carrierCodeForInsurer({ code: plan.InsurerCode || '' })
   const provider = COMPANIES.find((c) => c.carrierCode === carrierCode)
   const insurer = provider?.companyName || plan.CarrierProductName || carrierCode
   const logo = resolveInsurerLogo(carrierCode, provider?.image || plan.LogoUrl)
@@ -93,7 +94,7 @@ export function PremiumSummary({
     (isOona && count >= 2
       ? '1 shared policy'
       : count >= 2
-        ? `One policy for ${count} travellers`
+        ? `One policy for ${count} travelers`
         : '1 policy')
 
   const totalLabel = isPostFullQuote
@@ -132,7 +133,7 @@ export function PremiumSummary({
       {/* Traveller rows */}
       <ul
         className="mt-5 space-y-3 border-t border-[var(--border)] pt-4 text-sm"
-        aria-label="Traveller premium breakdown"
+        aria-label="Traveler premium breakdown"
       >
         {isMalayanIndividualGroup
           ? vm.rows.map((row) => {
@@ -144,20 +145,15 @@ export function PremiumSummary({
                   key={row.index}
                   className="flex items-start justify-between gap-3"
                 >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-medium text-[var(--text-main)]">
-                        {row.label}
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <span className="font-medium text-[var(--text-main)]">
+                      {formatTravellerRowLabel(row)}
+                    </span>
+                    {row.isLead && (
+                      <span className="rounded-full bg-[#e2eddb] px-2 py-0.5 text-[11px] font-semibold text-[#006838] dark:bg-[#1c3020] dark:text-[#d0e3c8]">
+                        Lead
                       </span>
-                      {row.isLead && (
-                        <span className="rounded-full bg-[#e2eddb] px-2 py-0.5 text-[11px] font-semibold text-[#006838] dark:bg-[#1c3020] dark:text-[#d0e3c8]">
-                          Lead
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                      {formatTravellerMeta(row)}
-                    </p>
+                    )}
                   </div>
                   <span className="shrink-0 font-semibold text-[var(--text-main)]">
                     {formatPHP(rowAmount)}
@@ -173,7 +169,7 @@ export function PremiumSummary({
                 <li key={t.id || i} className="space-y-1.5">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="font-medium text-[var(--text-main)]">
-                      Traveller {i + 1}
+                      Traveler {i + 1}
                     </span>
                     {i === 0 && (
                       <span className="rounded-full bg-[#e2eddb] px-2 py-0.5 text-[11px] font-semibold text-[#006838] dark:bg-[#1c3020] dark:text-[#d0e3c8]">
@@ -224,7 +220,7 @@ export function PremiumSummary({
           {formatPHP(authoritativeTotal)}
         </p>
         <p className="mt-1 text-xs text-[var(--text-muted)]">
-          {count === 1 ? 'For 1 traveller' : `For ${count} travellers`}
+          {count === 1 ? 'For 1 traveler' : `For ${count} travelers`}
         </p>
         {isOona && !isPostFullQuote && (
           <p className="mt-3 flex items-start gap-1.5 text-xs leading-5 text-[var(--text-muted)]">

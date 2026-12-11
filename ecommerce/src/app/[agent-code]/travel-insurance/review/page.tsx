@@ -478,7 +478,7 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
           <div className="mt-6 rounded-md border border-[var(--field-border)] bg-[var(--subtle)] p-5">
             <h2 className="font-semibold">Need to change something?</h2>
             <p className="mt-2 text-base leading-7">
-              Generated proposals cannot be edited. To update your trip, plan or traveller information, cancel this
+              Generated proposals cannot be edited. To update your trip, plan or traveler information, cancel this
               and start a new quote.
             </p>
           </div>
@@ -563,7 +563,7 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
                       </span>
                       Travellers
                     </dt>
-                    <dd>{plural(total, 'traveller')}</dd>
+                    <dd>{plural(total, 'traveler')}</dd>
                   </div>
                 </dl>
               </div>
@@ -629,7 +629,7 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
                         <h3 className="font-semibold">{a.name}</h3>
                         <span className="inline-flex items-center gap-1 rounded-full bg-[#d0e3c8] px-2.5 py-0.5 text-xs font-semibold text-[#006838] dark:bg-[#d0e3c8]/15 dark:text-[#d0e3c8]">
                           <Check className="size-3.5" aria-hidden />
-                          Included · {plural(total, 'traveller')}
+                          Included · {plural(total, 'traveler')}
                         </span>
                       </div>
                       <div className="mt-3 space-y-1 text-base leading-6 text-[var(--text-muted)]">
@@ -653,7 +653,7 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
 
             <section aria-labelledby="review-travellers-title">
               <h2 id="review-travellers-title" className="mb-4 text-lg font-semibold sm:text-xl">
-                Traveller information
+                Traveler information
               </h2>
               {retrieved && (
                 <p className="mb-4 text-sm text-[var(--text-muted)]">
@@ -748,7 +748,7 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
       >
         <div className="shrink-0">
           <p className="whitespace-nowrap text-base font-semibold text-[var(--text-main)]">PHP {money(totalPremium)}</p>
-          <p className="text-xs text-[var(--text-muted)]">for {plural(total, 'traveller')}</p>
+          <p className="text-xs text-[var(--text-muted)]">for {plural(total, 'traveler')}</p>
         </div>
         {expired ? (
           <button
@@ -799,7 +799,7 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
             to generate a new quote.
           </li>
           <li>
-            Generated proposals cannot be edited. To change your trip, plan or traveller details, create a new quote.
+            Generated proposals cannot be edited. To change your trip, plan or traveler details, create a new quote.
             The premium and proposal number may change.
           </li>
         </ol>
@@ -889,7 +889,7 @@ function TravellerReview({
           </span>
           <span className="min-w-0">
             <span className="travel-review-person__caption flex flex-wrap items-center gap-1.5">
-              <span>Traveller {index + 1}</span>
+              <span>Traveler {index + 1}</span>
               {isLead && (
                 <span className="rounded-full bg-[#e2eddb] px-2 py-0.5 text-[11px] font-semibold text-[#006838] dark:bg-[#1c3020] dark:text-[#d0e3c8]">
                   Lead

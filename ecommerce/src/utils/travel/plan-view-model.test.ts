@@ -27,7 +27,7 @@ describe('buildPlanViewModel', () => {
     expect(vm.policyPill).toBe('2 policies · paid once')
     expect(vm.showBreakdown).toBe(true)
     expect(vm.rows).toHaveLength(2)
-    expect(vm.rows[0].label).toBe('Traveller 1')
+    expect(vm.rows[0].label).toBe('Traveler 1')
     expect(vm.rows[0].isLead).toBe(true)
     expect(vm.rows[0].ageBandText).toBe('age band 68–70')
   })
@@ -44,7 +44,7 @@ describe('buildPlanViewModel', () => {
     ]
     const vm = buildPlanViewModel(mapped.data[0].Plans[0], threeTravellers, 'family')
     expect(vm.variant).toBe('total-only')
-    expect(vm.totalCaption).toBe('One policy for 3 travellers')
+    expect(vm.totalCaption).toBe('One policy for 3 travelers')
     expect(vm.showBreakdown).toBe(false)
   })
 
@@ -58,10 +58,10 @@ describe('buildPlanViewModel', () => {
     expect(vm.variant).toBe('oona-shared')
     expect(vm.totalCaption).toBe('1 shared policy')
     expect(vm.addonCount).toBe(2)
-    expect(vm.addonHint).toBe('2 optional add-ons, chosen per traveller')
+    expect(vm.addonHint).toBe('2 optional add-ons, chosen per traveler')
   })
 
-  it('builds view-only variant with 1-based traveller sentence (never Traveller(s) 0)', () => {
+  it('builds view-only variant with 1-based traveler sentence (never Traveler(s) 0)', () => {
     const mapped = mapIgwResponseToInternal({
       success: true,
       message: 'OK',
@@ -73,7 +73,7 @@ describe('buildPlanViewModel', () => {
     const vm = buildPlanViewModel(mapped.data[0].Plans[0], lead78, 'individual')
     expect(vm.variant).toBe('view-only')
     expect(vm.purchasable).toBe(false)
-    expect(vm.viewOnlyReason).toContain('Traveller 1 (78 yrs)')
-    expect(vm.viewOnlyReason).not.toContain('Traveller(s) 0')
+    expect(vm.viewOnlyReason).toContain('Traveler 1 (78 yrs)')
+    expect(vm.viewOnlyReason).not.toContain('Traveler(s) 0')
   })
 })

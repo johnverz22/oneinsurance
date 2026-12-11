@@ -353,7 +353,7 @@ function renderQuote(
     departureIso
   )
   const partyLabel = formatPartyType(travelDetails.partyType ?? 'individual')
-  const counts = `${partyLabel} \u00b7 ${travellerTotal} ${travellerTotal === 1 ? 'traveller' : 'travellers'} (${travelerCounts(adults, children)})`
+  const counts = `${partyLabel} \u00b7 ${travellerTotal} ${travellerTotal === 1 ? 'traveler' : 'travelers'} (${travelerCounts(adults, children)})`
   const destinations =
     [...new Set(travelDetails.travelDetailList.map((t) => clean(countryLabel(t.TravelCountry))).filter(Boolean))].join(', ') || 'N/A'
   const origin = clean(countryLabel(travelDetails.travelDetailList[0]?.PlaceOfOrgin)) || 'N/A'
@@ -885,13 +885,13 @@ function renderQuote(
         ? travellerTotal >= 2
           ? '1 shared policy'
           : '1 policy'
-        : `One policy for ${travellerTotal} travellers`
+        : `One policy for ${travellerTotal} travelers`
 
     const rows: { cells: string[]; bold?: boolean }[] = []
 
     if (isMalayanGroup) {
       groupMembers.forEach((m, idx) => {
-        const name = travelers[m.travellerIndex]?.name || `Traveller ${m.travellerIndex + 1}`
+        const name = travelers[m.travellerIndex]?.name || `Traveler ${m.travellerIndex + 1}`
         const leadTag = idx === 0 ? ' (Lead)' : ''
         rows.push({
           cells: [`${name}${leadTag} · ${m.proposalNo}`, money(Number(m.premium) || 0)],

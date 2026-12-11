@@ -265,7 +265,7 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
 
   const handleEditTravellers = useCallback(() => {
     const confirmed = window.confirm(
-      'Changing travellers re-compares plans and clears the details you’ve entered for changed travellers.'
+      'Changing travelers re-compares plans and clears the details you’ve entered for changed travelers.'
     )
     if (confirmed) onEditTrip()
   }, [onEditTrip])
@@ -332,7 +332,7 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
           if (dobMatch) {
             const idx = Number(dobMatch[1])
             banner = {
-              message: `Birth date for Traveller ${idx + 1} no longer matches your search.`,
+              message: `Birth date for Traveler ${idx + 1} no longer matches your search.`,
               actionLabel: 'Go back and compare again',
               href: `/${agentCode}/travel-insurance`,
             }
@@ -352,7 +352,7 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
           }
           if (key === 'plan_code') {
             banner = {
-              message: 'This plan can’t be purchased for your travellers.',
+              message: 'This plan can’t be purchased for your travelers.',
               actionLabel: 'Back to plans',
               href: `/${agentCode}/travel-insurance/plans`,
             }
@@ -380,7 +380,7 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
 
         setSubmitError({
           message: principalLogError
-            ? 'There was a problem with the traveller configuration. Please try again.'
+            ? 'There was a problem with the traveler configuration. Please try again.'
             : response?.message || 'We could not create your quote.',
           details: otherDetails,
         })
@@ -445,8 +445,8 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
         <h1 className="mt-6 text-2xl font-semibold tracking-tight sm:text-3xl lg:text-4xl">Quote details</h1>
         <p className="mt-2 text-base leading-6 text-[var(--text-sub)] sm:text-base sm:leading-7">
           {addonGroups.length > 0
-            ? 'Review your plan, select add-ons and enter traveller details to generate your quote.'
-            : 'Review your plan and enter traveller details to generate your quote.'}
+            ? 'Review your plan, select add-ons and enter traveler details to generate your quote.'
+            : 'Review your plan and enter traveler details to generate your quote.'}
         </p>
 
         {/* ── 422 compare-again / plan-error banner (T5.6) ── */}
@@ -564,13 +564,13 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
             <form noValidate className="space-y-5" onSubmit={handleReview} id="traveller-form">
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
-                  <h2 className="text-lg font-semibold sm:text-xl">Traveller information</h2>
+                  <h2 className="text-lg font-semibold sm:text-xl">Traveler information</h2>
                   <p className="mt-1.5 text-base leading-6 text-[var(--text-muted)]">
-                    Enter details as shown on each traveller&apos;s ID.
+                    Enter details as shown on each traveler&apos;s ID.
                   </p>
                   {total > 1 && (
                     <p className="mt-1.5 text-base leading-6 text-[var(--text-muted)]">
-                      Traveller 1 is the <strong className="font-semibold text-[var(--text-sub)]">Lead</strong> and policyholder for payment and policy correspondence.
+                      Traveler 1 is the <strong className="font-semibold text-[var(--text-sub)]">Lead</strong> and policyholder for payment and policy correspondence.
                     </p>
                   )}
                 </div>
@@ -579,7 +579,7 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
                   onClick={handleEditTravellers}
                   className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--primary)] underline underline-offset-4 hover:no-underline dark:text-[#d0e3c8]"
                 >
-                  Edit travellers
+                  Edit travelers
                 </button>
               </div>
 

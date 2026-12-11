@@ -31,7 +31,7 @@ export function DataSharingDialog({ open, onClose }: { open: boolean; onClose: (
         <li><strong>Recipients.</strong> Relevant information may be shared with the selected insurer and authorised service providers only as needed for these purposes or as required by law.</li>
         <li><strong>Protection.</strong> Information should be handled securely and retained only for the applicable service and legal requirements.</li>
         <li><strong>Your choices.</strong> You may request access or corrections, or ask about withdrawing consent, by contacting One Insurance. Withdrawal may affect the services that can be provided.</li>
-        <li><strong>Other travellers.</strong> When providing information for another person, you confirm that you have their authority or are authorised to act for a minor.</li>
+        <li><strong>Other travelers.</strong> When providing information for another person, you confirm that you have their authority or are authorised to act for a minor.</li>
       </ol>
       <div className="mt-6 flex justify-end sm:justify-start">
         <button type="button" onClick={onClose} className={outlineBtn}>
@@ -186,14 +186,14 @@ export function ReviewDialog({
             <Row label="Route" value={trip.route} />
             <Row label="Travel dates" value={trip.dates} />
             <Row label="Duration" value={trip.duration} />
-            <Row label="Travellers" value={trip.travellers} />
+            <Row label="Travelers" value={trip.travellers} />
             <Row label="Trip type" value={trip.tripType} />
             <Row label="Plan type" value={trip.planType} />
           </dl>
         </section>
 
         <section aria-labelledby="review-kyc-title" className="border-t border-[#dfe7df] pt-6 dark:border-[#3d4140]">
-          <h3 id="review-kyc-title" className={sectionTitle}>Traveller KYC details</h3>
+          <h3 id="review-kyc-title" className={sectionTitle}>Traveler KYC details</h3>
           <div className="mt-4 space-y-6">
             {travellers.map((t, i) => {
               const name = [t.firstName, t.middleName, t.lastName, t.suffix && t.suffix !== 'No Suffix' ? t.suffix : '']
@@ -211,7 +211,7 @@ export function ReviewDialog({
               return (
                 <div key={i}>
                   <h4 className="font-semibold">
-                    Traveller {i + 1} · {i < adults ? 'Adult' : 'Child'}
+                    Traveler {i + 1} · {i < adults ? 'Adult' : 'Child'}
                   </h4>
                   <dl className="mt-3 grid gap-4 text-sm sm:grid-cols-2">
                     <Row label="Full name" value={name} />
