@@ -1,9 +1,9 @@
 # Travel insurance revision: multi-traveller party types
 
 **Repo:** `johnverz22/oneinsurance` → `ecommerce/` (Next.js 16, React 19, Zustand, TanStack Query, zod 4, Tailwind 4)
-**Contract:** `travel-updates/travel-fe-contract.md` (last changed 10 Dec 2026 16:38) and change notes Step 1–5
+**Contract:** `travel-updates/travel-fe-contract.md` (last changed 11 Dec 2026 13:42) and change notes Step 1–8. Notes 7 (age-group check) and 8 (optional lead for Individual) are folded in below; see D14, D15 and Phase 9.
 **Companion docs:** [Post-payment issuance spec](travel-post-payment-issuance-spec.md) · [Plans display mockup](https://claude.ai/artifact/UWYNDycphBCJSRehNp7Szz) (LG plans page, SM cards, chosen-plan premium summary)
-**Status:** draft for go-ahead. Sample values throughout; no real customer data.
+**Status:** Phases 0–8 built. Revised 11 Dec 2026 for change notes 7 and 8: the age-group check is built (Phase 9, T9.1–T9.3), the optional lead for Individual is **not** built yet (T9.4–T9.6). Sample values throughout; no real customer data.
 
 ---
 
@@ -30,9 +30,9 @@ Revise the travel journey so every search carries a **party type** and a **per-t
 | # | Decision | Source |
 |---|---|---|
 | D1 | Oona follows the backend shape: for Individual ×2+, Oona is one shared quote and one total. Malayan splits into one policy per traveller. | Answer 1 |
-| D2 | Lead radio is shown for every multi-traveller party (backend requires exactly one `is_lead`). A child can never be the lead, in any party type. | Answer 2 |
+| D2 | Lead radio is shown for every multi-traveller party. A child can never be the lead, in any party type. **Superseded for Individual by D15:** the radio becomes optional there. Family and Group still need exactly one lead. | Answer 2, note 8 |
 | D3 | Age group is derived on the **departure date**, never typed. | Answer 3 |
-| D4 | Traveller details merge into **Step 1**. No new route, journey stays five steps. Section is titled **Traveller(s)**. | Answer 4 |
+| D4 | Traveller details are part of **Step 1**; the journey stays five steps. **As built:** a single traveller is entered on the landing form (lead card). Two or more travellers go to a dedicated Step 1 page, `/[agent-code]/travel-insurance/travellers` (title "Travellers", stepper label "Traveller(s)"), which holds the traveller table and then continues to `/plans`. This replaces the inline-table assumption A1. | Answer 4, as built |
 | D5 | Birth dates are collected in Step 1 and carried, locked, into Step 3 (KYC). | Answer 5 |
 | D6 | Family and Group are identical in the UI. Every party needs **at least one adult**. | Answer 6 |
 | D7 | Plan-card UI is designed by us (mockup linked above). View-only cards are shown. The chosen plan appears in the premium card with the per-traveller breakdown. | Answer 7 |
@@ -42,19 +42,21 @@ Revise the travel journey so every search carries a **party type** and a **per-t
 | D11 | Each individual gets a separate policy page after issuance. | Latest answer |
 | D12 | All PDF generators carry the revision. | Latest answer |
 | D13 | The get-quote page gets the cover image panel (`quote-filipina-traveller.webp`). | Latest answer |
+| D14 | Before compare, the FE calls the age-group check (`POST /api/v1/travel/travellers/age-groups/validate`, through our BFF). A row with `age_group_is_valid: false` blocks. An insurer missing from a row's `insurable_by` only warns (its plans will be view-only). Anything else, and any `429`/`503`/network failure, never blocks. This replaces "the FE derives the age group and nobody checks it". | Note 7 |
+| D15 | For an **Individual** party the lead is optional: send `is_lead` on one traveller or on none. With none (or several) marked, **row 0 is the lead**. Family and Group are unchanged (exactly one lead, `is_lead` on every traveller). | Note 8 |
 
 ### Assumptions to confirm (built as written unless you object)
 
 | # | Assumption | If wrong |
 |---|---|---|
-| A1 | Traveller table renders **inline** in Step 1, below Travellers/Party type, replacing the "Lead traveller" card when count ≥ 2. The Step-1 mockup's "Back to trip details / Continue to plans" screen is used as the **visual reference** for the table, not as a separate screen. | Add a second view inside `trip-details-form.tsx`; T2.4 and T2.5 change, nothing else. |
+| A1 | **Superseded by D4 (as built: separate `/travellers` page).** Original assumption: traveller table renders **inline** in Step 1, below Travellers/Party type, replacing the "Lead traveller" card when count ≥ 2. The Step-1 mockup's "Back to trip details / Continue to plans" screen is used as the **visual reference** for the table, not as a separate screen. | Add a second view inside `trip-details-form.tsx`; T2.4 and T2.5 change, nothing else. |
 | A2 | The stepper label for step 1 stays "Trip details"; only the **section heading** becomes "Traveller(s)". | Edit `JOURNEY_STEPS[0]` in `components/layout/header.tsx` and `TRAVEL_JOURNEY_STEPS[0]` in `constants/travel-journey.ts`. |
 | A3 | Caps: min 1 (Individual), min 2 (Family/Group), max **10** (existing cap; API allows 20). One constant, `MAX_TRAVELLERS`. | Change the constant. |
 | A4 | The ⋮ row handle in the mockup is **not built**. Rows are not reorderable; the lead is moved to position 0 automatically on submit. | Add drag reorder in T2.4. |
 | A5 | Email is **required for the lead only**; optional for other travellers (contract: a member without email is issued with the lead's). | Keep `z.string().email()` for all in T5.2. |
 | A6 | Infants (<1) are labelled `child` (contract accepts only `adult` or `child`) and are **not blocked**; Malayan returns view-only cards. Over-75 are labelled `adult`, also not blocked. | Add hard blocks in T1.2. |
 | A7 | The interim post-payment guard (T6.3) is acceptable until the issuance doc ships. | Hold payment for groups behind a flag instead. |
-| A8 | Oona is **not** age-validated on the FE (no view-only fields on Oona cards). Backend behaviour for Oona travellers over 75 is unknown; see Open questions. | n/a |
+| A8 | Oona has no view-only fields on its cards, so the FE does not age-validate it itself. Since note 7 the age-group check reports `insurable_by` per traveller, which covers Oona: an Oona gap shows as a warning (D14). Backend behaviour at full-quote for Oona over 75 is still open (§9). | n/a |
 
 ---
 
@@ -62,12 +64,13 @@ Revise the travel journey so every search carries a **party type** and a **per-t
 
 | Area | Rule |
 |---|---|
-| Compare request | `party_type` (`individual` \| `family` \| `group`) and `travellers[]` (1–20) with exactly one `is_lead: true`. Per traveller only `date_of_birth` (`YYYY-MM-DD`, before today), `age_group` (`adult` \| `child`), `is_lead`. `traveler_count` and `principal_date_of_birth` are gone (422 if sent alone). One traveller must be `individual`. |
-| `age_group` | Stored as sent. **Never validated** against the birth date, never used for price. FE derives it. |
+| Compare request | `party_type` (`individual` \| `family` \| `group`) and `travellers[]` (1–20). Family and Group: exactly one `is_lead: true`, and `is_lead` on every traveller (a missing one is a `422` on `travellers.N.is_lead`). Individual: `is_lead` optional, on one traveller or none; with none or several marked, row 0 is the lead. Per traveller only `date_of_birth` (`YYYY-MM-DD`, before today), `age_group` (`adult` \| `child`), `is_lead`. `traveler_count` and `principal_date_of_birth` are gone (422 if sent alone). One traveller must be `individual`. |
+| `age_group` | Stored as sent at compare, **not validated there** and never used for price. FE derives it, and since note 7 checks it with the age-group endpoint (below) before compare. |
+| Age-group check | `POST /api/v1/travel/travellers/age-groups/validate`, same body as compare. Per traveller: `age_group_is_valid`, `age_group.expected`, `insurable_by[]`, per-insurer `age_group`/`is_valid`; top level: `insurers[]`, `insurable_by[]`, `not_checked`. Limit **30 checks a minute per client IP**. `422` carries `errors` or only `message` (gateway refused). |
 | Plan cards (Malayan) | Adds `party_type`, `traveller_premiums[]` (`index`, `is_lead`, `age_group`, `age`, `age_band{min_age,max_age}`, `premium`, `is_insurable`), `is_view_only`, `view_only_reason`. Oona cards have none; missing `is_view_only` means false. |
 | View-only | Show price and reason, **no Buy button**. Full-quote refuses it with 422 on `plan_code`. `traveller_premiums[].index` is **zero-based**; the built-in reason text says "Traveller(s) 0", so the FE builds its own sentence. |
 | Add-ons | `coverages[]`: `is_included: true` = in base plan; `is_included: false` + `addon_code` = switchable; `is_included: false` + `addon_code: null` = shown, not selectable. One switch per `addon_code`. Choice is per traveller. Codes: `covid19`, `hazardous_sports`, `sports_equipment`, `cruise`. Only Oona has add-ons today. |
-| Full-quote | Same traveller **count, order and birth dates** as compare. Principal applicant = **traveller 0 = compare lead**. `selected_addons` per traveller. Never add an add-on price client-side; charge `data.premium.amount`. |
+| Full-quote | Same traveller **count, order and birth dates** as compare. Principal applicant = **traveller 0 = compare lead** (for an Individual party without a marked lead, row 0 is the lead; on a Malayan card anyone else as principal is a `422`). `selected_addons` per traveller. Never add an add-on price client-side; charge `data.premium.amount`. |
 | Group answer | Individual ×2+ on Malayan: `data.quotes[]`, one quote per traveller, `data.premium.amount` = total paid once, `data.proposal_number` = lead's. Tell a group from a single quote by the presence of `data.quotes`. Never use a member's own proposal number. |
 | Pay | Charge `data.premium.amount` against `data.proposal_number`, once. |
 
@@ -89,6 +92,7 @@ Full-quote 422 keys the UI must map: `travellers.N.date_of_birth`, `travellers.N
 - Completed years: `differenceInYears(departure, dob)` with both parsed as **local dates from `YYYY-MM-DD` strings** (`parseISO`). Birth dates are stored as strings, never as `Date`, to avoid the timezone shift and the existing Date reviver in the store.
 - Departure date empty: age group shows "—", submit is blocked with "Choose a departure date first".
 - Departure date changes: all age groups recompute live; lead and adult rules re-run.
+- Age-group check (note 7): the derived group is verified by the backend before compare, see §6.2a. The check is the authority; the FE derivation stays so the UI is instant.
 - Dev-time check: when `traveller_premiums[].age` returns, `console.warn` if it differs from the FE-derived age (catches departure-date drift).
 - The guide screenshot is cut off after "Adult". If more rows exist (senior bands, Schengen), send the full image.
 
@@ -109,7 +113,10 @@ Full-quote 422 keys the UI must map: `travellers.N.date_of_birth`, `travellers.N
 - Exactly one lead, who must be an adult (≥ 18 on departure).
 - Default lead: first adult row. If the lead becomes a child (DOB edit or departure change), auto-reassign to the first adult and show "Lead changed to Traveller N". No adult at all: block with "At least one traveller must be 18 or older on the departure date."
 - On submit `normalizeTravellerOrder()` moves the lead to index 0, others keep entry order. **That order is canonical** for compare, plan cards, Step 3 cards, full-quote and all summaries. Numbering ("Traveller 1…") always follows canonical order.
-- Individual ×2+ still needs a lead because the backend requires it; the lead becomes principal applicant for payment.
+- **Individual ×2+ (note 8, D15):** the lead picker is optional. The quote is paid and resumed under the lead's proposal number, the resume code goes to the lead's email, and a traveller without an email is issued with the lead's, so row 0 is still the main contact. If no lead is marked, treat row 0 as the lead in the UI and ask for their email in Step 3.
+- **Family and Group:** unchanged, exactly one lead.
+- **Row order never changes after compare.** If row 0 changes between compare and full-quote, Malayan's principal-applicant and birth-date checks fail.
+- **Open (§9, Q6):** with no lead marked, row 0 may be a child. Until backend confirms that is acceptable, the FE puts the **first adult** at row 0 when an Individual party sends no lead (same normalisation as today), so a child is never the main contact.
 
 ### 4.4 Plan eligibility and Oona
 
@@ -206,7 +213,30 @@ Order: Trip type → From / Destination → Dates → **Traveller(s)** (count + 
   Footer: **+ Add traveller** (disabled at max with tooltip). Count input and table rows are one source of truth (`travellers.length`).
 - **SM**: each row becomes a card: header row with "Traveller N", Lead radio and remove; birth date full width; age group beneath. **MD/LG**: table.
 - Validation summary above the submit button; field errors inline with `aria-describedby`; focus moves to the first invalid row.
-- Submit (`Find plans`): validate with the zod schema → `normalizeTravellerOrder` → `updateTravelDetails` → `resetAvailForm()` if travellers changed → route to `/plans`.
+- Submit (`Find plans`): validate with the zod schema → `normalizeTravellerOrder` → age-group check (§6.2a) → `updateTravelDetails` → `resetAvailForm()` if travellers changed → route to `/plans`.
+- **As built:** one traveller submits from the landing form; two or more route to `/travellers` (button "Set up travellers"), which has the table and a "Continue to plans" button. Same rules and components (`traveller-table.tsx`).
+- **Lead column for Individual (note 8, not built yet):** show the radio as optional, with helper "Optional. If you don't pick one, Traveller 1 is the main contact." Drop the "Exactly one traveller must be the lead" error for Individual. Family/Group keep the required radio.
+
+### 6.2a Age-group check (note 7)
+
+Code: `utils/travel/age-group-check.ts` (`interpretAgeGroupValidation`, `validateTravellerAgeGroups`), BFF `app/api/travel-insurance/age-groups/validate/route.ts`, tests `age-group-check.test.ts`.
+
+| When | Behaviour |
+|---|---|
+| Leaving Step 1 (landing submit for one traveller, "Continue to plans" on `/travellers`) | Await the check; block on rows with `age_group_is_valid: false`; otherwise continue. |
+| A birth date, age group, departure date, trip type or destination changes | Re-run after a **450 ms** pause; abort the previous request so only the latest call counts. Landing form (one traveller) and `/travellers` both do this. |
+
+| Response | UI |
+|---|---|
+| Row `age_group_is_valid: false` | Block. Error on that row's age group: "At 30 on departure, this traveller is an Adult." (from the failing insurer's `age_group.expected`). Compare does not start until every row passes. |
+| Insurer missing from a row's `insurable_by` | Warn, don't block: "Malayan plans will be view-only for Traveller 2." |
+| Top-level `insurable_by` empty | Warn: "No plan can be bought for this party." |
+| `insurers` empty | Warn: "No insurer serves this trip." |
+| Insurer `is_valid: false`, `not_checked`, `429`, `503`, `404`, any 5xx, network error | **Never block.** Skip the check and let the customer continue to compare. |
+| `422` with `errors` | Show on the matching row (`travellers.N.date_of_birth` → row N+1 birth date, `travellers.N.age_group` → row N+1 age group). |
+| `422` with only `message` | Show the message in the form banner. |
+
+Rate limit: 30 checks a minute per client IP. Our BFF forwards the browser's `X-Forwarded-For` so customers do not share the server's IP; backend still has to confirm it honours that header (§9, Q5). The 450 ms debounce plus abort keeps a normal user far below the limit.
 
 ### 6.3 Compare and plan cards
 
@@ -272,6 +302,7 @@ New `components/travel-insurance/premium-summary.tsx` for Step 3, Review and Pay
 | Route | Change |
 |---|---|
 | `POST /api/travel-insurance/init-compare` | Body passes through unchanged (it already forwards). Add pass-through of an optional `Idempotency-Key` header. |
+| `POST /api/travel-insurance/age-groups/validate` (BFF, new) | Proxies the compare body to `/travel/travellers/age-groups/validate` with the backend token and the caller's `X-Forwarded-For`. Relays upstream status and body unchanged (`422`, `429`, `503` included). |
 | `GET /api/travel-insurance/compare-quote` (BFF) | Keep `FULL_QUOTE_SUPPORTED_INSURERS`. Map the new card fields. Fix add-on row classification (T3.3). |
 | `POST /api/travel-insurance/full-quote` | Forward body as today. Pass through `Idempotency-Key`. Resume token handling unchanged and must keep working for a group (`data.proposal_number` is the lead’s). |
 | Issue / resume routes | Unchanged here; see issuance doc. |
@@ -295,7 +326,7 @@ Compare request example (Individual ×2, lead first):
 }
 ```
 
-Compare 422 → UI mapping: `party_type` / `travellers` → generic "Check your travellers" banner (should be unreachable); `travellers` "Exactly one traveller must be the lead." → scroll to table; `travellers.N.date_of_birth` → inline on row N+1 "Birth date must be before today". Gateway errors (`{ message }` only) show the message.
+Compare 422 → UI mapping: `party_type` / `travellers` → generic "Check your travellers" banner (should be unreachable); `travellers` "Exactly one traveller must be the lead." → scroll to table; `travellers.N.date_of_birth` → inline on row N+1 "Birth date must be before today"; `travellers.N.is_lead` (Family/Group only, note 8) → on row N+1 "Choose a lead traveller". Gateway errors (`{ message }` only) show the message.
 
 ---
 
@@ -486,17 +517,42 @@ Conventions: **Size** S ≤ ½ day, M ≈ 1 day, L ≈ 2 days. **Dep** lists pre
 - [x] **T8.3 Stage verification** (S)
 - Backend rule: new IGW must be deployed on stage **before** OI or every compare fails. Confirm with the backend team, then run T8.1 scenarios 1–4 manually against stage with a Malayan ×2 individual search and one Family search. Tell the backend team when done (per README step 5).
 
+### Phase 9: Change notes 7 and 8 (11 Dec 2026)
+
+- [x] **T9.1 Age-group check client and BFF** (M) · `utils/travel/age-group-check.ts`, `app/api/travel-insurance/age-groups/validate/route.ts`
+- Interpreter and fetch wrapper per §6.2a; BFF relays status and forwards `X-Forwarded-For`. Tests in `age-group-check.test.ts` cover block, warn, empty `insurable_by`/`insurers`, `429`/`503`, `422` with and without `errors`.
+
+- [x] **T9.2 Wire the check into Step 1** (M) · `trip-details-form.tsx`, `travellers/page.tsx`
+- Await on submit; debounced (450 ms) and abortable re-check on change; warnings box; row errors shown on the traveller table.
+
+- [ ] **T9.3 Tidy stale check errors on the landing form** (S) · `trip-details-form.tsx`
+- The `/travellers` page clears old `.ageGroup` errors when a re-check passes; the landing form's single-traveller effect only adds errors. Clear them the same way, and also clear warnings when the effect is skipped for missing fields. Add a test for "block, fix, re-check passes".
+
+- [ ] **T9.4 Optional lead for Individual** (M) · `utils/travel/travellers.ts`, `traveller-table.tsx`, `travellers/page.tsx`, `utils/mappers/travel-insurance/init-compare-quote.ts` · Dep none (Q6 in §9 can follow)
+- `validateTravellerSet`: only Family/Group require exactly one lead; Individual accepts none or one. `ensureLead` stops forcing a lead for Individual. Table shows the radio as optional for Individual (§6.2).
+- Mapper: for Individual send `is_lead` on the marked traveller, or on none; Family/Group keep sending it on every traveller. `normalizeTravellerOrder` still puts the marked lead (else the first adult, see §4.3) at index 0.
+- Tests: Individual ×2 with no lead sends no `is_lead: true`; with one lead moves them to 0; Family ×3 still needs exactly one; row order is identical at compare and full-quote.
+
+- [ ] **T9.5 Compare 422 for a missing `is_lead`** (S) · `hooks/use-travel-compare.ts` (`mapCompare422Errors`)
+- Map `travellers.N.is_lead` to row N+1 and to the existing `travellers.lead` message for Family/Group (§7). Test with a fixture.
+
+- [ ] **T9.6 Step 3 main contact without a marked lead** (S) · `quote/page.tsx`, `traveller-card.tsx`
+- Row 0 is shown as the main contact with the Lead badge and a required email, whether or not the customer marked a lead (A5 stays: email required for row 0 only). Full-quote keeps `is_principal_applicant` on index 0 only (already built, `full-quote.ts`); add a test that it holds when no lead was marked.
+
 **Suggested order:** T0 → T1 → T2.1 in parallel with T2.2–T2.5 → T3 → T4 → T5 → T6.1/6.2/6.4 → T6.3 → T7 → T8. T2.1 (cover panel) is independent and can ship first.
 
 ---
 
 ## 9. Open questions for the backend team
 
-1. Does Oona validate age (e.g. over 75) at full-quote, and with what error key? Today Oona cards carry no `is_insurable`.
+1. Does Oona validate age (e.g. over 75) at full-quote, and with what error key? Oona cards carry no `is_insurable`; the age-group check (note 7) now reports Oona in `insurable_by`, see Q8.
 2. Is `age` in `traveller_premiums` computed on the departure date for annual trips as well?
 3. For Family/Group on Malayan, are `traveller_premiums` always returned (we hide them but use them for the view-only sentence)?
 4. Can the full-quote total differ from the card total (re-pricing)? We show a "Price updated" note if so.
 5. Confirm the age guide beyond "Adult" (the screenshot is cut off).
+6. (Note 8) For an Individual party with no marked lead, is it fine if row 0 is a child? We avoid it by putting the first adult at row 0.
+7. (Note 7) Rate limit: our server calls the age-group check, not the browser. We forward the customer's `X-Forwarded-For`; does the backend limit on that header or on the server's IP? If the latter, all customers share 30 checks a minute.
+8. (Note 7) Does the check at compare time replace Oona age validation at full-quote (Q1), or is full-quote still the only place Oona rejects an age?
 
 ## 10. Risks
 
