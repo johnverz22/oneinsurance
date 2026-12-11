@@ -145,14 +145,21 @@ export function PremiumSummary({
                   key={row.index}
                   className="flex items-start justify-between gap-3"
                 >
-                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                    <span className="font-medium text-[var(--text-main)]">
-                      {formatTravellerRowLabel(row)}
-                    </span>
-                    {row.isLead && (
-                      <span className="rounded-full bg-[#e2eddb] px-2 py-0.5 text-[11px] font-semibold text-[#006838] dark:bg-[#1c3020] dark:text-[#d0e3c8]">
-                        Lead
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-medium text-[var(--text-main)]">
+                        {formatTravellerRowLabel(row)}
                       </span>
+                      {row.isLead && (
+                        <span className="rounded-full bg-[#e2eddb] px-2 py-0.5 text-[11px] font-semibold text-[#006838] dark:bg-[#1c3020] dark:text-[#d0e3c8]">
+                          Lead
+                        </span>
+                      )}
+                    </div>
+                    {member?.proposalNo && (
+                      <p className="mt-0.5 break-all text-xs text-[var(--text-muted)]">
+                        Proposal {member.proposalNo}
+                      </p>
                     )}
                   </div>
                   <span className="shrink-0 font-semibold text-[var(--text-main)]">

@@ -134,4 +134,28 @@ describe('interpretAgeGroupValidation (Step 7)', () => {
     expect(msg422.canProceed).toBe(false)
     expect(msg422.blockingMessage).toBe('Gateway refused request.')
   })
+
+  it('handles live API shape without top-level data.insurers without emitting false "No insurer serves this trip."', () => {
+    const res = interpretAgeGroupValidation(200, {
+      success: true,
+      data: {
+        insurable_by: ['MIC', 'OONA'],
+        travellers: [
+          {
+            index: 0,
+            age: 37,
+            age_group_is_valid: true,
+            insurable_by: ['MIC', 'OONA'],
+            insurers: [
+              { insurer: { code: 'MIC', name: 'Malayan Insurance' }, is_valid: true },
+              { insurer: { code: 'OONA', name: 'Oona Insurance' }, is_valid: true },
+            ],
+          },
+        ],
+      },
+    })
+
+    expect(res.canProceed).toBe(true)
+    expect(res.warnings).toEqual([])
+  })
 })

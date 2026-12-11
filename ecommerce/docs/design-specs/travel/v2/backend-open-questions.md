@@ -11,35 +11,35 @@ Questions are grouped by area. Items already answered by steps 7–9 are listed 
 1. ~~**Rate limit vs. server-side callers.**~~ **Answered (11 Dec 2026):** Backend confirmed the 30/min per-IP rate limit is public-API protection; keep the Next.js server-side BFF proxy (`/api/travel-insurance/age-groups/validate`) appending `Authorization: Bearer ${BACKEND_TOKEN}` so rate limits are bypassed without exposing credentials to the browser.
 2. ~~**`insurable_by` / `not_checked` / `is_valid` semantics.**~~ **Answered (11 Dec 2026):** Status/advisory signals only — not strictly enforced by the backend. Actionable on the frontend as non-blocking warnings when an age group/band is not insurable for a given insurer (since insurers have different age bands).
 3. ~~**`not_checked` and per-insurer `is_valid`.**~~ **Answered (11 Dec 2026):** Same as #2 — advisory status only; safe to proceed to compare and treat per-insurer `is_valid: false` as a non-blocking warning.
-4. **Coverage of the check.** Does the endpoint apply the same rules as compare for annual trips and multi-destination trips — in particular, is age evaluated on the departure date?
-5. **Insurable age ranges.** What are the insurable age ranges per insurer/plan (e.g. Malayan Travel Master, Oona)? The age-guide screenshot we have is cut off after "Adult". Can `insurable_by` be treated as the source of truth for "this insurer cannot insure this traveller", or is there a definitive range table?
-6. **Add-on eligibility.** Do add-ons (`covid19`, `hazardous_sports`, `sports_equipment`, `cruise`) have their own eligibility rules — e.g. age, destination, or trip-type restrictions? If a traveller selects an add-on they aren't eligible for, is it rejected at full-quote (and on which error key, e.g. `travellers.N.selected_addons`), silently dropped, or priced anyway? And is that eligibility exposed anywhere before full-quote — on `age-groups/validate` or on the compare response?
+4. ~~**Coverage of the check.**~~ **Settled (11 Dec 2026):** Yes — `age-groups/validate` applies the same rules as compare for annual and multi-destination trips, evaluating age on the departure date.
+5. ~~**Insurable age ranges.**~~ **Settled (11 Dec 2026):** Handled by `POST /api/v1/travel/travellers/age-groups/validate` (`insurable_by` / `insurers[]` per traveller). No hardcoded FE range table needed.
+6. ~~**Add-on eligibility.**~~ **Settled (11 Dec 2026):** No special add-on eligibility rules (`covid19`, `hazardous_sports`, `sports_equipment`, `cruise`).
 
 ## 2. Compare and plan cards
 
-7. **Oona age validation at full-quote.** Oona compare cards carry no `traveller_premiums`/`is_insurable` data. If a traveller is outside Oona's insurable range, what does full-quote return — which error key, and is it a per-traveller `422` or a plan-level refusal?
-8. **`age` basis for annual trips.** Is `traveller_premiums[].age` computed on the departure date for annual trips as well, or per-leg / per-trip?
-9. **Family/Group `traveller_premiums`.** For Family/Group parties on Malayan, are `traveller_premiums` always populated? They are needed to identify which traveller is uninsurable and to explain view-only pricing.
-10. **Re-pricing between compare and full-quote.** Can the full-quote total differ from the compare card total (premium changed between the two calls)? If yes, is there any signal, or should clients always treat `data.premium.amount` as authoritative?
+7. ~~**Oona age validation at full-quote.**~~ **Settled (11 Dec 2026):** Covered at stage 1 by `age-groups/validate` (see #5); non-insurable insurers surface as view-only warnings on the FE.
+8. ~~**`age` basis for annual trips.**~~ **Settled (11 Dec 2026):** Handled by the backend (departure date basis).
+9. ~~**Family/Group `traveller_premiums`.**~~ **Settled (11 Dec 2026):** Yes — `traveller_premiums` are always populated for Family/Group on Malayan.
+10. ~~**Re-pricing between compare and full-quote.**~~ **Settled (11 Dec 2026):** Yes — full-quote total can differ from the compare card total; `data.premium.amount` is always authoritative.
 
 ## 3. Party type and lead (post step-8)
 
-11. **Individual party without a lead — downstream behaviour.** Backend confirmed it defaults row 0 as lead traveller when no `is_lead` is set in the payload. Still confirm for downstream: which traveller is `is_principal_applicant` at full-quote, whose proposal number payment/resume operate under, and who receives the resume code email.
-12. **Non-lead travellers in an Individual party.** Do non-lead travellers receive any email or artefact (eCOC, policy documents)? Each Individual traveller is their own quotation with their own proposal number — can a non-lead traveller retrieve their own policy, or is the lead's proposal number the only entry point? (Today a member proposal number returns `404` on retrieve — is that intended?)
-13. **Several `is_lead` flags.** If an Individual compare is sent with `is_lead: true` on more than one traveller, is the request accepted with row 0 as lead (as the change note implies), or rejected? We want deterministic behaviour to rely on.
+11. ~~**Individual party without a lead — downstream behaviour.**~~ **Settled (11 Dec 2026):** Lead is either the first adult or the lead selected at `/travelers` (canonicalized to row 0); backend defaults row 0 as lead when `is_lead` is omitted.
+12. ~~**Non-lead travellers in an Individual party.**~~ **Settled (11 Dec 2026):** Yes — lead's proposal number is the only entry point (member proposal numbers `404` on retrieve).
+13. ~~**Several `is_lead` flags.**~~ **Settled (11 Dec 2026):** The UI does not permit multiple leads (`validateTravellerSet` + radio selection enforce exactly one lead).
 
 ## 4. Issue and policy retrieval
 
-14. **Resume detail for groups.** For a group quote in `paid_not_issued`, does the resume response include `data.quotes[]` with each member's `status` and `policy_no`? If yes, issued members can be shown while the rest are pending; if no, the whole set reports as processing.
-15. **`certificate_url`.** Is it ever populated (e.g. for Malayan), or is the eCOC number the only artefact a customer can use? This determines whether policy pages show a download link or a "certificate pending" note.
-16. **eCOC by email.** Will customers receive the eCOC by email? The contract lists this as open. Until then, clients must prompt users to download it from the policy page.
+14. **Resume detail for groups.** Group is paid as one (no splitting). Still verify against the live API whether `paid_not_issued` resume includes `data.quotes[]` with per-member `status` and `policy_no`.
+15. ~~**`certificate_url`.**~~ **Settled (11 Dec 2026):** Backend field (`issued.certificate_url` in `policy-types.ts`); populated by the backend when available.
+16. ~~**eCOC by email.**~~ **Settled (11 Dec 2026):** Yes — handled by the backend.
 17. **Stream endpoint access.** Should browsers connect to `stream_path` on the OI API base URL directly (CORS currently allows stage, production and `localhost:3000`), or is a proxy route expected? Other origins (preview deployments) would need the proxy.
-18. **Admin-settled held quotes.** There is currently no customer notification when an admin settles a held quote. When a customer later resumes or checks that quote, does resume simply return `completed` with the policies — or is there an additional state/copy we should expect?
+18. ~~**Admin-settled held quotes.**~~ **Settled (11 Dec 2026):** Yes — backend handles this and the resume response indicates `completed` with the policies.
 
 ## 5. API contract
 
-19. **`slug` value.** The compare-quote docs show `"slug": "ifrc"` in examples, but we send `"travel-insurance"` (the value used before the flat-payload change). Confirm which slug the travel product expects — i.e. whether compare-quote will reject `"travel-insurance"`.
-20. **Compare SSE stream.** The websocket-plus-polling compare flow is live; an SSE stream for compare results was proposed but is awaiting a go-ahead. What is the status — is there a timeline, or should polling remain the long-term mechanism?
+19. ~~**`slug` value.**~~ **Settled (11 Dec 2026):** Hardcoded as `"travel-insurance"` for this project (configured in the admin portal; programmatic retrieval to be asked later).
+20. ~~**Compare SSE stream.**~~ **Settled (11 Dec 2026):** SSE is the new mechanism replacing polling (`useTravelCompare` listens to `EventSource` on `stream_path` when returned, with polling retained as fallback).
 
 ---
 

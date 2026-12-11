@@ -42,6 +42,42 @@ export function DataSharingDialog({ open, onClose }: { open: boolean; onClose: (
   )
 }
 
+interface EditTravellersDialogProps {
+  open: boolean
+  onClose: () => void
+  onConfirm: () => void
+}
+
+export function EditTravellersDialog({ open, onClose, onConfirm }: EditTravellersDialogProps) {
+  return (
+    <ScrollableModal
+      open={open}
+      onClose={onClose}
+      title="Edit travelers?"
+      titleId="edit-travellers-title"
+      maxWidth="max-w-md"
+      closeLabel="Close edit travelers dialog"
+    >
+      <p className="text-base leading-6 text-[var(--text-sub)]">
+        You&apos;ll go back to Step 1 to change your search and compare plans again.
+        All traveler details you&apos;ve entered will be lost.
+      </p>
+      <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+        <button type="button" onClick={onClose} className={outlineBtn}>
+          Keep editing
+        </button>
+        <button
+          type="button"
+          onClick={onConfirm}
+          className="btn-primary inline-flex min-h-11 items-center justify-center px-5 py-3 text-base font-semibold"
+        >
+          Go back &amp; compare
+        </button>
+      </div>
+    </ScrollableModal>
+  )
+}
+
 export interface ReviewTrip {
   route: string
   dates: string
@@ -194,7 +230,7 @@ export function ReviewDialog({
 
         <section aria-labelledby="review-kyc-title" className="border-t border-[#dfe7df] pt-6 dark:border-[#3d4140]">
           <h3 id="review-kyc-title" className={sectionTitle}>Traveler KYC details</h3>
-          <div className="mt-4 space-y-6">
+          <div className="mt-4 space-y-4">
             {travellers.map((t, i) => {
               const name = [t.firstName, t.middleName, t.lastName, t.suffix && t.suffix !== 'No Suffix' ? t.suffix : '']
                 .filter(Boolean)
@@ -209,7 +245,7 @@ export function ReviewDialog({
                 .filter(Boolean)
                 .join(', ')
               return (
-                <div key={i}>
+                <div key={i} className="rounded-md border border-[#dfe7df] bg-[#f1f2f0] p-4 dark:border-[#3d4140] dark:bg-[#303232]">
                   <h4 className="font-semibold">
                     Traveler {i + 1} · {i < adults ? 'Adult' : 'Child'}
                   </h4>

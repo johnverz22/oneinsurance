@@ -110,6 +110,12 @@ export default function Step2ChoosePlanPage() {
     }
     window.scrollTo(0, 0)
     runCompare()
+
+    return () => {
+      // Reset so a remount (Strict Mode double-invoke, or navigating away and back)
+      // always fires a fresh compare rather than silently skipping it.
+      started.current = false
+    }
   }, [hydrated, router, landingPath, runCompare])
 
   const handleModified = () => {
@@ -607,11 +613,11 @@ export default function Step2ChoosePlanPage() {
                               hasMoreThanFour={vm.hasMoreThanFour}
                             />
                           )}
-                          <p className={!vm.purchasable ? 'text-[var(--text-muted)]' : undefined}>
+                          <p className={`self-start${!vm.purchasable ? ' text-[var(--text-muted)]' : ''}`}>
                             <span className="travel-plan-price__currency">{plan.currency}</span>{' '}
                             <strong>{money(plan.duePremium)}</strong>
                           </p>
-                          <span className="travel-plan-total">{vm.totalCaption}</span>
+                          <span className="travel-plan-total self-start">{vm.totalCaption}</span>
                           {vm.purchasable ? (
                             <button
                               type="button"

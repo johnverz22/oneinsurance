@@ -334,22 +334,42 @@ export function DestinationCombobox({
         <div className="mx-auto mt-3 h-1.5 w-10 rounded-full bg-[#c7d4c9] dark:bg-[#565c58]" />
       )}
 
-      {/* Return to PH — at the very top when prop is provided */}
-      {onReturnToPHChange && (
-        <div className="border-b border-[#dfe7df] px-3 py-2 dark:border-[#3d4140]">
-          <label className="flex cursor-pointer items-center gap-2 text-sm text-[var(--text-main)]">
-            <input
-              type="checkbox"
-              checked={returnToPH ?? false}
-              onChange={(e) => onReturnToPHChange(e.target.checked)}
-              className="size-4 shrink-0 accent-[#006838]"
-            />
-            <span className="flex items-center gap-1.5">
-              Return to
-              <span className="fi fi-ph inline-block size-3.5 shrink-0 rounded-sm" aria-hidden />
-              Philippines
-            </span>
-          </label>
+      {/* Top bar — Return to PH checkbox (when provided) opposite selected count + Done */}
+      {(onReturnToPHChange || multiple) && (
+        <div className="flex items-center justify-between gap-3 border-b border-[#dfe7df] px-3 py-2 dark:border-[#3d4140]">
+          {onReturnToPHChange ? (
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-[var(--text-main)]">
+              <input
+                type="checkbox"
+                checked={returnToPH ?? false}
+                onChange={(e) => onReturnToPHChange(e.target.checked)}
+                className="size-4 shrink-0 accent-[#006838]"
+              />
+              <span className="flex items-center gap-1.5">
+                Return to
+                <span className="fi fi-ph inline-block size-3.5 shrink-0 rounded-sm" aria-hidden />
+                Philippines
+              </span>
+            </label>
+          ) : (
+            <span />
+          )}
+          <div className="flex items-center gap-3">
+            {multiple && (
+              <span className="text-xs text-[var(--text-muted)]">
+                {selectedValues.length} selected
+              </span>
+            )}
+            {multiple && (
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="inline-flex min-h-8 items-center justify-center rounded-md bg-[#006838] px-4 text-xs font-semibold text-white hover:bg-[#00552e] active:bg-[#004525] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#006838]"
+              >
+                Done
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -442,21 +462,6 @@ export function DestinationCombobox({
         )}
       </div>
 
-      {/* Footer */}
-      {multiple && (
-        <div className="flex items-center justify-between gap-3 border-t border-[#dfe7df] bg-white px-3 py-2 dark:border-[#3d4140] dark:bg-[#262828]">
-          <span className="text-xs text-[var(--text-muted)]">
-            {selectedValues.length} selected
-          </span>
-          <button
-            type="button"
-            onClick={() => setOpen(false)}
-            className="inline-flex min-h-9 items-center justify-center rounded-md bg-[#006838] px-5 text-sm font-semibold text-white hover:bg-[#00552e] active:bg-[#004525] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#006838]"
-          >
-            Done
-          </button>
-        </div>
-      )}
     </div>
   )
 

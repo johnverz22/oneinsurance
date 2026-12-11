@@ -108,7 +108,8 @@ describe('PDF generators (T7.1 & T7.2)', () => {
       planName: 'TM CSL ASIAN',
       providerName: 'Malayan Insurance',
     })
-    expect(res2.doc.getNumberOfPages()).toBeGreaterThanOrEqual(1)
+    expect(res2.proposalNos).toEqual(['MIC-PROP-001', 'MIC-PROP-002'])
+    expect(res2.doc.getNumberOfPages()).toBeGreaterThanOrEqual(2)
 
     const res3 = await createQuotePDF({
       travelDetails: makeTravelDetails('family', ['1988-03-12', '1986-05-01', '2018-02-20']),

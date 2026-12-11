@@ -9,7 +9,7 @@ import { Header } from '@/components/layout/header'
 import { ModifySearchModal } from '@/components/travel-insurance/modify-search-modal'
 import { TripSummary } from '@/components/travel-insurance/travel-sticky-bar'
 import { TravellerCard } from '@/components/travel-insurance/traveller-card'
-import { DataSharingDialog, ReviewDialog } from '@/components/travel-insurance/quote-dialogs'
+import { DataSharingDialog, EditTravellersDialog, ReviewDialog } from '@/components/travel-insurance/quote-dialogs'
 import {
   idFilesStore,
   useFullQuoteResponseStore,
@@ -158,6 +158,7 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
   const [openIdx, setOpenIdx] = useState<Set<number>>(() => new Set([0]))
   const [attempted, setAttempted] = useState(false)
   const [agreementOpen, setAgreementOpen] = useState(false)
+  const [editTravellersOpen, setEditTravellersOpen] = useState(false)
   const [reviewOpen, setReviewOpen] = useState(false)
   const [breakdownOpen, setBreakdownOpen] = useState(false)
   const [submitError, setSubmitError] = useState<{ message: string; details: string[] } | null>(null)
@@ -264,10 +265,12 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
   }, [addonGroups, travellerAddons])
 
   const handleEditTravellers = useCallback(() => {
-    const confirmed = window.confirm(
-      'Changing travelers re-compares plans and clears the details you’ve entered for changed travelers.'
-    )
-    if (confirmed) onEditTrip()
+    setEditTravellersOpen(true)
+  }, [])
+
+  const confirmEditTravellers = useCallback(() => {
+    setEditTravellersOpen(false)
+    onEditTrip()
   }, [onEditTrip])
 
   const focusFirstError = useCallback((keys: string[]) => {
@@ -734,6 +737,11 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
       />
 
       <DataSharingDialog open={agreementOpen} onClose={() => setAgreementOpen(false)} />
+      <EditTravellersDialog
+        open={editTravellersOpen}
+        onClose={() => setEditTravellersOpen(false)}
+        onConfirm={confirmEditTravellers}
+      />
       <ReviewDialog
         open={reviewOpen}
         onClose={() => !submitting && setReviewOpen(false)}

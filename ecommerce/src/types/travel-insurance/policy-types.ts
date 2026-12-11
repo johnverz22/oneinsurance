@@ -240,6 +240,7 @@ export const IssueQuoteTravellerSchema = z.object({
   last_name: z.string(),
   suffix: z.string().nullable().optional(),
   date_of_birth: z.string().optional(),
+  age_group: z.string().optional(),
   selected_addons: z.array(z.string()).optional(),
   certificate_number: z.string().nullable().optional(),
 })

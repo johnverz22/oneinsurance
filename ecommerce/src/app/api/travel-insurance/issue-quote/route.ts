@@ -6,9 +6,6 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 // Per-attempt cap so a hung IGW connection becomes a retryable failure
 // instead of stalling the whole retry loop forever.
 const ATTEMPT_TIMEOUT_MS = 30_000
-// Total wall-clock cap per request; the client retries the whole call, so
-// the server must not stack long timeouts on top of that.
-const TOTAL_BUDGET_MS = 90_000
 
 /**
  * POST /api/travel-insurance/issue-quote
@@ -79,116 +76,86 @@ export async function POST(req: NextRequest) {
     Authorization: `Bearer ${process.env.BACKEND_TOKEN}`,
   }
 
-  const RETRY_DELAYS = [2000, 4000, 6000, 8000, 10000, 12000, 15000, 15000, 15000, 15000] // ms — 10 retries, ~100s total
-  // `single_attempt` is for read-only recovery probes (e.g. detecting an
-  // already-issued policy by proposal number) — never wait through retries.
-  const MAX_ATTEMPTS = body.single_attempt === true ? 1 : RETRY_DELAYS.length + 1
-
-  const startedAt = Date.now()
-
-  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-    // Outcome of this attempt, normalised so HTTP errors and
-    // 200+success:false share the same backoff/exhaustion path.
-    let failStatus = 0
-    let failData: any = null
-    let failMessage = 'Issue quote failed'
-
+  // Issue is called ONCE per payment. No retry loop — every answer is forwarded
+  // immediately. Retrying issue sends duplicate calls to the insurer and cannot
+  // change the outcome after the payment is confirmed.
+  //
+  // The one exception: a network-level failure (no response at all) may be
+  // retried once after a short delay, because the IGW's own idempotency key
+  // (derived from proposal_number + payment.reference) guarantees no duplicates.
+  const attempt = async () => {
     try {
-      const response = await axios.post(url, requestBody, { headers, timeout: ATTEMPT_TIMEOUT_MS })
+      const response = await axios.post(url, requestBody, {
+        headers,
+        timeout: ATTEMPT_TIMEOUT_MS,
+      })
 
-      // Log successful responses to debug Malayan timing issues
-      if (response.data?.success !== false && response.data?.data?.policy_no) {
-        console.log(
-          '[issue-quote] ✓ policy issued',
-          JSON.stringify({
-            proposal: body.proposal_number,
-            policy_no: response.data.data.policy_no,
-            attempt,
-            elapsed_ms: Date.now() - startedAt,
-          })
-        )
+      if (response.status === 202) {
+        console.log('[issue-quote] 202 background issue', JSON.stringify({ proposal: body.proposal_number }))
+        return NextResponse.json(response.data, { status: 202 })
       }
 
       if (response.data?.success !== false) {
+        console.log('[issue-quote] ✓ policy issued', JSON.stringify({
+          proposal: body.proposal_number,
+          policy_no: response.data?.data?.policy_no,
+        }))
         return NextResponse.json(response.data, { status: 200 })
       }
 
-      // 200 but success:false — IGW hasn't recorded the payment yet or is
-      // still processing. Wait and retry on the same schedule as a 400.
-      console.log(
-        '[issue-quote] success:false response',
-        JSON.stringify({
-          proposal: body.proposal_number,
-          attempt,
-          elapsed_ms: Date.now() - startedAt,
-          message: response.data?.message,
-        })
-      )
-      failStatus = 200
-      failData = response.data
-      failMessage = response.data?.message || 'Issuance is still in progress'
+      // 200 success:false — forward as-is
+      return NextResponse.json(response.data, { status: 200 })
     } catch (error: any) {
       if (!axios.isAxiosError(error)) {
-          return NextResponse.json({ success: false, message: 'Internal server error' }, { status: 500 })
+        return NextResponse.json({ success: false, message: 'Internal server error' }, { status: 500 })
       }
 
-      failStatus = error.response?.status ?? 0 // 0 = network failure / timeout — no response at all
-      failData = error.response?.data
-      failMessage = failData?.message || error.message || 'Issue quote failed'
+      const status = error.response?.status ?? 0
+      const data = error.response?.data
+      const message = data?.message || error.message || 'Issue quote failed'
 
-      console.log(
-        '[issue-quote] attempt failed',
-        JSON.stringify({
-          proposal: body.proposal_number,
-          attempt,
-          elapsed_ms: Date.now() - startedAt,
-          status: failStatus,
-          message: failMessage,
-          data: failData,
-          is_timeout: error.code === 'ECONNABORTED',
-        })
+      console.log('[issue-quote] attempt failed', JSON.stringify({
+        proposal: body.proposal_number,
+        status,
+        message,
+        code: data?.code,
+        is_timeout: error.code === 'ECONNABORTED',
+      }))
+
+      if (status === 0) {
+        // Network failure — no response reached the IGW; safe to retry once
+        return null
+      }
+
+      // Any HTTP response (202, 4xx, 5xx) — forward immediately
+      if (status === 202 || (status === 409 && data?.code === 'issue_in_progress')) {
+        return NextResponse.json(data, { status })
+      }
+
+      if (status >= 400) {
+        console.error('[issue-quote][SUPPORT-ALERT] issuance failed after payment —',
+          JSON.stringify({ proposal_number: body.proposal_number, status, message }))
+      }
+
+      return NextResponse.json(
+        data && typeof data === 'object' && Object.keys(data).length > 0
+          ? data
+          : { success: false, message },
+        { status: status >= 400 ? status : 502 }
       )
-
-
-      // 400: payment not yet recorded by IGW — wait and retry
-      // 5xx / no response: transient insurer or network failure — safe to retry
-      // other 4xx (incl. 422): deterministic failure — forward immediately
-      const retryable = failStatus === 0 || failStatus === 400 || failStatus >= 500
-      if (!retryable) {
-        console.error(
-          '[issue-quote][SUPPORT-ALERT] issuance failed after payment —',
-          JSON.stringify({ proposal_number: body.proposal_number, status: failStatus, message: failMessage })
-        )
-        return NextResponse.json(
-          failData && typeof failData === 'object' && Object.keys(failData).length > 0
-            ? failData
-            : { success: false, message: failMessage },
-          { status: failStatus }
-        )
-      }
     }
-
-    if (attempt < MAX_ATTEMPTS && Date.now() - startedAt + RETRY_DELAYS[attempt - 1] < TOTAL_BUDGET_MS) {
-      const delay = RETRY_DELAYS[attempt - 1]
-      await sleep(delay)
-      continue
-    }
-
-    // Retries exhausted — forward the last IGW answer to the client.
-    console.error(
-      '[issue-quote][SUPPORT-ALERT] issuance failed after payment —',
-      JSON.stringify({ proposal_number: body.proposal_number, status: failStatus, message: failMessage })
-    )
-    return NextResponse.json(
-      failData && typeof failData === 'object' && Object.keys(failData).length > 0
-        ? failData
-        : { success: false, message: failMessage },
-      { status: failStatus >= 400 ? failStatus : 502 }
-    )
   }
 
+  const result = await attempt()
+  if (result !== null) return result
+
+  // Network failure — wait briefly and try once more
+  await sleep(3000)
+  const retry = await attempt()
+  if (retry !== null) return retry
+
   return NextResponse.json(
-    { success: false, message: 'Payment confirmation is taking longer than expected. Please contact support with your proposal number.' },
+    { success: false, message: 'Unable to reach the insurer. Please check the status of your policy.' },
     { status: 502 }
   )
 }

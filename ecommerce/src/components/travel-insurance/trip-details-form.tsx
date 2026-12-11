@@ -527,7 +527,7 @@ function TripDetailsFormInner({
 
     const allCountryCodes = hasReturnLeg ? [...countryCodes, returnCode] : countryCodes
 
-    // Multi-traveller on landing page: save trip + partyType + count and go to Step 1 /travellers setup page
+    // Multi-traveller on landing page: save trip + partyType + count and go to Step 1 /travelers setup page
     if (isMultiLanding) {
       const tripOnlyPayload: Parameters<typeof updateTravelDetails>[0] = {
         partyType,
@@ -546,7 +546,7 @@ function TripDetailsFormInner({
       }
       updateTravelDetails(tripOnlyPayload)
       setStep(1)
-      router.push(`/${agentCode}/travel-insurance/travellers`)
+      router.push(`/${agentCode}/travel-insurance/travelers`)
       return
     }
 

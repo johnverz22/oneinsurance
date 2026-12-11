@@ -302,11 +302,27 @@ export function igwFullQuoteToPolicyData(
   const counts = countAdultsChildren(travelDetails.travellers, departureDate)
   const partyType = data.party_type ?? data.trip?.party_type ?? travelDetails.partyType
   const groupMembers = isGroupResponse(data)
-    ? data.quotes.map((q, idx) => ({
-        proposalNo: q.proposal_number,
-        premium: q.premium.amount,
-        travellerIndex: idx,
-      }))
+    ? data.quotes.map((q, idx) => {
+        // Each member quote covers one traveller (Individual x2+ groups). Map
+        // the member back to the canonical traveller index by name + DOB so
+        // per-traveller proposal numbers line up even if quotes[] order differs.
+        const memberTrav = q.travellers?.[0]
+        let travellerIndex = idx
+        if (memberTrav?.first_name && memberTrav?.last_name) {
+          const match = travelersInfo.findIndex(
+            (t) =>
+              t.firstName?.toLowerCase() === memberTrav.first_name?.toLowerCase() &&
+              t.lastName?.toLowerCase() === memberTrav.last_name?.toLowerCase() &&
+              toLocalIsoDate(toDate(t.dateOfBirth)) === memberTrav.date_of_birth
+          )
+          if (match >= 0) travellerIndex = match
+        }
+        return {
+          proposalNo: q.proposal_number,
+          premium: q.premium.amount,
+          travellerIndex,
+        }
+      })
     : undefined
 
   const policyCustomerList: PolicyCustomer[] = []

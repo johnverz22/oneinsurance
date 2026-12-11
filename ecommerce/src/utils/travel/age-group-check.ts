@@ -1,13 +1,22 @@
 import type { InitCompareQuoteRequest } from '@/utils/mappers/travel-insurance/init-compare-quote'
 
 export interface AgeGroupValidateInsurerResult {
-  insurer?: string
+  insurer?: string | { code?: string; name?: string }
   code?: string
   name?: string
   is_valid?: boolean
+  insurable_age?: {
+    status?: string
+    min_age?: number | null
+    max_age?: number | null
+    message?: string | null
+  }
   age_group?: {
-    expected?: string
+    status?: string
+    expected?: string | null
+    adult_min_age?: number | null
     sent?: string
+    message?: string | null
   }
 }
 
@@ -55,20 +64,29 @@ const INSURER_LABELS: Record<string, string> = {
   OONA: 'Oona',
 }
 
-function insurerName(codeOrObj: string | { code?: string; name?: string }): string {
+type InsurerRef = string | { code?: string; name?: string } | AgeGroupValidateInsurerResult
+
+function insurerName(codeOrObj: InsurerRef): string {
   if (typeof codeOrObj === 'string') {
     return INSURER_LABELS[codeOrObj.toUpperCase()] || codeOrObj
+  }
+  if ('insurer' in codeOrObj && codeOrObj.insurer) {
+    return insurerName(codeOrObj.insurer)
   }
   if (codeOrObj.name) return codeOrObj.name
   if (codeOrObj.code) return INSURER_LABELS[codeOrObj.code.toUpperCase()] || codeOrObj.code
   return 'Insurer'
 }
 
-function insurerCode(codeOrObj: string | { code?: string; name?: string }): string {
-  return typeof codeOrObj === 'string' ? codeOrObj : codeOrObj.code || codeOrObj.name || ''
+function insurerCode(codeOrObj: InsurerRef): string {
+  if (typeof codeOrObj === 'string') return codeOrObj
+  if ('insurer' in codeOrObj && codeOrObj.insurer) {
+    return insurerCode(codeOrObj.insurer)
+  }
+  return codeOrObj.code || codeOrObj.name || ''
 }
 
-function expectedGroupLabel(expected?: string): string {
+function expectedGroupLabel(expected?: string | null): string {
   if (!expected) return 'in another age group'
   return expected.toLowerCase() === 'adult' ? 'an Adult' : 'a Child'
 }
@@ -138,14 +156,42 @@ export function interpretAgeGroupValidation(
   const rowErrors: Record<string, string> = {}
   const warnings: string[] = []
 
-  const allInsurers = data.insurers ?? []
-  if (allInsurers.length === 0) {
+  const rows = data.travellers ?? []
+
+  // Live API returns `data.insurable_by` + per-traveller `insurers[].insurer`
+  // rather than a top-level `data.insurers` array. Derive the insurer list from
+  // `data.insurers` when present, or fall back to `travellers[].insurers` /
+  // `data.insurable_by`.
+  let allInsurers: InsurerRef[] = []
+  if (Array.isArray(data.insurers)) {
+    allInsurers = data.insurers
+  } else {
+    const seen = new Map<string, InsurerRef>()
+    for (const row of rows) {
+      for (const ins of row.insurers ?? []) {
+        const code = insurerCode(ins).toUpperCase()
+        if (code && !seen.has(code)) {
+          seen.set(code, ins)
+        }
+      }
+    }
+    for (const code of data.insurable_by ?? []) {
+      const upper = code.toUpperCase()
+      if (upper && !seen.has(upper)) {
+        seen.set(upper, code)
+      }
+    }
+    allInsurers = Array.from(seen.values())
+  }
+
+  if (Array.isArray(data.insurers) && data.insurers.length === 0) {
+    warnings.push('No insurer serves this trip.')
+  } else if (allInsurers.length === 0 && Array.isArray(data.insurable_by) && data.insurable_by.length === 0) {
     warnings.push('No insurer serves this trip.')
   } else if (Array.isArray(data.insurable_by) && data.insurable_by.length === 0) {
     warnings.push('No plan can be bought for this party.')
   }
 
-  const rows = data.travellers ?? []
   rows.forEach((row, i) => {
     const rowIdx = typeof row.index === 'number' ? row.index : i
 

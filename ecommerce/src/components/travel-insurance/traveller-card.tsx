@@ -336,16 +336,17 @@ export function TravellerCard({
                   value={toInput(data.dateOfBirth)}
                   className={`ui-form-field mt-1.5 block min-h-11 w-full cursor-not-allowed bg-[var(--subtle)] text-base text-[var(--text-sub)] sm:text-sm${err('dateOfBirth') ? ' border-red-600 outline-red-600' : ''}`}
                 />
-                <p id={`${prefix}-dateOfBirth-hint`} className="mt-1 text-xs leading-5 text-[var(--text-muted)]">
-                  From your search. To change it, go back to Step 1 and compare again.{' '}
-                  {onEditTravellers && (
+                <p id={`${prefix}-dateOfBirth-hint`} className="mt-1 text-xs leading-5">
+                  {onEditTravellers ? (
                     <button
                       type="button"
                       onClick={onEditTravellers}
                       className="font-semibold text-[var(--primary)] underline underline-offset-4 hover:no-underline dark:text-[#d0e3c8]"
                     >
-                      Edit travelers
+                      Edit
                     </button>
+                  ) : (
+                    <span className="text-[var(--text-muted)]">From your search</span>
                   )}
                 </p>
                 {errText('dateOfBirth')}

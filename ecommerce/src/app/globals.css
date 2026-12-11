@@ -1054,6 +1054,20 @@ input.ui-number-field::-webkit-inner-spin-button {
   background-color: #00552e;
   color: #ffffff !important;
 }
+.travel-header.is-stuck .travel-products-selector button {
+  background-color: #ffffff !important;
+  color: #006838 !important;
+}
+.travel-header.is-stuck .travel-products-selector button:hover {
+  background-color: #f1f2f0 !important;
+}
+.dark .travel-header.is-stuck .travel-products-selector button {
+  background-color: #006838 !important;
+  color: #ffffff !important;
+}
+.dark .travel-header.is-stuck .travel-products-selector button:hover {
+  background-color: #00552e !important;
+}
 .travel-header.is-stuck button[aria-controls='mobile-navigation'] {
   border-color: #d0e3c873;
 }
@@ -2763,6 +2777,21 @@ input.ui-number-field::-webkit-inner-spin-button {
   }
   .travel-review-person__address dd {
     text-transform: uppercase;
+  }
+  .travel-review-person__proposal {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+    font-size: 0.75rem;
+    color: var(--text-muted);
+  }
+  .travel-review-person__proposal-no {
+    font-weight: 600;
+    color: var(--text-main);
+    overflow-wrap: anywhere;
   }
   @media (max-width: 640px) {
     .travel-review-person__details {

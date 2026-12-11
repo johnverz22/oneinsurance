@@ -16,7 +16,7 @@ import { benefitNote, formatBenefitLimit } from '@/utils/travel-benefits'
 import { KeyConditions } from '@/components/travel-insurance/key-conditions'
 import { formatDays, formatTravelers, formatTripRange, getTripDays, countryLabel } from '@/utils/trip-summary'
 import { formatAmount as money } from '@/utils/currency'
-import type { PolicyDocData } from '@/utils/generate-policy-pdfs'
+import type { PolicyDocData, PolicyTravellerDoc } from '@/utils/generate-policy-pdfs'
 import { resolveAgentCode } from '@/lib/agent-code'
 import { cn } from '@/lib/utils'
 
@@ -313,6 +313,36 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
   const method = selectedPaymentBrand?.value || '—'
   const paidAt = fmtPaidAt(issued.issued_at || paymentSubmitResponse?.data?.timestamp)
   const dates = formatTripRange(departure, returning)
+
+  // Build a structured traveller list for the PDF so the "Covered travelers"
+  // table shows each person's name, age group and eCOC number.
+  //
+  // Source priority:
+  //   1. Malayan Individual group → issued.quotes[], one traveller per member
+  //   2. Family / Group / single quote  → issued.travellers[]
+  //   3. Fallback: count-only string (session recovered without names)
+  const isGroup = Array.isArray(issued.quotes) && issued.quotes.length > 0
+  const structuredTravellers: PolicyTravellerDoc[] | null = isGroup
+    ? issued.quotes!.map((q) => {
+        const t = q.travellers?.[0]
+        const name = t ? [t.first_name, t.last_name].filter(Boolean).join(' ') : '—'
+        return {
+          name,
+          ageGroup: t?.age_group ?? '—',
+          certificateNumber: t?.certificate_number ?? null,
+          isLead: q.proposal_number === issued.proposal_number,
+        }
+      })
+    : issued.travellers && issued.travellers.length > 0
+      ? issued.travellers.map((t) => ({
+          name: [t.first_name, t.last_name].filter(Boolean).join(' '),
+          ageGroup: t.age_group ?? '—',
+          certificateNumber: t.certificate_number ?? null,
+          isLead: !!t.is_principal_applicant,
+        }))
+      : null
+
+  // travellers: used in on-screen labels (always a string)
   const travellers = issuedTrip?.traveler_count
     ? formatTravelers(issuedTrip.traveler_count, 0)
     : formatTravelers(adults, children)
@@ -343,12 +373,33 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
     route: stops.map((s) => s.name).join(' - '),
     dates,
     duration: formatDays(days),
-    travellers,
+    // Prefer structured array so the PDF renders a named per-traveller table.
+    // Fall back to the count string when names aren't available (e.g. old sessions).
+    travellers: structuredTravellers ?? travellers,
     recipient,
     groups,
     total,
     paidAt,
     method,
+    // eCOC numbers for the policy fields section
+    certificateNumbers: structuredTravellers
+      ?.map((t) => t.certificateNumber)
+      .filter((n): n is string => !!n),
+    // Per-policy breakdown for the receipt charges table (Malayan group)
+    ...(isGroup && issued.quotes?.length
+      ? {
+          group: {
+            policies: issued.quotes.map((q) => ({
+              policyNo: q.policy_no ?? '—',
+              premium: Number(q.premium?.amount ?? 0),
+              travellerName: (q.travellers?.[0]
+                ? [q.travellers[0].first_name, q.travellers[0].last_name].filter(Boolean).join(' ')
+                : '—'),
+            })),
+            total,
+          },
+        }
+      : {}),
   }
 
   const download = async (kind: Doc) => {

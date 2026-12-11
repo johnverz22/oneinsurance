@@ -63,8 +63,10 @@ export async function POST(req: NextRequest) {
       },
     })
 
+    const data = response.data
+
     // Forward the 202 (or 200 on instant results) status from the backend
-    return NextResponse.json(response.data, { status: response.status })
+    return NextResponse.json(data, { status: response.status })
   } catch (error: any) {
     if (axios.isAxiosError(error)) {
       return handleServerSideAxiosError(error)

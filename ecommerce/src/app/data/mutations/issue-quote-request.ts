@@ -5,11 +5,13 @@ import axios from 'axios'
 export class IssueQuoteError extends Error {
   status?: number
   code?: string
-  constructor(message: string, status?: number, code?: string) {
+  streamPath?: string
+  constructor(message: string, status?: number, code?: string, streamPath?: string) {
     super(message)
     this.name = 'IssueQuoteError'
     this.status = status
     this.code = code
+    this.streamPath = streamPath
   }
 }
 
@@ -51,8 +53,10 @@ export function useIssueQuoteRequest() {
           (typeof data?.message === 'string' && data.message) ||
           (typeof data?.error === 'string' && data.error) ||
           undefined
+        const streamPath: string | undefined =
+          typeof data?.data?.stream_path === 'string' ? data.data.stream_path : undefined
         console.warn('[issue-quote] HTTP error', { status, code, message: backendMessage ?? err?.message })
-        throw new IssueQuoteError(resolveIssueQuoteMessage(status, backendMessage), status, code)
+        throw new IssueQuoteError(resolveIssueQuoteMessage(status, backendMessage), status, code, streamPath)
       }
 
       if (responseStatus === 202) {
@@ -60,7 +64,8 @@ export function useIssueQuoteRequest() {
         throw new IssueQuoteError(
           raw?.message || 'Payment received, being processed.',
           202,
-          typeof raw?.code === 'string' ? raw.code : 'issue_in_progress'
+          typeof raw?.code === 'string' ? raw.code : 'issue_in_progress',
+          typeof raw?.data?.stream_path === 'string' ? raw.data.stream_path : undefined,
         )
       }
 
@@ -80,18 +85,6 @@ export function useIssueQuoteRequest() {
       const firstQuotePolicyNo = result.data?.quotes?.[0]?.policy_no
       if (result.data && !result.data.policy_no && firstQuotePolicyNo) {
         result.data.policy_no = firstQuotePolicyNo
-      }
-
-      if (!result.data?.policy_no) {
-        // Backend acknowledged the request but hasn't recorded the policy_no yet
-        // (e.g. Malayan is still processing). Treat as a retryable transient failure
-        // so the issuance page keeps retrying rather than navigating to /policy
-        // with an empty policy number.
-        console.warn('[issue-quote] success:true but no policy_no — treating as still processing', result)
-        throw new IssueQuoteError(
-          result.message || 'Your policy is still being processed by the insurer.',
-          202
-        )
       }
 
       return result

@@ -30,14 +30,12 @@ import { formatAmount } from '@/utils/currency'
 import { getPrincipal } from '@/utils/traveller-form'
 import { cn } from '@/lib/utils'
 import { resolveAgentCode } from '@/lib/agent-code'
-import { recoverIssuedPolicy } from '@/utils/proposal-loader'
 
-type Stage = 'verifying' | 'issuing' | 'pending' | 'rejected' | 'unknown' | 'issueError' | 'groupProcessing' | 'noPayment' | 'noSession'
+type Stage = 'verifying' | 'issuing' | 'pending' | 'rejected' | 'unknown' | 'issueError' | 'groupProcessing' | 'issueUnconfirmed' | 'noPayment' | 'noSession'
 
 const GROUP_PROCESSING_CODES = new Set([
   'issue_in_progress',
   'request_in_progress',
-  'issue_unconfirmed',
   'payment_underpaid',
   'partially_issued',
 ])
@@ -46,8 +44,6 @@ const GROUP_PROCESSING_CODES = new Set([
 // before falling back to the manual "Check payment status" button.
 const POLL_ATTEMPTS = 30
 const POLL_DELAY_MS = 3000
-const ISSUE_ATTEMPTS = 6  // Increased from 4 to give Malayan more time
-const ISSUE_RETRY_BASE_DELAY_MS = 5000  // Base delay, increases per attempt
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 export default function PolicyIssuancePage() {
@@ -120,9 +116,10 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
   )
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
-  const [issueTry, setIssueTry] = useState(1)
+  const [groupProcessingReason, setGroupProcessingReason] = useState<'partially_issued' | 'paid_not_issued'>('paid_not_issued')
   const started = useRef(false)
   const alive = useRef(true)
+  const cleanupStream = useRef<() => void>(() => {})
 
   const { mutateAsync: syncPayment } = usePaymentSync()
   const { mutateAsync: issueQuote } = useIssueQuoteRequest()
@@ -134,10 +131,100 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
     router.replace(`${base}/policy`)
   }
 
+  // ---------------------------------------------------------------------------
+  // Resume polling — fallback when stream is unavailable or fails.
+  // Contract: every 3s for first 30s, then every 10s, stop after 5 min.
+  // ---------------------------------------------------------------------------
+  const pollResume = async (paidTxn: string) => {
+    const FAST_INTERVAL = 3000
+    const SLOW_INTERVAL = 10000
+    const FAST_LIMIT = 10   // 10 × 3s = 30s
+    const MAX_POLLS = 10 + Math.ceil((5 * 60 * 1000 - 30000) / SLOW_INTERVAL) // ~40 total
+    for (let i = 0; i < MAX_POLLS; i++) {
+      if (!alive.current) return
+      await sleep(i < FAST_LIMIT ? FAST_INTERVAL : SLOW_INTERVAL)
+      if (!alive.current) return
+      try {
+        const res = await fetch(`/api/travel-insurance/full-quote/${encodeURIComponent(proposalNo!)}`, {
+          headers: { Accept: 'application/json' },
+        })
+        const body = await res.json()
+        const state: string = body?.data?.state
+        if (state === 'completed') return goToPolicy()
+        if (state === 'paid_not_issued') {
+          setGroupProcessingReason('paid_not_issued')
+          return setStage('groupProcessing')
+        }
+        if (state === 'unavailable') continue // 503 — keep asking
+        if (state && state !== 'issue_in_progress') {
+          // Unexpected terminal state — surface as issueError
+          setError(body?.message || 'Policy issuance ended unexpectedly.')
+          return setStage('issueError')
+        }
+      } catch {
+        // network blip — keep polling
+      }
+    }
+    // 5 min elapsed — leave on issuing screen, customer can come back
+  }
+
+  // ---------------------------------------------------------------------------
+  // SSE stream — primary path after a 202 / 409 issue_in_progress.
+  // Opens EventSource directly on OI's origin (CORS is open per contract).
+  // Falls back to pollResume on CLOSED onerror.
+  // ---------------------------------------------------------------------------
+  const openIssueStream = (streamPath: string, paidTxn: string) => {
+    // stream_path is an absolute path from the domain root e.g. /api/v1/travel/issue-quote/{id}/stream.
+    // NEXT_PUBLIC_BASE_URL includes /api/v1, so we extract only the origin to avoid doubling the prefix.
+    let oiOrigin = ''
+    try {
+      oiOrigin = new URL(process.env.NEXT_PUBLIC_BASE_URL ?? '').origin
+    } catch { /* fall through — oiOrigin stays '' and stream opens relative */ }
+    const url = /^https?:\/\//i.test(streamPath) ? streamPath : `${oiOrigin}${streamPath}`
+    let es: EventSource
+    try {
+      es = new EventSource(url)
+    } catch {
+      void pollResume(paidTxn)
+      return
+    }
+
+    const cleanup = () => { try { es.close() } catch { /* ignore */ } }
+
+    const onCompleted = () => {
+      cleanup()
+      goToPolicy()
+    }
+    const onPaidNotIssued = () => {
+      cleanup()
+      setGroupProcessingReason('paid_not_issued')
+      setStage('groupProcessing')
+    }
+    es.addEventListener('completed', onCompleted)
+    es.addEventListener('paid_not_issued', onPaidNotIssued)
+    es.addEventListener('issue_in_progress', () => { /* keep showing issuing */ })
+
+    es.onerror = () => {
+      if (es.readyState === EventSource.CLOSED) {
+        cleanup()
+        if (alive.current) void pollResume(paidTxn)
+      }
+      // CONNECTING = normal 50s reconnect; stay on issuing screen
+    }
+
+    // Register cleanup so component unmount closes the stream
+    const prev = cleanupStream.current
+    cleanupStream.current = () => { prev(); cleanup() }
+  }
+
   const issue = async (paidTxn: string, paymentStatus = 'paid') => {
     setStage('issuing')
     setError(null)
-    setIssueTry(1)
+
+    // Mark this proposal+payment as attempted so a reload goes to resume, not issue.
+    const attemptKey = `oi_issue:${proposalNo}`
+    try { sessionStorage.setItem(attemptKey, paidTxn) } catch { /* ignore */ }
+
     const state = useTravelInsuranceStore.getState()
     const issueQuoteRequest = {
       proposal_number: proposalNo!,
@@ -150,49 +237,46 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
         ...(state.selectedPaymentBrand?.value ? { payment_brand: state.selectedPaymentBrand.value } : {}),
       },
     }
-    // Each call already retries server-side (~100s); retry here too before
-    // surfacing the needs-attention page. Idempotent on the backend.
-    for (let i = 1; i <= ISSUE_ATTEMPTS; i++) {
-      try {
-        const res = await issueQuote({ issueQuoteRequest })
-        state.setIssueQuoteResponse(res)
-        state.setPolicyNo(res.data?.policy_no ?? res.data?.quotes?.[0]?.policy_no ?? '')
-        return goToPolicy()
-      } catch (err) {
-        if (!alive.current) return
-        const status = err instanceof IssueQuoteError ? err.status : undefined
-        const code = err instanceof IssueQuoteError ? err.code : undefined
-        const isGroup = (apiData?.GroupMembers?.length ?? 0) > 1
-        if (
-          isGroup &&
-          (status === 202 ||
-            status === 409 ||
-            status === 502 ||
-            (code && GROUP_PROCESSING_CODES.has(code)))
-        ) {
-          return setStage('groupProcessing')
+
+    try {
+      const res = await issueQuote({ issueQuoteRequest })
+      state.setIssueQuoteResponse(res)
+      state.setPolicyNo(res.data?.policy_no ?? res.data?.quotes?.[0]?.policy_no ?? '')
+      return goToPolicy()
+    } catch (err) {
+      if (!alive.current) return
+      const status = err instanceof IssueQuoteError ? err.status : undefined
+      const code = err instanceof IssueQuoteError ? err.code : undefined
+      const streamPath = err instanceof IssueQuoteError ? err.streamPath : undefined
+
+      // issue_unconfirmed: insurer didn't confirm — do not retry, do not pay again
+      if (code === 'issue_unconfirmed') {
+        return setStage('issueUnconfirmed')
+      }
+
+      // 202 / 409 issue_in_progress: being issued in background — open stream or poll
+      if (status === 202 || code === 'issue_in_progress') {
+        if (streamPath) {
+          openIssueStream(streamPath, paidTxn)
+        } else {
+          void pollResume(paidTxn)
         }
-        const permanent = !!status && status >= 400 && status < 500 && ![400, 408, 429].includes(status)
-        if (permanent || i === ISSUE_ATTEMPTS) {
-          // Final attempt: check if the policy was issued despite timeouts
-          if (proposalNo && alive.current) {
-            console.log('[issuance] attempting recovery probe for', proposalNo)
-            const recoveredPolicyNo = await recoverIssuedPolicy(proposalNo, paidTxn)
-            if (recoveredPolicyNo) {
-              console.log('[issuance] ✓ recovery successful, policy_no:', recoveredPolicyNo)
-              return goToPolicy()
-            }
-            console.log('[issuance] recovery probe found no issued policy')
-          }
-          setError(err instanceof Error ? err.message : 'We couldn\u2019t create your policy this time.')
+        return
+      }
+
+      const isGroup = (apiData?.GroupMembers?.length ?? 0) > 1
+      if (isGroup && (status === 409 || status === 502 || (code && GROUP_PROCESSING_CODES.has(code)))) {
+        if (code === 'partially_issued') {
+          setError(err instanceof Error ? err.message : 'Some policies could not be issued.')
+          setGroupProcessingReason('partially_issued')
           return setStage('issueError')
         }
-        // Longer delays for later attempts (5s, 10s, 15s, 20s, 30s, 40s → ~2min total)
-        const delay = i <= 2 ? ISSUE_RETRY_BASE_DELAY_MS * i : ISSUE_RETRY_BASE_DELAY_MS * (i + 1)
-        await sleep(delay)
-        if (!alive.current) return
-        setIssueTry(i + 1)
+        setGroupProcessingReason('paid_not_issued')
+        return setStage('groupProcessing')
       }
+
+      setError(err instanceof Error ? err.message : 'We couldn’t create your policy this time.')
+      return setStage('issueError')
     }
   }
 
@@ -220,6 +304,17 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
 
   const start = useEffectEvent(() => {
     if (alreadyIssued) return goToPolicy()
+
+    // If we've already called issue for this proposal (even before a reload),
+    // go straight to resume — never call issue a second time.
+    const attemptKey = `oi_issue:${proposalNo}`
+    let priorTxn: string | null = null
+    try { priorTxn = sessionStorage.getItem(attemptKey) } catch { /* ignore */ }
+    if (priorTxn && stage === 'issuing') {
+      void pollResume(priorTxn)
+      return
+    }
+
     if (stage === 'issuing' && issueRef) return issue(issueRef)
     if (stage === 'verifying' && txnRef) verify(txnRef)
   })
@@ -232,6 +327,7 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
     }
     return () => {
       alive.current = false
+      cleanupStream.current()
     }
   }, [])
 
@@ -329,7 +425,7 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
               acknowledgement receipt ready.
             </p>
 
-            <IssuanceStepper stage={stage} issueTry={issueTry} issueTries={ISSUE_ATTEMPTS} />
+            <IssuanceStepper stage={stage} />
 
             <div className="travel-issuance-email">
               <Mail className="mt-0.5 size-5 shrink-0 text-[#006838] dark:text-[#d0e3c8]" aria-hidden />
@@ -347,6 +443,7 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
         ) : stage === 'groupProcessing' ? (
           <section
             className="travel-applicant-card travel-issuance-card space-y-4"
+            role="alert"
             aria-labelledby="issuance-title"
             aria-describedby="issuance-description"
           >
@@ -354,13 +451,59 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
               id="issuance-title"
               className="text-2xl font-semibold tracking-tight text-[#006838] dark:text-[#d0e3c8] sm:text-3xl"
             >
-              Payment received, being processed
+              {groupProcessingReason === 'partially_issued'
+                ? 'Payment received, some policies need attention'
+                : 'Payment received, being processed'}
             </h1>
             <p id="issuance-description" className="text-base leading-7 text-[var(--text-sub)]">
-              Your payment has been received and your policies are being issued. Please do not make another payment.
-              Your electronic Certificates of Coverage (eCOC) will be sent to{' '}
-              {email ? <strong className="break-all font-semibold">{email}</strong> : 'your email address'}.
+              {groupProcessingReason === 'partially_issued' ? (
+                <>
+                  Your payment has been received. Some policies in your group were issued successfully, but
+                  one or more could not be completed at this time. Our support team has been alerted and will
+                  follow up with you. Please do not make another payment.
+                </>
+              ) : (
+                <>
+                  Your payment has been received and your policies are being issued. Please do not make
+                  another payment. Your electronic Certificates of Coverage (eCOC) will be sent to{' '}
+                  {email ? <strong className="break-all font-semibold">{email}</strong> : 'your email address'}.
+                </>
+              )}
             </p>
+            <div className="rounded-md border border-[var(--border)] bg-[var(--subtle)] px-4 py-3 text-sm text-[var(--text-sub)]">
+              Proposal reference: <strong className="font-mono text-[var(--text-main)]">{proposalNo}</strong>
+              {txn && (
+                <>
+                  {' · '}Payment reference: <strong className="font-mono text-[var(--text-main)]">{txn}</strong>
+                </>
+              )}
+            </div>
+          </section>
+        ) : stage === 'issueUnconfirmed' ? (
+          <section
+            className="travel-applicant-card travel-issuance-card space-y-4"
+            role="alert"
+            aria-labelledby="issuance-title"
+            aria-describedby="issuance-description"
+          >
+            <h1
+              id="issuance-title"
+              className="text-2xl font-semibold tracking-tight text-[#006838] dark:text-[#d0e3c8] sm:text-3xl"
+            >
+              We are confirming your policy with the insurer
+            </h1>
+            <p id="issuance-description" className="text-base leading-7 text-[var(--text-sub)]">
+              Your payment has been received. The insurer is still confirming whether your policy was issued. We
+              will contact you once it is confirmed. Please do not make another payment.
+            </p>
+            <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 dark:border-amber-700/40 dark:bg-amber-900/20">
+              <p className="text-sm font-semibold text-amber-900 dark:text-amber-300">
+                Do not retry or pay again.
+              </p>
+              <p className="mt-1 text-sm text-amber-800 dark:text-amber-400">
+                Our support team has been alerted and will follow up with you directly.
+              </p>
+            </div>
             <div className="rounded-md border border-[var(--border)] bg-[var(--subtle)] px-4 py-3 text-sm text-[var(--text-sub)]">
               Proposal reference: <strong className="font-mono text-[var(--text-main)]">{proposalNo}</strong>
               {txn && (
@@ -386,6 +529,7 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
             setAttempt={setAttempt}
             aliveRef={alive}
             sidebarProps={sidebarProps}
+            noRetry={groupProcessingReason === 'partially_issued'}
           />
         ) : (
           <section
@@ -657,6 +801,7 @@ interface NeedsAttentionProps {
   setAttempt: React.Dispatch<React.SetStateAction<number>>
   aliveRef: React.MutableRefObject<boolean>
   sidebarProps: PaymentSidebarProps
+  noRetry?: boolean
 }
 
 function NeedsAttention({
@@ -674,6 +819,7 @@ function NeedsAttention({
   setAttempt,
   aliveRef,
   sidebarProps,
+  noRetry = false,
 }: NeedsAttentionProps) {
   const [copiedProposal, setCopiedProposal] = useState(false)
   const [copiedTxn, setCopiedTxn] = useState(false)
@@ -720,7 +866,7 @@ function NeedsAttention({
               id="issuance-title"
               className="text-2xl font-semibold tracking-tight text-[var(--text-main)] dark:text-[var(--text-main)] sm:text-3xl"
             >
-              Payment received, policy not issued yet
+              {noRetry ? 'Payment received, some policies need attention' : 'Payment received, policy not issued yet'}
             </h1>
           </div>
 
@@ -733,13 +879,14 @@ function NeedsAttention({
               Please do not make another payment.
             </p>
             <p className="mt-1 text-base leading-6 text-amber-800 dark:text-amber-400">
-              We’ve emailed you an update. Our team is working to resolve the issue with your policy and will keep
-              you informed. Your coverage is confirmed only once your policy is issued. If your trip starts soon,
-              contact us with the references below.
+              {noRetry
+                ? 'Some policies in your group were issued successfully, but one or more could not be completed. Our support team has been alerted and will follow up with you directly.'
+                : 'We’ve emailed you an update. Our team is working to resolve the issue with your policy and will keep you informed. Your coverage is confirmed only once your policy is issued. If your trip starts soon, contact us with the references below.'}
             </p>
           </div>
 
-          {/* Retry CTA */}
+          {/* Retry CTA — hidden for terminal states like partially_issued */}
+          {!noRetry && (
           <div>
             <button
               type="button"
@@ -755,6 +902,7 @@ function NeedsAttention({
               {attempt > 0 ? 'Try again' : 'Try issuing my policy'}
             </button>
           </div>
+          )}
 
           {/* Travel details disclosure */}
           <TravelDetailsDisclosure
@@ -883,7 +1031,7 @@ function SidebarRow({ label, value }: { label: string; value: string }) {
 // ---------------------------------------------------------------------------
 
 const OUTCOMES: Record<
-  Exclude<Stage, 'verifying' | 'issuing' | 'issueError' | 'groupProcessing'>,
+  Exclude<Stage, 'verifying' | 'issuing' | 'issueError' | 'groupProcessing' | 'issueUnconfirmed'>,
   { title: string; body: string; action?: 'recheck' | 'issue' | 'payment' | 'review' }
 > = {
   pending: {
@@ -923,7 +1071,7 @@ function Outcome({
   onRetry,
   onIssue,
 }: {
-  stage: Exclude<Stage, 'verifying' | 'issuing' | 'issueError' | 'groupProcessing'>
+  stage: Exclude<Stage, 'verifying' | 'issuing' | 'issueError' | 'groupProcessing' | 'issueUnconfirmed'>
   error: string | null
   proposalNo?: string
   txn: string | null

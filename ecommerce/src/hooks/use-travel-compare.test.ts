@@ -3,6 +3,7 @@ import {
   createCompareKeyManager,
   mapCompare422Errors,
   postCompareInitWithRetry,
+  resolveCompareStreamUrl,
 } from './use-travel-compare'
 
 describe('mapCompare422Errors', () => {
@@ -122,5 +123,19 @@ describe('postCompareInitWithRetry (Step 9)', () => {
     expect(res.status).toBe(422)
     expect(res.retryable).toBe(false)
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('resolveCompareStreamUrl (#20 SSE)', () => {
+  it('resolves relative stream_path against baseUrl origin without doubling /api/v1 and passes through absolute URLs', () => {
+    expect(
+      resolveCompareStreamUrl('/api/v1/travel/compare-quote/123/stream', 'https://api.example.com/api/v1')
+    ).toBe('https://api.example.com/api/v1/travel/compare-quote/123/stream')
+    expect(
+      resolveCompareStreamUrl('https://stream.example.com/events')
+    ).toBe('https://stream.example.com/events')
+    expect(resolveCompareStreamUrl('/api/stream', '')).toBe('/api/stream')
+    expect(resolveCompareStreamUrl('')).toBeNull()
+    expect(resolveCompareStreamUrl('invalid-path')).toBeNull()
   })
 })

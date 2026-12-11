@@ -433,7 +433,10 @@ class Writer {
       this.font(FS.min, false, MUTED)
       d.text(lines, MARGIN, this.base(top + 1.5, FS.min))
       const fy = top + 1.5 + lines.length * lh(FS.min) + 0.8
-      d.text([SUPPORT_EMAIL, SUPPORT_PHONE, SUPPORT_WEB].join('  |  '), MARGIN, this.base(fy, FS.min))
+      const left = [SUPPORT_EMAIL, SUPPORT_PHONE, SUPPORT_WEB, `${this.refLabel}: ${this.refValue}`]
+        .filter(Boolean)
+        .join('  |  ')
+      d.text(left, MARGIN, this.base(fy, FS.min))
       d.text(`Page ${i} of ${total}`, MARGIN + W, this.base(fy, FS.min), { align: 'right' })
     }
     d.save(name)
@@ -455,7 +458,7 @@ function formatTravellersSummary(travellers: PolicyDocData['travellers']): strin
   if (typeof travellers === 'string') return travellers
   if (!travellers.length) return '—'
   return travellers
-    .map((t) => `${t.name} (${t.ageGroup}${t.isLead ? ', Lead' : ''})`)
+    .map((t) => `${t.name}${t.isLead ? ' (Lead)' : ''}`)
     .join(', ')
 }
 
@@ -493,10 +496,10 @@ export async function buildCoverageSummaryDoc(d: PolicyDocData): Promise<jsPDF> 
   if (Array.isArray(d.travellers) && d.travellers.length > 0) {
     w.table(
       'Covered travelers',
-      ['Traveler', 'Age group / eCOC'],
+      ['Traveler', 'eCOC'],
       d.travellers.map((t) => ({
         label: `${t.name}${t.isLead ? ' (Lead)' : ''}`,
-        value: t.certificateNumber ? `${t.ageGroup} · eCOC ${t.certificateNumber}` : t.ageGroup,
+        value: t.certificateNumber ? `eCOC ${t.certificateNumber}` : '—',
       })),
     )
   }

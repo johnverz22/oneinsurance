@@ -3,6 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getEcho } from '@/lib/echo'
 import { TravelInsuranceApiResponse } from '@/types/plan'
+import {
+  type IgwCompareQuoteResponse,
+  mapIgwResponseToInternal,
+} from '@/utils/mappers/travel-insurance/compare-quote'
 import { InitCompareQuoteRequest } from '@/utils/mappers/travel-insurance/init-compare-quote'
 
 const MAX_WAIT_MS = 60_000 // give up after 60 s
@@ -199,6 +203,24 @@ export async function postCompareInitWithRetry(
   return { networkError: true, retryable: true }
 }
 
+export function resolveCompareStreamUrl(
+  streamPath?: string | null,
+  baseUrl: string | undefined = process.env.NEXT_PUBLIC_BASE_URL
+): string | null {
+  if (!streamPath || typeof streamPath !== 'string') return null
+  const trimmed = streamPath.trim()
+  if (/^https?:\/\//i.test(trimmed)) return trimmed
+  if (!trimmed.startsWith('/')) return null
+  if (baseUrl) {
+    try {
+      return new URL(trimmed, baseUrl).toString()
+    } catch {
+      return `${baseUrl.replace(/\/+$/, '')}${trimmed}`
+    }
+  }
+  return trimmed
+}
+
 export function useTravelCompare(): UseTravelCompareReturn {
   const [status, setStatus] = useState<TravelCompareStatus>('idle')
   const [cards, setCards] = useState<TravelInsuranceApiResponse | null>(null)
@@ -283,6 +305,16 @@ export function useTravelCompare(): UseTravelCompareReturn {
 
     let done = false
     let ready = false
+    let pollTimer: ReturnType<typeof setTimeout> | undefined
+    let attempt = 0
+
+    const schedulePoll = () => {
+      if (done || ready) return
+      pollTimer = setTimeout(async () => {
+        await fetchResult()
+        if (!done && !ready) schedulePoll()
+      }, POLL_DELAYS_MS[Math.min(attempt++, POLL_DELAYS_MS.length - 1)])
+    }
 
     const fetchResult = async () => {
       if (done) return
@@ -300,11 +332,12 @@ export function useTravelCompare(): UseTravelCompareReturn {
       const j = await r.json()
 
       if (r.ok) {
+        if (ready || done) return
         ready = true
-        clearTimeout(pollTimer)
+        teardown()
         setCards(j)
         setStatus('ready')
-      } else if (!ready) {
+      } else if (!ready && !done) {
         done = true
         teardown()
         setError({ code: r.status, message: j?.message ?? 'Failed to retrieve quotes.' })
@@ -312,40 +345,101 @@ export function useTravelCompare(): UseTravelCompareReturn {
       }
     }
 
-    // The init response names the websocket channel; fall back to the id
-    // (channel name has historically been the request id itself).
-    const wsChannel: string = initBody?.data?.channel ?? id
+    // SSE compare stream: built and ready, but the stage build keeps the
+    // WebSocket path until the backend sends a go-ahead note (a server setting
+    // must be changed before many streams can be open simultaneously).
+    // Once the go-ahead arrives, flip COMPARE_STREAM_ENABLED to true.
+    // The stream_path value is preserved in initBody so the switch is instant.
+    const COMPARE_STREAM_ENABLED = false
+    const streamUrl = COMPARE_STREAM_ENABLED
+      ? (resolveCompareStreamUrl(initBody?.data?.stream_url) ??
+         resolveCompareStreamUrl(initBody?.data?.stream_path))
+      : null
 
-    try {
-      const echo = getEcho()
-      const channel = echo.channel(wsChannel)
-
-      channel.listen('.insurance.plan.received', () => {
-        fetchResult()
-      })
-
-      channel.listen('.insurance.plan.failed', (e: { code: number; message: string }) => {
-        if (ready || done) return
-        done = true
-        teardown()
-        setError({ code: e.code, message: e.message })
-        setStatus('error')
-      })
-    } catch {
-      // Echo unavailable (missing credentials or SSR) — polling will handle it
+    let eventSource: EventSource | null = null
+    if (streamUrl && typeof EventSource !== 'undefined') {
+      try {
+        eventSource = new EventSource(streamUrl)
+        const onPlanEvent = (ev: Event) => {
+          if (ready || done) return
+          const rawData = (ev as MessageEvent)?.data
+          if (typeof rawData === 'string' && rawData.trim().startsWith('{')) {
+            try {
+              const parsed = JSON.parse(rawData) as IgwCompareQuoteResponse
+              if (Array.isArray(parsed?.data)) {
+                ready = true
+                teardown()
+                setCards(mapIgwResponseToInternal(parsed) as unknown as TravelInsuranceApiResponse)
+                setStatus('ready')
+                return
+              }
+            } catch {
+              // fall through to fetchResult()
+            }
+          }
+          void fetchResult()
+        }
+        eventSource.addEventListener('completed', onPlanEvent)
+        eventSource.addEventListener('ready', onPlanEvent)
+        eventSource.addEventListener('plan.received', onPlanEvent)
+        eventSource.addEventListener('message', onPlanEvent)
+        eventSource.addEventListener('failed', (ev) => {
+          if (ready || done) return
+          done = true
+          teardown()
+          let msg = 'Failed to retrieve quotes.'
+          let code: number | undefined
+          try {
+            const parsed = JSON.parse((ev as MessageEvent).data)
+            if (parsed?.message) msg = parsed.message
+            if (typeof parsed?.code === 'number') code = parsed.code
+          } catch { /* ignore non-JSON */ }
+          setError({ code, message: msg })
+          setStatus('error')
+        })
+        // If SSE closes or stalls, fall back to polling immediately.
+        // We don't distinguish CLOSED vs CONNECTING here — either way, the
+        // stream isn't delivering results, so start polling.
+        eventSource.onerror = () => {
+          if (ready || done) return
+          eventSource?.close()
+          eventSource = null
+          schedulePoll()
+        }
+      } catch {
+        eventSource = null
+      }
     }
 
-    fetchResult()
+    // WebSocket + polling path — primary until COMPARE_STREAM_ENABLED is true.
+    // Also runs when eventSource failed to construct.
+    let wsChannel: string | null = null
+    if (!eventSource) {
+      const channelName: string = initBody?.data?.channel ?? id
+      wsChannel = channelName
+      try {
+        const echo = getEcho()
+        const channel = echo.channel(channelName)
 
-    let pollTimer: ReturnType<typeof setTimeout>
-    let attempt = 0
-    const schedulePoll = () => {
-      pollTimer = setTimeout(async () => {
-        await fetchResult()
-        if (!done && !ready) schedulePoll()
-      }, POLL_DELAYS_MS[Math.min(attempt++, POLL_DELAYS_MS.length - 1)])
+        channel.listen('.insurance.plan.received', () => {
+          if (ready || done) return
+          void fetchResult()
+        })
+
+        channel.listen('.insurance.plan.failed', (e: { code: number; message: string }) => {
+          if (ready || done) return
+          done = true
+          teardown()
+          setError({ code: e.code, message: e.message })
+          setStatus('error')
+        })
+      } catch {
+        // Echo unavailable (missing credentials or SSR) — polling handles it
+      }
+
+      void fetchResult()
+      schedulePoll()
     }
-    schedulePoll()
 
     const timeout = setTimeout(() => {
       done = true
@@ -357,12 +451,18 @@ export function useTravelCompare(): UseTravelCompareReturn {
     }, MAX_WAIT_MS)
 
     function teardown() {
-      clearTimeout(pollTimer)
+      if (pollTimer) clearTimeout(pollTimer)
       clearTimeout(timeout)
-      try {
-        getEcho().leave(wsChannel)
-      } catch {
-        // ignore
+      if (eventSource) {
+        eventSource.close()
+        eventSource = null
+      }
+      if (wsChannel) {
+        try {
+          getEcho().leave(wsChannel)
+        } catch {
+          // ignore
+        }
       }
     }
 

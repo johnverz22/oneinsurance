@@ -294,6 +294,11 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
   const plan = coverageOption.selectedPlan!
 
   const proposalNo = apiData.ProposalNo
+  const memberProposalByIndex = useMemo(() => {
+    const map = new Map<number, string>()
+    for (const m of apiData.GroupMembers ?? []) map.set(m.travellerIndex, m.proposalNo)
+    return map
+  }, [apiData.GroupMembers])
   const travellerViews = useMemo(
     () => selectTravellerViews({ travelDetails }),
     [travelDetails]
@@ -425,6 +430,9 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
         providerLogoUrl: brand?.planCardLogo || brand?.cardLogoTight || provider?.image || null,
         mainBenefits: plan.MainBenefits ?? [],
         addonBenefits: selectedAddons.flatMap((a) => a.benefits),
+        addonBenefitsByTraveller: travellerAddons.map((codes) =>
+          addonGroups.filter((g) => codes.includes(g.code)).flatMap((g) => g.benefits)
+        ),
         agentCode,
         limitsUnavailable: retrieved,
         taxes: { premiumTax: plan.PremiumTaxAmt, stampDuty: plan.StampDuty },
@@ -669,6 +677,7 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
                     t={t}
                     masked={retrieved}
                     addonNames={(t.selectedAddons ?? []).map((c) => addonNameMap[c] || c)}
+                    proposalNo={memberProposalByIndex.get(i)}
                   />
                 ))}
               </div>
@@ -826,12 +835,14 @@ function TravellerReview({
   t,
   masked,
   addonNames = [],
+  proposalNo,
 }: {
   index: number
   ageGroup: AgeGroup | null
   t: PersonalInfoFormData
   masked: boolean
   addonNames?: string[]
+  proposalNo?: string
 }) {
   const isLead = index === 0
   const ageGroupLabel = ageGroup === 'child' ? 'Child' : 'Adult'
@@ -913,6 +924,12 @@ function TravellerReview({
           </div>
         ))}
       </dl>
+      {proposalNo && (
+        <p className="travel-review-person__proposal">
+          <span>Proposal number</span>
+          <span className="travel-review-person__proposal-no">{proposalNo}</span>
+        </p>
+      )}
     </details>
   )
 }

@@ -27,6 +27,8 @@ interface QuotePDFData {
   providerLogoUrl?: string | null
   limitsUnavailable?: boolean
   taxes?: { premiumTax?: number | string | null; stampDuty?: number | string | null }
+  /** Per-traveller add-on benefits, indexed by canonical traveller position (group quotes) */
+  addonBenefitsByTraveller?: InsuranceBenefit[][]
 }
 
 
@@ -253,10 +255,61 @@ function buildBenefitGroups(main: InsuranceBenefit[], addons: InsuranceBenefit[]
   return [...groups.values()].sort((a, b) => a.order - b.order || a.label.localeCompare(b.label))
 }
 
+export interface QuotePDFApiResponse {
+  doc: jsPDF
+  heights: number[]
+  proposalNo: string
+  /** Every proposal number rendered — more than one for per-traveller group quotes */
+  proposalNos?: string[]
+}
+
+/**
+ * Narrows the quote data to a single member of a per-traveller group
+ * (Individual x2+): that traveller's own proposal number, premium, add-ons
+ * and traveller record — matching the member quote the backend issued.
+ */
+function scopeQuotePDFDataForMember(
+  data: QuotePDFData,
+  member: { proposalNo: string; premium: string; travellerIndex: number }
+): QuotePDFData {
+  const idx = member.travellerIndex
+  const d = data.apiResponse?.data
+  const premium = Number(member.premium) || 0
+  const scopedApiData = d
+    ? {
+        ...d,
+        ProposalNo: member.proposalNo,
+        AnnualPremium: premium,
+        BeforeVatPremium: premium,
+        DuePremium: premium,
+        GrossPremium: premium,
+        LGT: 0,
+        GroupMembers: undefined,
+        NoOfTravellers: 1,
+        PolicyLobList: d.PolicyLobList.map((lob) => ({
+          ...lob,
+          PolicyRiskList: lob.PolicyRiskList.filter((_, i) => i === idx),
+        })),
+      }
+    : d
+  const traveller = data.travelersInfo?.[idx]
+  const scopedViews = (data.travelDetails.travellers ?? []).filter((_, i) => i === idx)
+  return {
+    ...data,
+    apiResponse: { ...data.apiResponse, data: scopedApiData },
+    travelersInfo: traveller ? [traveller] : data.travelersInfo,
+    travelDetails: {
+      ...data.travelDetails,
+      travellers: scopedViews.length ? scopedViews : data.travelDetails.travellers,
+    },
+    addonBenefits: data.addonBenefitsByTraveller?.[idx] ?? [],
+  }
+}
+
 export async function createQuotePDF(
   data: QuotePDFData,
   opts: { logo?: PdfImage | null; providerLogo?: PdfImage | null; origin?: string } = {}
-) {
+): Promise<QuotePDFApiResponse> {
   const logo = opts.logo === undefined ? await loadImage('/images/logo-unosure-light.png') : opts.logo
   const providerLogo =
     opts.providerLogo === undefined
@@ -272,6 +325,35 @@ export async function createQuotePDF(
     errorCorrectionLevel: 'M',
     color: { dark: '#183d2c', light: '#ffffff' },
   })
+
+  const members = [...(data.apiResponse?.data?.GroupMembers ?? [])].sort(
+    (a, b) => a.travellerIndex - b.travellerIndex
+  )
+
+  if (members.length > 1) {
+    // One proposal set per traveller, each starting on a fresh page with that
+    // traveller's own proposal number. The QR/resume link stays on the lead's
+    // number — member numbers cannot be resumed directly.
+    quiet = true
+    const prepared = members.map((m) => {
+      const scoped = scopeQuotePDFDataForMember(data, m)
+      const { heights } = renderQuote(scoped, logo, providerLogo, qr, resumeUrl, true, [])
+      return { scoped, heights }
+    })
+    quiet = false
+
+    let doc: jsPDF | undefined
+    let proposalNo = ''
+    const proposalNos: string[] = []
+    for (const [i, p] of prepared.entries()) {
+      const res = renderQuote(p.scoped, logo, providerLogo, qr, resumeUrl, false, p.heights, doc, i > 0)
+      doc = res.doc
+      if (!proposalNo) proposalNo = res.proposalNo
+      proposalNos.push(res.proposalNo)
+    }
+    return { doc: doc!, heights: [], proposalNo, proposalNos }
+  }
+
   quiet = true
   const { heights } = renderQuote(data, logo, providerLogo, qr, resumeUrl, true, [])
   quiet = false
@@ -279,8 +361,12 @@ export async function createQuotePDF(
 }
 
 export async function generateQuotePDF(data: QuotePDFData) {
-  const { doc, proposalNo } = await createQuotePDF(data)
-  doc.save(`Travel-Insurance-Proposal-${proposalNo}.pdf`)
+  const { doc, proposalNo, proposalNos } = await createQuotePDF(data)
+  doc.save(
+    proposalNos && proposalNos.length > 1
+      ? `Travel-Insurance-Proposals-${proposalNos.length}-travelers.pdf`
+      : `Travel-Insurance-Proposal-${proposalNo}.pdf`
+  )
 }
 
 function renderQuote(
@@ -290,12 +376,17 @@ function renderQuote(
   qr: string,
   resumeUrl: string,
   measuring: boolean,
-  known: number[]
+  known: number[],
+  existingDoc?: jsPDF,
+  startOnNewPage = false
 ) {
   const { travelDetails, travelersInfo, apiResponse, planName, providerName, mainBenefits, addonBenefits, agentCode, taxes, limitsUnavailable } = data
 
-  const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true })
+  const doc = existingDoc ?? new jsPDF({ unit: 'mm', format: 'a4', compress: true })
+  if (startOnNewPage) doc.addPage()
   doc.setLineHeightFactor(LINE)
+  // First page this render owns — footer numbering restarts per proposal set
+  const firstPage = Math.max(1, doc.getNumberOfPages())
   const pageWidth = doc.internal.pageSize.getWidth()
   const pageHeight = doc.internal.pageSize.getHeight()
   const W = pageWidth - 2 * MARGIN
@@ -406,6 +497,7 @@ function renderQuote(
     if (!measuring && contentH !== undefined) {
       const total = contentH + pad * 2
       if (total <= limitY - TOP) ensure(total)
+      else ensure(pad + lh(FS.title) + 3.1) // tall card: at least its header must fit
       fill(CARD)
       stroke(CARD_BORDER, 0.26)
       doc.roundedRect(MARGIN, y, W, Math.min(total, limitY - y), 2, 2, 'FD')
@@ -819,6 +911,9 @@ function renderQuote(
     )
   }
 
+  const proposalByTraveller = new Map(
+    (d?.GroupMembers ?? []).map((m) => [m.travellerIndex, m.proposalNo])
+  )
   if (!sameAsTraveler && travelers.length > 0) {
     card('Travelers', () => {
       const w = [10, innerW - 10 - 24 - 36 - 16, 24, 36, 16]
@@ -836,10 +931,14 @@ function renderQuote(
             ? ` · Add-ons: ${info.selectedAddons.join(', ')}`
             : ''
           const leadSuffix = i === 0 ? ' (Lead)' : ''
+          const memberNo = proposalByTraveller.get(i)
+          const nameCell = memberNo
+            ? `${t.name}${leadSuffix}${addonText}\nProposal ${memberNo}`
+            : `${t.name}${leadSuffix}${addonText}`
           return {
             cells: [
               String(i + 1),
-              `${t.name}${leadSuffix}${addonText}`,
+              nameCell,
               t.type,
               t.dob,
               t.age,
@@ -919,7 +1018,7 @@ function renderQuote(
       }
     }
     rows.push({ cells: [`Total premium (${policyLabel})`, money(gross)], bold: true })
-    if (groupMembers.length > 1) {
+    if (groupMembers.length > 1 && !isMalayanGroup) {
       rows.push({
         cells: ['Policy references', groupMembers.map((m) => m.proposalNo).join(', ')],
       })
@@ -935,8 +1034,6 @@ function renderQuote(
 
   // ---------- PAGE 2: benefits, information, resume ----------
   const groups = buildBenefitGroups(mainBenefits ?? [], addonBenefits ?? [], limitsUnavailable)
-  if (/covid/i.test(planName || '') && !groups.some((g) => g.rows.some((r) => /covid/i.test(r.name))))
-    logError('Plan name mentions COVID-19 but no COVID-19 benefit with a limit was found')
 
   if (!measuring && doc.getNumberOfPages() === 1 && y > TOP + 1) {
     doc.addPage()
@@ -1056,9 +1153,10 @@ function renderQuote(
     y += h
   })
 
-  // ---------- FOOTER (every page) ----------
+  // ---------- FOOTER (every page of this proposal set) ----------
   const total = doc.getNumberOfPages()
-  for (let i = 1; i <= total; i++) {
+  const setSize = total - firstPage + 1
+  for (let i = firstPage; i <= total; i++) {
     doc.setPage(i)
     const top = pageHeight - FOOTER_SPACE + 6
     stroke(BRAND, 0.5)
@@ -1067,9 +1165,17 @@ function renderQuote(
     font(FS.min, 'normal', MUTED)
     doc.text(lines, MARGIN, base(top + 1.5, FS.min))
     const fy = top + 1.5 + lines.length * lh(FS.min) + 0.8
-    const left = [`${SUPPORT_EMAIL}`, SUPPORT_PHONE, SUPPORT_WEB, agentCode && agentCode !== PRIMARY_AGENT_CODE ? `Agent: ${agentCode}` : ''].filter(Boolean).join('  |  ')
+    const left = [
+      `${SUPPORT_EMAIL}`,
+      SUPPORT_PHONE,
+      SUPPORT_WEB,
+      agentCode && agentCode !== PRIMARY_AGENT_CODE ? `Agent: ${agentCode}` : '',
+      `Proposal ${proposalNo}`,
+    ]
+      .filter(Boolean)
+      .join('  |  ')
     doc.text(left, MARGIN, base(fy, FS.min))
-    doc.text(`Page ${i} of ${total}`, MARGIN + W, base(fy, FS.min), { align: 'right' })
+    doc.text(`Page ${i - firstPage + 1} of ${setSize}`, MARGIN + W, base(fy, FS.min), { align: 'right' })
   }
 
   return { doc, heights, proposalNo }
