@@ -1,5 +1,6 @@
 'use client'
 
+import { PlanBadge } from '@/components/ui/plan-badge'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Image from 'next/image'
 import {
@@ -185,9 +186,9 @@ export function CompareGrid({
                 ))}
               </dl>
               {plan.rawPlan.IsViewOnly ? (
-                <span className="mt-4 inline-flex items-center rounded-md border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--warn-text)]">
+                <PlanBadge tone="warning" className="mt-4">
                   View only
-                </span>
+                </PlanBadge>
               ) : (
                 <button type="button" onClick={() => onChoose(plan.id)} className="travel-apply mt-4">
                   Choose this plan <span aria-hidden>→</span>
@@ -325,9 +326,9 @@ export function CompareSheet({
                       {plan.currency} {money(plan.duePremium)}
                     </span>
                     {plan.rawPlan.IsViewOnly ? (
-                      <span className="travel-compare-matrix__choose inline-flex items-center rounded-md border border-[var(--warn-border)] bg-[var(--warn-bg)] px-2.5 py-1 text-xs font-semibold text-[var(--warn-text)]">
+                      <PlanBadge tone="warning" className="travel-compare-matrix__choose">
                         View only
-                      </span>
+                      </PlanBadge>
                     ) : (
                       <button
                         type="button"

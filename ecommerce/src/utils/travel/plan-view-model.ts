@@ -37,6 +37,13 @@ export interface PlanViewModel {
   addonHint: string | null
 }
 
+/** Secondary line under a traveller row, e.g. "Adult · 24 yrs". Age bands are intentionally omitted. */
+export function formatTravellerMeta(row: Pick<PlanBreakdownRow, 'ageGroupLabel' | 'age' | 'isInsurable'>): string {
+  return row.isInsurable
+    ? `${row.ageGroupLabel} · ${row.age} yrs`
+    : `Not insurable · ${row.age} yrs`
+}
+
 function joinWithAnd(items: (string | number)[]): string {
   const strs = items.map(String)
   if (strs.length <= 1) return strs[0] ?? ''

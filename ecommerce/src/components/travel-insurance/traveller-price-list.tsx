@@ -3,20 +3,24 @@
 import { useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import type { PlanBreakdownRow } from '@/utils/travel/plan-view-model'
+import { formatTravellerMeta } from '@/utils/travel/plan-view-model'
 import { formatAmount as money } from '@/utils/currency'
 import { cn } from '@/lib/utils'
 
-interface PlanCardBreakdownProps {
+interface TravellerPriceListProps {
   rows: PlanBreakdownRow[]
   currency: string
   hasMoreThanFour: boolean
+  className?: string
 }
 
-export function PlanCardBreakdown({
+/** Per-traveller premium list shown in the price column of a plan card. */
+export function TravellerPriceList({
   rows,
   currency,
   hasMoreThanFour,
-}: PlanCardBreakdownProps) {
+  className,
+}: TravellerPriceListProps) {
   const [showAll, setShowAll] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
 
@@ -24,58 +28,46 @@ export function PlanCardBreakdown({
 
   const visibleRows = hasMoreThanFour && !showAll ? rows.slice(0, 3) : rows
 
-  const listMarkup = (
-    <div className="space-y-2">
-      <ul className="divide-y divide-[#dfe7df] dark:divide-[#3d4140]" aria-label="Price per traveller">
+  const list = (
+    <>
+      <ul className="traveller-price-list__rows" aria-label="Price per traveller">
         {visibleRows.map((row) => (
-          <li
-            key={row.index}
-            className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs first:pt-0 last:pb-0"
-          >
+          <li key={row.index} className="traveller-price-list__row">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="font-semibold text-[var(--text-main)]">{row.label}</span>
-                {row.isLead && (
-                  <span className="rounded bg-[#e2eddb] px-1.5 py-0.5 text-[10px] font-semibold text-[#006838] dark:bg-[#006838]/30 dark:text-[#d0e3c8]">
-                    Lead
-                  </span>
-                )}
+                {row.isLead && <span className="traveller-price-list__lead">Lead</span>}
               </div>
               <p
                 className={cn(
                   'mt-0.5 text-xs',
-                  row.isInsurable
-                    ? 'text-[var(--text-sub)]'
-                    : 'font-medium text-[var(--warn-text)]'
+                  row.isInsurable ? 'text-[var(--text-sub)]' : 'font-medium text-[var(--warn-text)]'
                 )}
               >
-                {row.isInsurable
-                  ? `${row.ageGroupLabel} · ${row.age} yrs · ${row.ageBandText}`
-                  : `Not insurable · priced on ${row.ageBandText.replace('age band ', 'band ')}`}
+                {formatTravellerMeta(row)}
               </p>
             </div>
-            <span className="font-semibold tabular-nums text-[var(--text-main)]">
+            <span className="shrink-0 font-semibold tabular-nums text-[var(--text-main)]">
               {currency} {money(row.premium)}
             </span>
           </li>
         ))}
       </ul>
-
       {hasMoreThanFour && (
         <button
           type="button"
           onClick={() => setShowAll((v) => !v)}
-          className="text-xs font-semibold text-[#006838] underline underline-offset-2 hover:text-[#00552e] dark:text-[#d0e3c8]"
+          className="mt-2 text-xs font-semibold text-[var(--primary)] underline underline-offset-2 hover:text-[var(--primary-hover)] dark:text-[#d0e3c8]"
         >
           {showAll ? 'Show fewer travellers' : `Show all ${rows.length} travellers`}
         </button>
       )}
-    </div>
+    </>
   )
 
   return (
-    <div className="mt-3 rounded-lg border border-[#dfe7df] bg-[var(--subtle)] px-3 py-2.5 dark:border-[#3d4140]">
-      {/* SM: collapsed disclosure by default */}
+    <div className={cn('traveller-price-list', className)}>
+      {/* Phone: collapsed disclosure */}
       <div className="sm:hidden">
         <button
           type="button"
@@ -89,15 +81,13 @@ export function PlanCardBreakdown({
             aria-hidden="true"
           />
         </button>
-        {mobileOpen && <div className="mt-2.5">{listMarkup}</div>}
+        {mobileOpen && <div className="mt-2.5">{list}</div>}
       </div>
 
-      {/* MD/LG: always visible */}
+      {/* Tablet / desktop: always visible */}
       <div className="hidden sm:block">
-        <p className="mb-2 text-xs font-semibold text-[var(--text-main)]">
-          Price per traveller
-        </p>
-        {listMarkup}
+        <p className="mb-2 text-xs font-semibold text-[var(--text-main)]">Price per traveller</p>
+        {list}
       </div>
     </div>
   )

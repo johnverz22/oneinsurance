@@ -2,18 +2,20 @@
 
 import { useState, useMemo, useEffect, useRef, useCallback, useSyncExternalStore } from 'react'
 import { useParams, useRouter } from 'next/navigation'
-import Image from 'next/image'
 import { Header } from '@/components/layout/header'
 import { useTravelInsuranceStore } from '@/store/travel-insurance-store'
 import { selectCounts, selectTravellerViews } from '@/store/travel-selectors'
 import { useTravelCompare } from '@/hooks/use-travel-compare'
 import { travelInsuranceSchemaToInitCompareQuote } from '@/utils/mappers/travel-insurance/init-compare-quote'
 import { InsurancePlan } from '@/types/plan'
-import { CARRIER_BRAND_COLORS, COMPANIES } from '@/constants/companies'
+import { COMPANIES } from '@/constants/companies'
 import { toPHP } from '@/utils/fx'
 import { formatAmount as money } from '@/utils/currency'
 import { buildPlanViewModel } from '@/utils/travel/plan-view-model'
-import { PlanCardBreakdown } from '@/components/travel-insurance/plan-card-breakdown'
+import { TravellerPriceList } from '@/components/travel-insurance/traveller-price-list'
+import { InsurerLogo } from '@/components/travel-insurance/insurer-logo'
+import { PlanBadge } from '@/components/ui/plan-badge'
+import { resolveInsurerLogo } from '@/utils/travel/insurer-logo'
 import { PlanFilterSidebar, PLAN_SORT_OPTIONS, type PlanSortKey } from '@/components/travel-insurance/plan-filter-sidebar'
 import { PlanFilterSheet } from '@/components/travel-insurance/plan-filter-sheet'
 import { ModifySearchModal } from '@/components/travel-insurance/modify-search-modal'
@@ -58,11 +60,6 @@ const BENEFIT_ICONS: [RegExp, LucideIcon][] = [
 ]
 const benefitIcon = (label: string): LucideIcon =>
   BENEFIT_ICONS.find(([re]) => re.test(label))?.[1] ?? ShieldCheck
-
-const CARD_LOGO_SIZE: Record<string, { width: number; height: number }> = {
-  MALAYAN: { width: 900, height: 211 },
-  OONAPH: { width: 900, height: 341 },
-}
 
 export default function Step2ChoosePlanPage() {
   const router = useRouter()
@@ -188,7 +185,7 @@ export default function Step2ChoosePlanPage() {
     return sources.map(({ carrierCode, plan }, index) => {
       const keyBenefits = getKeyBenefits(plan)
       const provider = COMPANIES.find((c) => c.carrierCode === carrierCode)
-      const brand = CARRIER_BRAND_COLORS[carrierCode]
+      const logo = resolveInsurerLogo(carrierCode, plan.LogoUrl)
       const currency = plan.Currency || 'PHP'
       const premium = Number(plan.DuePremium || plan.GrossPremium || plan.BeforeVatPremium) || 0
       return {
@@ -201,8 +198,8 @@ export default function Step2ChoosePlanPage() {
         medicalLimit: formatBenefitLimit(keyBenefits.medical),
         duePremium: toPHP(premium, currency),
         currency: 'PHP',
-        logoUrl: brand?.cardLogoTight || brand?.planCardLogo || provider?.image || plan.LogoUrl,
-        logoSize: (brand?.cardLogoTight && CARD_LOGO_SIZE[carrierCode]) || { width: 400, height: 128 },
+        logoUrl: logo?.src,
+        logoSize: { width: logo?.width ?? 400, height: logo?.height ?? 128 },
         highlights: getHighlightBenefits(plan, 6),
         groups: groupBenefits(plan),
         benefitCount: plan.MainBenefits?.length ?? 0,
@@ -554,18 +551,10 @@ export default function Step2ChoosePlanPage() {
                     >
                       <div className="travel-plan-card__summary">
                         <div className="travel-plan-card__info">
-                          <div className="flex flex-wrap items-center gap-2">
+                          <div className="travel-plan-card__badges">
                             <p className={`travel-provider-name${plan.logoUrl ? ' max-sm:sr-only' : ''}`}>{plan.carrierName}</p>
-                            {vm.policyPill && (
-                              <span className="rounded-full bg-[#e2eddb] px-2.5 py-0.5 text-xs font-semibold text-[#006838] dark:bg-[#006838]/30 dark:text-[#d0e3c8]">
-                                {vm.policyPill}
-                              </span>
-                            )}
-                            {!vm.purchasable && (
-                              <span className="rounded-full border border-[var(--warn-border)] bg-[var(--warn-bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--warn-text)]">
-                                View only
-                              </span>
-                            )}
+                            {vm.policyPill && <PlanBadge tone="success">{vm.policyPill}</PlanBadge>}
+                            {!vm.purchasable && <PlanBadge tone="warning">View only</PlanBadge>}
                           </div>
                           <label className="travel-compare-choice">
                             <input
@@ -597,13 +586,6 @@ export default function Step2ChoosePlanPage() {
                               {vm.addonHint}
                             </p>
                           )}
-                          {vm.showBreakdown && (
-                            <PlanCardBreakdown
-                              rows={vm.rows}
-                              currency={plan.currency}
-                              hasMoreThanFour={vm.hasMoreThanFour}
-                            />
-                          )}
                           {vm.viewOnlyReason && (
                             <p className="mt-3 rounded-md border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3 py-2 text-xs font-medium text-[var(--warn-text)]">
                               {vm.viewOnlyReason}
@@ -612,15 +594,18 @@ export default function Step2ChoosePlanPage() {
                         </div>
                         <div className="travel-plan-price">
                           {plan.logoUrl && (
-                            <div className="travel-insurer-logo">
-                              <Image
-                                src={plan.logoUrl}
-                                alt={plan.carrierName}
-                                width={plan.logoSize.width}
-                                height={plan.logoSize.height}
-                                unoptimized
-                              />
-                            </div>
+                            <InsurerLogo
+                              variant="plan-card"
+                              logo={{ src: plan.logoUrl, ...plan.logoSize }}
+                              alt={plan.carrierName}
+                            />
+                          )}
+                          {vm.showBreakdown && (
+                            <TravellerPriceList
+                              rows={vm.rows}
+                              currency={plan.currency}
+                              hasMoreThanFour={vm.hasMoreThanFour}
+                            />
                           )}
                           <p className={!vm.purchasable ? 'text-[var(--text-muted)]' : undefined}>
                             <span className="travel-plan-price__currency">{plan.currency}</span>{' '}

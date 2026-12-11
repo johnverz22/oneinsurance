@@ -21,6 +21,8 @@ import { IssueQuoteError, useIssueQuoteRequest } from '@/app/data/mutations/issu
 import { usePaymentSync } from '@/app/data/mutations/payment'
 import { useFullQuoteResponseStore, useTravelInsuranceStore } from '@/store/travel-insurance-store'
 import { selectCounts } from '@/store/travel-selectors'
+import { InsurerLogo } from '@/components/travel-insurance/insurer-logo'
+import { resolveInsurerLogo, type ResolvedInsurerLogo } from '@/utils/travel/insurer-logo'
 import { COMPANIES, CARRIER_BRAND_COLORS } from '@/constants/companies'
 import { groupPlanBenefits } from '@/utils/travel-benefits-helpers'
 import { formatTripRange, getTripDays, countryLabel } from '@/utils/trip-summary'
@@ -256,8 +258,7 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
   const planName = plan?.CarrierPlanDesc?.trim() || apiData?.ProductName || ''
 
   const provider = COMPANIES.find((c) => c.carrierCode === coverageOption.carrierCode)
-  const brand = CARRIER_BRAND_COLORS[coverageOption.carrierCode]
-  const logo = brand?.cardLogoTight || brand?.planCardLogo || provider?.image || plan?.LogoUrl
+  const logo = resolveInsurerLogo(coverageOption.carrierCode, plan?.LogoUrl)
   const insurerName = provider?.companyName || plan?.CarrierProductName || coverageOption.carrierCode
 
   // Payment-page style premium breakdown
@@ -294,7 +295,7 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
   // Shared sidebar + layout props
   const sidebarProps = {
     base,
-    logo: logo ?? null,
+    logo,
     insurerName,
     totalPremium,
     planName,
@@ -415,7 +416,7 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
 
 interface PaymentSidebarProps {
   base: string
-  logo: string | null
+  logo: ResolvedInsurerLogo | null
   insurerName: string
   totalPremium: number
   planName: string
@@ -451,18 +452,7 @@ function PaymentSidebar({
           PAYMENT RECEIVED
         </h2>
 
-        {logo && (
-          <div className="flex items-center">
-            <Image
-              src={logo}
-              alt={insurerName}
-              width={120}
-              height={40}
-              className="h-10 w-auto object-contain"
-              unoptimized
-            />
-          </div>
-        )}
+        {logo && <InsurerLogo logo={logo} alt={insurerName} />}
         {insurerName && <p className="text-sm text-[var(--text-sub)] dark:text-[var(--text-sub)]">{insurerName}</p>}
         {planName && (
           <p className="text-base font-semibold text-[var(--text-main)] dark:text-[var(--text-main)]">{planName}</p>

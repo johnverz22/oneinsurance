@@ -1,12 +1,13 @@
 'use client'
 
 import { useMemo } from 'react'
-import Image from 'next/image'
 import Link from 'next/link'
 import { Info } from 'lucide-react'
-import { COMPANIES, CARRIER_BRAND_COLORS } from '@/constants/companies'
+import { COMPANIES } from '@/constants/companies'
 import type { InsurancePlan } from '@/utils/travel/plan-view-model'
-import { buildPlanViewModel } from '@/utils/travel/plan-view-model'
+import { buildPlanViewModel, formatTravellerMeta } from '@/utils/travel/plan-view-model'
+import { resolveInsurerLogo } from '@/utils/travel/insurer-logo'
+import { InsurerLogo } from '@/components/travel-insurance/insurer-logo'
 import type { PartyType, TravellerView } from '@/types/travel-insurance/travellers'
 import { formatPHP, toCents } from '@/utils/travel/money'
 import { formatPartyType } from '@/utils/trip-summary'
@@ -62,9 +63,8 @@ export function PremiumSummary({
 
   const carrierCode = plan.InsurerCode || ''
   const provider = COMPANIES.find((c) => c.carrierCode === carrierCode)
-  const brand = CARRIER_BRAND_COLORS[carrierCode]
   const insurer = provider?.companyName || plan.CarrierProductName || carrierCode
-  const logo = brand?.cardLogoTight || brand?.planCardLogo || provider?.image || plan.LogoUrl
+  const logo = resolveInsurerLogo(carrierCode, provider?.image || plan.LogoUrl)
   const planName = (plan.CarrierPlanDesc || plan.CarrierProductName || '').trim()
   const count = travellers.length
   const isOona = plan.InsurerCode === 'OONA'
@@ -108,16 +108,7 @@ export function PremiumSummary({
         Your plan · {formatPartyType(partyType)} × {count}
       </p>
 
-      {logo && (
-        <Image
-          src={logo}
-          alt={insurer}
-          width={160}
-          height={64}
-          unoptimized
-          className="my-4 max-h-16 w-36 object-contain object-left"
-        />
-      )}
+      {logo && <InsurerLogo logo={logo} alt={insurer} className="my-4" />}
 
       <p className="text-sm text-[var(--text-muted)]">{insurer}</p>
       <h2 id={headingId} className="mt-1 text-base font-semibold text-[var(--text-main)]">
@@ -165,7 +156,7 @@ export function PremiumSummary({
                       )}
                     </div>
                     <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                      {row.ageGroupLabel} · {row.age} yrs · age band {row.ageBandText}
+                      {formatTravellerMeta(row)}
                     </p>
                   </div>
                   <span className="shrink-0 font-semibold text-[var(--text-main)]">

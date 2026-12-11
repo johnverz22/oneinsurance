@@ -1,0 +1,32 @@
+import { CARRIER_BRAND_COLORS, COMPANIES } from '@/constants/companies'
+
+export interface ResolvedInsurerLogo {
+  src: string
+  width: number
+  height: number
+}
+
+/** Intrinsic sizes of the pre-trimmed `cardLogoTight` rasters. */
+const TIGHT_LOGO_SIZE: Record<string, { width: number; height: number }> = {
+  MALAYAN: { width: 900, height: 211 },
+  OONAPH: { width: 900, height: 341 },
+}
+
+const DEFAULT_LOGO_SIZE = { width: 400, height: 128 }
+
+/**
+ * Single source of truth for which insurer logo asset to show on a plan or
+ * premium card, so every step of the flow renders the same (trimmed) mark.
+ */
+export function resolveInsurerLogo(
+  carrierCode: string | null | undefined,
+  fallbackUrl?: string | null
+): ResolvedInsurerLogo | null {
+  const code = carrierCode || ''
+  const brand = CARRIER_BRAND_COLORS[code]
+  const provider = COMPANIES.find((c) => c.carrierCode === code)
+  const src = brand?.cardLogoTight || brand?.planCardLogo || provider?.image || fallbackUrl
+  if (!src) return null
+  const size = (brand?.cardLogoTight && TIGHT_LOGO_SIZE[code]) || DEFAULT_LOGO_SIZE
+  return { src, ...size }
+}

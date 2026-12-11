@@ -34,6 +34,8 @@ import {
 } from '@/store/travel-insurance-store'
 import { selectCounts, selectTravellerViews } from '@/store/travel-selectors'
 import type { AgeGroup } from '@/types/travel-insurance/travellers'
+import { InsurerLogo } from '@/components/travel-insurance/insurer-logo'
+import { resolveInsurerLogo } from '@/utils/travel/insurer-logo'
 import { COMPANIES, CARRIER_BRAND_COLORS } from '@/constants/companies'
 import { PH_ID_TYPES, type PersonalInfoFormData } from '@/types/travel-insurance/travel-insurance-request'
 import { getCityNameByCityCode, getProvinceNameByProvCode } from '@/utils/address-util'
@@ -319,7 +321,7 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
   const provider = COMPANIES.find((c) => c.carrierCode === coverageOption.carrierCode)
   const brand = CARRIER_BRAND_COLORS[coverageOption.carrierCode]
   const insurer = provider?.companyName || plan.CarrierProductName || coverageOption.carrierCode
-  const logo = brand?.cardLogoTight || brand?.planCardLogo || provider?.image || plan.LogoUrl
+  const logo = resolveInsurerLogo(coverageOption.carrierCode, plan.LogoUrl)
   const planName = plan.CarrierPlanDesc.trim()
 
   const benefitGroups = useMemo(() => groupBenefits(plan), [plan])
@@ -571,16 +573,7 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
               <div className="mt-4">
                 <div className="travel-coverage__plan">
                   <div className="travel-coverage__logo">
-                    {logo && (
-                      <Image
-                        src={logo}
-                        alt={insurer}
-                        width={160}
-                        height={64}
-                        unoptimized
-                        className="max-h-16 w-36 object-contain"
-                      />
-                    )}
+                    {logo && <InsurerLogo variant="bare" logo={logo} alt={insurer} />}
                   </div>
                   <div className="min-w-0 p-5 sm:p-6">
                     <p className="text-sm text-[var(--text-muted)]">{insurer}</p>

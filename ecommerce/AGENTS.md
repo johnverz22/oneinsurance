@@ -112,6 +112,11 @@ The application communicates with the One Insurance Backend through Next.js App 
    - **Optional Env**: `NEXT_PUBLIC_MOTOR_COMPARISON_URL` overrides the embedded IFRC motor comparison iframe URL.
 
 
+9. **Plan / premium card components** (travel flow):
+   - `PlanBadge` (`components/ui/plan-badge.tsx`, `.plan-badge--success|warning`) — fixed 28px pill for plan card headers (policy pill, View only). Never hand-roll these pills.
+   - `TravellerPriceList` (`components/travel-insurance/traveller-price-list.tsx`) — per-traveller premiums in the price column of a plan card, above the big total. Rows show `Adult · 24 yrs` only; **age bands are never displayed** (use `formatTravellerMeta`).
+   - `InsurerLogo` + `resolveInsurerLogo()` (`components/travel-insurance/insurer-logo.tsx`, `utils/travel/insurer-logo.ts`) — one logo source/size for /plans and every later step (quote, review, payment, issuance). Do not render insurer logos with ad-hoc `<Image>` sizes.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know

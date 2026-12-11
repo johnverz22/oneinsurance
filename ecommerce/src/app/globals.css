@@ -586,10 +586,114 @@ input.ui-number-field::-webkit-inner-spin-button {
   }
   .travel-plan-card__summary {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 240px;
+    grid-template-columns: minmax(0, 1fr) 288px;
   }
   .travel-plan-card__info {
     padding: 28px;
+  }
+  /* Header row: provider name + badges share one centre line */
+  .travel-plan-card__badges {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    min-height: 28px;
+    margin-bottom: 10px;
+    padding-right: 120px; /* clear the Compare control */
+  }
+  .travel-plan-card__badges .travel-provider-name {
+    margin: 0;
+    line-height: 28px;
+  }
+  .plan-badge {
+    display: inline-flex;
+    align-items: center;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 9999px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+  }
+  .plan-badge--success {
+    background: #e2eddb;
+    color: var(--primary);
+  }
+  .dark .plan-badge--success {
+    background: rgb(0 104 56 / 0.3);
+    color: #d0e3c8;
+  }
+  .plan-badge--warning {
+    border: 1px solid var(--warn-border);
+    background: var(--warn-bg);
+    color: var(--warn-text);
+  }
+  /* Per-traveller premiums, shown in the price column above the total */
+  .traveller-price-list {
+    width: 100%;
+    margin-bottom: 20px;
+    padding: 10px 12px;
+    border: 1px solid var(--plan-border);
+    border-radius: 8px;
+    background: var(--plan-surface);
+  }
+  .traveller-price-list__rows {
+    display: grid;
+  }
+  .traveller-price-list__row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 0;
+    border-top: 1px solid var(--plan-border);
+    font-size: 0.75rem;
+    line-height: 1.4;
+  }
+  .traveller-price-list__row:first-child {
+    padding-top: 0;
+    border-top: 0;
+  }
+  .traveller-price-list__row:last-child {
+    padding-bottom: 0;
+  }
+  .traveller-price-list__lead {
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: #e2eddb;
+    color: var(--primary);
+    font-size: 0.625rem;
+    font-weight: 600;
+  }
+  .dark .traveller-price-list__lead {
+    background: rgb(0 104 56 / 0.3);
+    color: #d0e3c8;
+  }
+  /* Insurer logo on premium cards (quote, review, payment, issuance) */
+  .insurer-logo {
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    max-width: 100%;
+  }
+  .insurer-logo--tile {
+    width: 200px;
+    height: 80px;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: #fff;
+  }
+  .insurer-logo--bare {
+    width: 180px;
+    height: 72px;
+  }
+  .insurer-logo img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    object-position: left center;
   }
   .travel-provider-name {
     margin-bottom: 10px;
@@ -859,7 +963,7 @@ input.ui-number-field::-webkit-inner-spin-button {
 
   @media (max-width: 1023px) {
     .travel-plan-card__summary {
-      grid-template-columns: minmax(0, 1fr) 224px;
+      grid-template-columns: minmax(0, 1fr) 264px;
     }
     .travel-plan-card__info,
     .travel-plan-price {
@@ -897,14 +1001,18 @@ input.ui-number-field::-webkit-inner-spin-button {
     .travel-insurer-logo {
       grid-area: 1 / 1 / auto / -1;
     }
-    .travel-plan-price > p {
-      grid-area: 2 / 1;
+    .traveller-price-list {
+      grid-area: 2 / 1 / auto / -1;
+      margin-bottom: 16px;
     }
-    .travel-plan-total {
+    .travel-plan-price > p {
       grid-area: 3 / 1;
     }
+    .travel-plan-total {
+      grid-area: 4 / 1;
+    }
     .travel-plan-price .travel-apply {
-      grid-area: 2 / 2 / 4;
+      grid-area: 3 / 2 / 5;
       margin-top: 0;
     }
     .travel-plan-price strong {
@@ -1475,6 +1583,8 @@ input.ui-number-field::-webkit-inner-spin-button {
     color: var(--plan-muted);
   }
   .travel-plan-card__info {
+    --plan-pad-x: 28px;
+    --plan-pad-y: 28px;
     position: relative;
   }
   .travel-plan-card__info .travel-plan-title {
@@ -1482,8 +1592,9 @@ input.ui-number-field::-webkit-inner-spin-button {
   }
   .travel-compare-choice {
     position: absolute;
-    top: 8px;
-    right: 12px;
+    /* centre of the 44px control on the centre of the 28px badge row */
+    top: calc(var(--plan-pad-y) + 14px - 22px);
+    right: calc(var(--plan-pad-x) - 8px);
     z-index: 1;
     display: flex;
     align-items: center;
@@ -1510,6 +1621,17 @@ input.ui-number-field::-webkit-inner-spin-button {
   .travel-compare-choice:has(input:focus-visible) {
     outline: 2px solid var(--primary);
     outline-offset: -2px;
+  }
+  @media (max-width: 1023px) {
+    .travel-plan-card__info {
+      --plan-pad-x: 24px;
+      --plan-pad-y: 24px;
+    }
+  }
+  @media (max-width: 767px) {
+    .travel-plan-card__info {
+      --plan-pad-x: 20px;
+    }
   }
 
   .travel-compare-bar {
@@ -1888,6 +2010,7 @@ input.ui-number-field::-webkit-inner-spin-button {
         'logo compare'
         'prov prov'
         'title title'
+        'travellers travellers'
         'price price'
         'total total'
         'benefits benefits'
@@ -1895,7 +2018,7 @@ input.ui-number-field::-webkit-inner-spin-button {
         'details details'
         'cta cta'
         'note note';
-      grid-template-rows: repeat(10, auto);
+      grid-template-rows: repeat(11, auto);
       padding: 16px;
     }
     .travel-plan-card__summary,
@@ -1903,10 +2026,21 @@ input.ui-number-field::-webkit-inner-spin-button {
     .travel-plan-price {
       display: contents;
     }
-    .travel-provider-name {
+    .travel-plan-card__badges {
       grid-area: prov;
-      margin-bottom: 2px;
+      min-height: 0;
+      margin: 0;
+      padding-right: 0;
+    }
+    .travel-plan-card__badges:has(.plan-badge) {
+      margin-top: 8px;
+    }
+    .travel-provider-name {
       font-size: 0.875rem;
+    }
+    .traveller-price-list {
+      grid-area: travellers;
+      margin: 12px 0 0;
     }
     .travel-plan-title {
       grid-area: title;
@@ -2130,7 +2264,7 @@ input.ui-number-field::-webkit-inner-spin-button {
   }
   .travel-coverage__plan {
     display: grid;
-    grid-template-columns: 180px minmax(0, 1fr);
+    grid-template-columns: 220px minmax(0, 1fr);
     align-items: center;
     border: 1px solid var(--plan-border);
     background: var(--plan-background);
@@ -2145,6 +2279,9 @@ input.ui-number-field::-webkit-inner-spin-button {
     border-right: 1px solid var(--plan-border);
     border-radius: 8px 0 0 8px;
     background: #ffffff;
+  }
+  .travel-coverage__logo .insurer-logo img {
+    object-position: center;
   }
   .travel-coverage__benefits {
     max-height: 360px;
