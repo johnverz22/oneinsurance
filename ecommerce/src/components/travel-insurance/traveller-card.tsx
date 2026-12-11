@@ -1,20 +1,39 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { format, subYears } from 'date-fns'
-import { AlertCircle, CheckCircle2, ChevronDown, Info, UserCheck } from 'lucide-react'
+import { format } from 'date-fns'
+import { AlertCircle, CheckCircle2, ChevronDown, Info } from 'lucide-react'
 import { idFilesStore } from '@/store/travel-insurance-store'
 import {
   PH_ID_TYPES,
   PersonalInfoFormData,
   SuffixEnum,
 } from '@/types/travel-insurance/travel-insurance-request'
+import type { AgeGroup } from '@/types/travel-insurance/travellers'
+import type { InsuranceBenefit } from '@/types/plan'
+import { formatBenefitLimit } from '@/utils/travel-benefits'
+import { formatFreeTextMoney } from '@/utils/fx'
+import { formatPHPAmount } from '@/utils/currency'
 import { provinces } from '@/constants/phil-prov'
 import { citiesMunicipalities } from '@/constants/phil-city-mun'
 import { getZipCodeByCityCode } from '@/utils/address-util'
 import { setPath, TravellerFieldRules } from '@/utils/traveller-form'
 import type { IdOcrResult } from '@/utils/paddle-ocr-types'
 import { IdUpload } from '@/components/travel-insurance/id-upload'
+
+export interface TravellerAddonGroup {
+  code: string
+  name: string
+  benefits: InsuranceBenefit[]
+}
+
+const addonLimit = (b: InsuranceBenefit) => {
+  const limit = formatBenefitLimit(b)
+  if (limit !== '—') return limit
+  if (b.DefaultLimitDesc && b.DefaultLimitDesc !== '0') return formatFreeTextMoney(b.DefaultLimitDesc)
+  const si = Number(b.Silimit)
+  return si > 0 ? `Up to ${formatPHPAmount(si)}` : 'Included'
+}
 
 const toInput = (d?: Date | null) =>
   d instanceof Date && !isNaN(d.getTime()) ? format(d, 'yyyy-MM-dd') : ''
@@ -26,7 +45,7 @@ const fromInput = (v: string) => {
 
 interface TravellerCardProps {
   index: number
-  isAdult: boolean
+  ageGroup: AgeGroup | null
   data: PersonalInfoFormData
   errors: Record<string, string>
   showErrors: boolean
@@ -34,14 +53,14 @@ interface TravellerCardProps {
   onToggle: (open: boolean) => void
   onChange: (update: (prev: PersonalInfoFormData) => PersonalInfoFormData) => void
   onOpenAgreement: () => void
-  /** Whether this traveller is the principal applicant */
-  isPrincipal: boolean
-  /** Called when the user clicks "Principal" to make this traveller the principal */
-  onSetPrincipal: () => void
-  /** Principal traveller data for copying address/contact (omit for the principal card itself) */
+  /** Lead traveller (index 0) data for copying address/contact (omit for lead card itself) */
   principalTraveller?: PersonalInfoFormData
   /** Selected insurer's field rules — drive required vs optional marking */
   rules: TravellerFieldRules
+  /** Switchable add-on groups for this plan (Oona today) */
+  addonGroups?: readonly TravellerAddonGroup[]
+  /** Triggered when user clicks "Edit travellers" under the locked DOB */
+  onEditTravellers?: () => void
   /**
    * Called when the ID scan lock changes for this traveller.
    * Parent form should disable the submit button while any scan is in-flight.
@@ -63,7 +82,7 @@ function SectionHeading({ children }: { children: React.ReactNode }) {
 
 export function TravellerCard({
   index,
-  isAdult,
+  ageGroup,
   data,
   errors,
   showErrors,
@@ -71,13 +90,14 @@ export function TravellerCard({
   onToggle,
   onChange,
   onOpenAgreement,
-  isPrincipal,
-  onSetPrincipal,
   principalTraveller,
   rules,
+  addonGroups = [],
+  onEditTravellers,
   onScanningChange,
 }: TravellerCardProps) {
   const prefix = `traveller-${index}`
+  const isLead = index === 0
 
   const err = (path: string) => (showErrors ? errors[`${index}.${path}`] : undefined)
   const missingCount = Object.keys(errors).filter((k) => k.startsWith(`${index}.`)).length
@@ -87,10 +107,6 @@ export function TravellerCard({
   /* same-address / same-contact toggles (only for T2+) */
   const [sameAddress, setSameAddress] = useState(false)
   const [sameContact, setSameContact] = useState(false)
-
-  const eighteenAgo = subYears(new Date(), 18)
-  const dobMax = toInput(isAdult ? eighteenAgo : new Date())
-  const dobMin = isAdult ? undefined : toInput(new Date(eighteenAgo.getTime() + 86400000))
 
   const cities = useMemo(
     () => citiesMunicipalities.filter((c) => c.provCode === data.address.province),
@@ -130,7 +146,7 @@ export function TravellerCard({
       </p>
     ) : null
 
-  /* ── OCR apply ── */
+  /* ── OCR apply (DOB stays locked to Step 1 search) ── */
   const applyOcr = (r: IdOcrResult) =>
     onChange((d) => {
       let next = d
@@ -139,11 +155,6 @@ export function TravellerCard({
       if (r.last_name) next = setPath(next, 'lastName', r.last_name)
       if (r.id_number) next = setPath(next, 'idNumber', r.id_number)
       if (r.id_type && r.id_type in PH_ID_TYPES) next = setPath(next, 'idType', r.id_type)
-      if (r.date_of_birth) {
-        const [mm, dd, yyyy] = r.date_of_birth.split('/')
-        const dob = new Date(Number(yyyy), Number(mm) - 1, Number(dd))
-        if (mm && dd && yyyy && !isNaN(dob.getTime())) next = setPath(next, 'dateOfBirth', dob)
-      }
       return next
     })
 
@@ -152,7 +163,7 @@ export function TravellerCard({
     onChange((d) => ({ ...d, idFrontUploaded: !!front, idBackUploaded: !!back }))
   }
 
-  const type = isAdult ? 'Adult' : 'Child'
+  const type = ageGroup === 'child' ? 'Child' : 'Adult'
 
   /* ── Copy helpers for same-as-T1 ── */
   const copySameAddress = (on: boolean) => {
@@ -190,8 +201,14 @@ export function TravellerCard({
         aria-controls={`${prefix}-body`}
         className="grid w-full min-h-11 cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 text-left sm:flex sm:justify-between"
       >
-        <h3 className="min-w-0 text-base font-semibold">
-          Traveller {index + 1} <span className="font-normal text-[var(--text-muted)]">· {type}</span>
+        <h3 className="min-w-0 flex flex-wrap items-center gap-2 text-base font-semibold">
+          <span>Traveller {index + 1}</span>
+          {isLead && (
+            <span className="rounded-full bg-[#e2eddb] px-2 py-0.5 text-xs font-semibold text-[#006838] dark:bg-[#1c3020] dark:text-[#d0e3c8]">
+              Lead
+            </span>
+          )}
+          <span className="font-normal text-[var(--text-muted)]">· {type}</span>
         </h3>
         {showErrors && chipLabel && (
           missingCount > 0 ? (
@@ -207,33 +224,6 @@ export function TravellerCard({
           )
         )}
         <span className="flex shrink-0 items-center gap-3">
-          {/* ── Principal checkbox ── */}
-          {/* Stopgap: prevent the accordion toggle button from receiving this click */}
-          <span
-            role="none"
-            onClick={(e) => e.stopPropagation()}
-            className="flex items-center"
-          >
-            <label
-              className={`flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs font-semibold select-none transition-colors focus-within:outline focus-within:outline-2 focus-within:outline-[#006838]
-                ${isPrincipal
-                  ? 'bg-[#e2eddb] text-[var(--primary)] dark:bg-[#1c3020] dark:text-[#d0e3c8]'
-                  : 'text-[var(--text-muted)] hover:bg-[var(--subtle)]'
-                }`}
-            >
-              <input
-                type="radio"
-                name="principal-applicant"
-                checked={isPrincipal}
-                onChange={onSetPrincipal}
-                aria-label={`Traveller ${index + 1} is the principal applicant`}
-                className="sr-only"
-              />
-              <UserCheck className="size-4 shrink-0" aria-hidden />
-              <span>{isPrincipal ? 'Principal' : 'Make principal'}</span>
-            </label>
-          </span>
-
           <ChevronDown
             className={`size-5 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
             aria-hidden
@@ -340,11 +330,24 @@ export function TravellerCard({
                 <input
                   {...field('dateOfBirth')}
                   type="date"
-                  min={dobMin}
-                  max={dobMax}
+                  readOnly
+                  aria-readonly="true"
+                  aria-describedby={`${prefix}-dateOfBirth-hint${err('dateOfBirth') ? ` ${prefix}-dateOfBirth-error` : ''}`}
                   value={toInput(data.dateOfBirth)}
-                  onChange={(e) => e.target.value && set('dateOfBirth', fromInput(e.target.value))}
+                  className={`ui-form-field mt-1.5 block min-h-11 w-full cursor-not-allowed bg-[var(--subtle)] text-base text-[var(--text-sub)] sm:text-sm${err('dateOfBirth') ? ' border-red-600 outline-red-600' : ''}`}
                 />
+                <p id={`${prefix}-dateOfBirth-hint`} className="mt-1 text-xs leading-5 text-[var(--text-muted)]">
+                  From your search. To change it, go back to Step 1 and compare again.{' '}
+                  {onEditTravellers && (
+                    <button
+                      type="button"
+                      onClick={onEditTravellers}
+                      className="font-semibold text-[var(--primary)] underline underline-offset-4 hover:no-underline dark:text-[#d0e3c8]"
+                    >
+                      Edit travellers
+                    </button>
+                  )}
+                </p>
                 {errText('dateOfBirth')}
               </div>
             </div>
@@ -370,8 +373,20 @@ export function TravellerCard({
             {!sameContact && (
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  {lbl('email', 'Email')}
-                  <input {...field('email')} type="email" autoComplete="off" placeholder="traveller@example.com" value={data.email} onChange={(e) => set('email', e.target.value)} />
+                  {lbl('email', 'Email', !isLead)}
+                  <input
+                    {...field('email', { optional: !isLead })}
+                    type="email"
+                    autoComplete="off"
+                    placeholder="traveller@example.com"
+                    value={data.email}
+                    onChange={(e) => set('email', e.target.value)}
+                  />
+                  {!isLead && (
+                    <p className="mt-1 text-xs text-[var(--text-muted)]">
+                      Optional. We&apos;ll use the lead&apos;s email.
+                    </p>
+                  )}
                   {errText('email')}
                 </div>
                 <div>
@@ -612,6 +627,49 @@ export function TravellerCard({
               </div>
             )}
           </div>
+
+          {/* ──────────────────── Section 6: Optional add-ons (per traveller) ──────────────────── */}
+          {addonGroups.length > 0 && (
+            <div className="mt-6" data-field={`${index}.selectedAddons`}>
+              <SectionHeading>6 &middot; Optional add-ons</SectionHeading>
+              <p className="mb-3 text-xs text-[var(--text-muted)]">
+                Priced when your quote is created.
+              </p>
+              <div className="space-y-2.5">
+                {addonGroups.map((addon) => {
+                  const selectedAddons = data.selectedAddons ?? []
+                  const selected = selectedAddons.includes(addon.code)
+                  return (
+                    <label key={addon.code} className={`travel-addon${selected ? ' is-selected' : ''}`}>
+                      <input
+                        type="checkbox"
+                        checked={selected}
+                        onChange={(e) => {
+                          const next = e.target.checked
+                            ? [...selectedAddons, addon.code]
+                            : selectedAddons.filter((c) => c !== addon.code)
+                          set('selectedAddons', next)
+                        }}
+                        className="mt-1 size-5 shrink-0 accent-[var(--primary)]"
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="travel-addon-title block font-semibold">{addon.name}</span>
+                        <span className="travel-addon-copy mt-1.5 block space-y-1 text-sm leading-5">
+                          {addon.benefits.map((b, bi) => (
+                            <span key={`${b.BenefitCode}-${bi}`} className="flex justify-between gap-3">
+                              <span className="min-w-0">{b.BenefitDesc}</span>
+                              <span className="shrink-0 font-medium">{addonLimit(b)}</span>
+                            </span>
+                          ))}
+                        </span>
+                      </span>
+                    </label>
+                  )
+                })}
+              </div>
+              {errText('selectedAddons')}
+            </div>
+          )}
         </fieldset>
       </div>
     </div>

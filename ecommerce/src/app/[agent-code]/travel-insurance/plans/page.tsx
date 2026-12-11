@@ -5,15 +5,15 @@ import { useParams, useRouter } from 'next/navigation'
 import Image from 'next/image'
 import { Header } from '@/components/layout/header'
 import { useTravelInsuranceStore } from '@/store/travel-insurance-store'
+import { selectCounts, selectTravellerViews } from '@/store/travel-selectors'
 import { useTravelCompare } from '@/hooks/use-travel-compare'
 import { travelInsuranceSchemaToInitCompareQuote } from '@/utils/mappers/travel-insurance/init-compare-quote'
 import { InsurancePlan } from '@/types/plan'
-import pacificCrossPlansData from '@/constants/pacific-cross-travel-plans.json'
-import pacificCrossAsiaPlansData from '@/constants/pacific-cross-travel-plans-asia.json'
-import pacificCrossDomesticPlansData from '@/constants/pacific-cross-travel-plans-domestic.json'
 import { CARRIER_BRAND_COLORS, COMPANIES } from '@/constants/companies'
 import { toPHP } from '@/utils/fx'
 import { formatAmount as money } from '@/utils/currency'
+import { buildPlanViewModel } from '@/utils/travel/plan-view-model'
+import { PlanCardBreakdown } from '@/components/travel-insurance/plan-card-breakdown'
 import { PlanFilterSidebar, PLAN_SORT_OPTIONS, type PlanSortKey } from '@/components/travel-insurance/plan-filter-sidebar'
 import { PlanFilterSheet } from '@/components/travel-insurance/plan-filter-sheet'
 import { ModifySearchModal } from '@/components/travel-insurance/modify-search-modal'
@@ -45,10 +45,8 @@ import {
   getHighlightBenefits,
   groupBenefits,
   getKeyBenefits,
-  normalizeStaticPlan,
 } from '@/utils/travel-benefits'
 import { resolveAgentCode } from '@/lib/agent-code'
-import { PACIFIC_CROSS_STATIC_PLANS } from '@/lib/feature-flags'
 
 const BENEFIT_ICONS: [RegExp, LucideIcon][] = [
   [/evacuat|repatriat|ambulance/i, Ambulance],
@@ -64,20 +62,6 @@ const benefitIcon = (label: string): LucideIcon =>
 const CARD_LOGO_SIZE: Record<string, { width: number; height: number }> = {
   MALAYAN: { width: 900, height: 211 },
   OONAPH: { width: 900, height: 341 },
-  PACIFIC: { width: 900, height: 900 },
-}
-
-type StaticPlanSource = {
-  CarrierCode: string
-  IsExternalLink: string
-  RedirectUrl: string
-  Plans: unknown[]
-}
-
-const staticPlansFor = (area: string): StaticPlanSource[] => {
-  if (area === 'DOMESTIC') return [pacificCrossDomesticPlansData]
-  if (area === 'APAC') return [pacificCrossPlansData, pacificCrossAsiaPlansData]
-  return [pacificCrossPlansData]
 }
 
 export default function Step2ChoosePlanPage() {
@@ -87,10 +71,12 @@ export default function Step2ChoosePlanPage() {
 
   const {
     travelDetails,
+    travelersInfo,
     insurancePlans,
     setInsurancePlans,
     setClientRequest,
     updateCoverageOption,
+    updateTravelersInfo,
     setStep,
   } = useTravelInsuranceStore()
 
@@ -186,28 +172,20 @@ export default function Step2ChoosePlanPage() {
 
   const isLoading = status === 'idle' || status === 'loading'
 
+  const travellerViews = useMemo(
+    () => selectTravellerViews({ travelDetails }),
+    [travelDetails]
+  )
+
   const availablePlans = useMemo(() => {
     if (status !== 'ready') return []
-    const area = travelDetails.travelDetailList?.[0]?.TravelCoverageArea || ''
-    const sources = [
-      ...(insurancePlans?.data ?? []).flatMap((group) =>
-        (group.Plans || []).map((plan) => ({
-          carrierCode: group.CarrierCode || plan.InsurerCode || plan.CarrierProductCode || 'INSURER',
-          redirectUrl: undefined as string | undefined,
-          plan,
-        }))
-      ),
-      ...(PACIFIC_CROSS_STATIC_PLANS
-        ? staticPlansFor(area).flatMap((src) =>
-            src.Plans.map((raw) => ({
-              carrierCode: src.CarrierCode,
-              redirectUrl: src.IsExternalLink === 'Y' ? src.RedirectUrl : undefined,
-              plan: normalizeStaticPlan(raw as InsurancePlan),
-            }))
-          )
-        : []),
-    ]
-    return sources.map(({ carrierCode, redirectUrl, plan }, index) => {
+    const sources = (insurancePlans?.data ?? []).flatMap((group) =>
+      (group.Plans || []).map((plan) => ({
+        carrierCode: group.CarrierCode || plan.InsurerCode || plan.CarrierProductCode || 'INSURER',
+        plan,
+      }))
+    )
+    return sources.map(({ carrierCode, plan }, index) => {
       const keyBenefits = getKeyBenefits(plan)
       const provider = COMPANIES.find((c) => c.carrierCode === carrierCode)
       const brand = CARRIER_BRAND_COLORS[carrierCode]
@@ -225,14 +203,14 @@ export default function Step2ChoosePlanPage() {
         currency: 'PHP',
         logoUrl: brand?.cardLogoTight || brand?.planCardLogo || provider?.image || plan.LogoUrl,
         logoSize: (brand?.cardLogoTight && CARD_LOGO_SIZE[carrierCode]) || { width: 400, height: 128 },
-        redirectUrl,
         highlights: getHighlightBenefits(plan, 6),
         groups: groupBenefits(plan),
         benefitCount: plan.MainBenefits?.length ?? 0,
+        viewModel: buildPlanViewModel(plan, travellerViews, travelDetails.partyType),
         rawPlan: plan,
       }
     })
-  }, [status, insurancePlans, travelDetails.travelDetailList])
+  }, [status, insurancePlans, travellerViews, travelDetails.partyType])
 
   const providers = useMemo(() => {
     const seen = new Set<string>()
@@ -268,6 +246,8 @@ export default function Step2ChoosePlanPage() {
         return !q || plan.planName.toLowerCase().includes(q) || plan.carrierName.toLowerCase().includes(q)
       })
       .sort((a, b) => {
+        const viewOrder = Number(Boolean(a.rawPlan.IsViewOnly)) - Number(Boolean(b.rawPlan.IsViewOnly))
+        if (viewOrder !== 0) return viewOrder
         if (sortBy === 'lowest') return a.duePremium - b.duePremium
         if (sortBy === 'highest') return b.sumInsured - a.sumInsured
         if (sortBy === 'addons') return addonGroups(b.rawPlan) - addonGroups(a.rawPlan)
@@ -276,6 +256,12 @@ export default function Step2ChoosePlanPage() {
         return 0
       })
   }, [availablePlans, selectedProviders, selectedCoverages, searchQuery, sortBy])
+
+  const viewOnlyCount = useMemo(
+    () => filteredPlans.filter((p) => p.rawPlan.IsViewOnly).length,
+    [filteredPlans]
+  )
+  const allViewOnly = filteredPlans.length > 0 && viewOnlyCount === filteredPlans.length
 
   const comparedPlans = useMemo(
     () =>
@@ -288,20 +274,21 @@ export default function Step2ChoosePlanPage() {
   const activeFilterCount =
     selectedProviders.length + selectedCoverages.length + (sortBy !== 'match' ? 1 : 0)
 
-  const totalTravellers =
-    (travelDetails.noOfAdults || 1) + (travelDetails.noOfChildren || 0)
-
   const handleSelectPlan = (plan: (typeof availablePlans)[0]) => {
-    if (plan.redirectUrl) {
-      window.open(plan.redirectUrl, '_blank', 'noopener,noreferrer')
-      return
-    }
+    if (plan.rawPlan.IsViewOnly) return
     setCompareSheetOpen(false)
     updateCoverageOption({
       carrierCode: plan.carrierCode,
       selectedPlan: plan.rawPlan,
-      selectedAddonBenefits: [],
     })
+    // Clear per-traveller add-ons whenever a plan is selected so stale codes from
+    // a previous plan never leak to full-quote.
+    updateTravelersInfo(
+      travelersInfo.map((t) => ({
+        ...t,
+        selectedAddons: [],
+      }))
+    )
     setStep(3)
     router.push(`/${agentCode}/travel-insurance/quote`)
   }
@@ -359,11 +346,30 @@ export default function Step2ChoosePlanPage() {
           <p className="mt-1 text-sm text-[var(--text-muted)] dark:text-[var(--text-muted)]" role="status">
             {isLoading
               ? 'Fetching real-time plans from partner insurers…'
-              : `${filteredPlans.length} ${filteredPlans.length === 1 ? 'plan matches' : 'plans match'} your trip.`}
+              : `${filteredPlans.length} ${filteredPlans.length === 1 ? 'plan matches' : 'plans match'} your trip${viewOnlyCount > 0 ? ` · ${viewOnlyCount} view only` : ''}`}
           </p>
         </div>
 
         <TripSummary onEdit={() => setModifyOpen(true)} hideFloatingBelowLg={compareIds.length > 0} />
+
+        {travellerViews.length > 0 && (
+          <ul
+            aria-label="Travellers in this search"
+            className="mb-6 flex flex-wrap items-center gap-2"
+          >
+            <li className="rounded-full border border-[#dfe7df] bg-[var(--subtle)] px-3 py-1 text-xs font-semibold capitalize text-[var(--text-main)] dark:border-[#3d4140]">
+              {travelDetails.partyType}
+            </li>
+            {travellerViews.map((t) => (
+              <li
+                key={t.id}
+                className="rounded-full border border-[#dfe7df] bg-white px-3 py-1 text-xs text-[var(--text-sub)] dark:border-[#3d4140] dark:bg-[#262828]"
+              >
+                {`Traveller ${t.index + 1}${t.isLead ? ' · Lead' : ''}${t.age !== null ? ` · ${t.age} yrs` : ''}${t.ageGroup ? ` · ${t.ageGroup === 'adult' ? 'Adult' : 'Child'}` : ''}`}
+              </li>
+            ))}
+          </ul>
+        )}
 
         <div
           className={`w-full grid grid-cols-1 gap-8 ${showFilters ? 'lg:grid-cols-[260px_minmax(0,1fr)]' : ''}`}
@@ -514,20 +520,53 @@ export default function Step2ChoosePlanPage() {
               </div>
             )}
 
+            {/* All View-Only Banner */}
+            {!isLoading && !hasError && allViewOnly && (
+              <div
+                role="status"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-3 text-sm text-[var(--warn-text)]"
+              >
+                <p>
+                  None of these plans can insure every traveller. Check the birth dates and travel
+                  dates, or edit your trip.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setModifyOpen(true)}
+                  className="inline-flex min-h-10 items-center rounded-md border border-[var(--warn-border)] bg-white px-3 py-1.5 text-xs font-semibold text-[var(--warn-text)] hover:opacity-90 dark:bg-[#262828]"
+                >
+                  Edit trip
+                </button>
+              </div>
+            )}
+
             {/* Plan Cards List */}
             {!isLoading && !hasError && hasPlans && (
               <div className="travel-plan-list w-full">
                 {filteredPlans.map((plan) => {
                   const isExpanded = expandedPlanId === plan.id
+                  const vm = plan.viewModel
                   return (
                     <article
                       key={plan.id}
                       aria-label={plan.planName}
-                      className={`travel-plan-card${isExpanded ? ' is-expanded' : ''}`}
+                      className={`travel-plan-card${isExpanded ? ' is-expanded' : ''}${!vm.purchasable ? ' opacity-95' : ''}`}
                     >
                       <div className="travel-plan-card__summary">
                         <div className="travel-plan-card__info">
-                          <p className={`travel-provider-name${plan.logoUrl ? ' max-sm:sr-only' : ''}`}>{plan.carrierName}</p>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className={`travel-provider-name${plan.logoUrl ? ' max-sm:sr-only' : ''}`}>{plan.carrierName}</p>
+                            {vm.policyPill && (
+                              <span className="rounded-full bg-[#e2eddb] px-2.5 py-0.5 text-xs font-semibold text-[#006838] dark:bg-[#006838]/30 dark:text-[#d0e3c8]">
+                                {vm.policyPill}
+                              </span>
+                            )}
+                            {!vm.purchasable && (
+                              <span className="rounded-full border border-[var(--warn-border)] bg-[var(--warn-bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--warn-text)]">
+                                View only
+                              </span>
+                            )}
+                          </div>
                           <label className="travel-compare-choice">
                             <input
                             type="checkbox"
@@ -553,6 +592,23 @@ export default function Step2ChoosePlanPage() {
                               )
                             })}
                           </div>
+                          {vm.addonHint && (
+                            <p className="mt-2 text-xs font-medium text-[#006838] dark:text-[#d0e3c8]">
+                              {vm.addonHint}
+                            </p>
+                          )}
+                          {vm.showBreakdown && (
+                            <PlanCardBreakdown
+                              rows={vm.rows}
+                              currency={plan.currency}
+                              hasMoreThanFour={vm.hasMoreThanFour}
+                            />
+                          )}
+                          {vm.viewOnlyReason && (
+                            <p className="mt-3 rounded-md border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3 py-2 text-xs font-medium text-[var(--warn-text)]">
+                              {vm.viewOnlyReason}
+                            </p>
+                          )}
                         </div>
                         <div className="travel-plan-price">
                           {plan.logoUrl && (
@@ -566,22 +622,25 @@ export default function Step2ChoosePlanPage() {
                               />
                             </div>
                           )}
-                          <p>
+                          <p className={!vm.purchasable ? 'text-[var(--text-muted)]' : undefined}>
                             <span className="travel-plan-price__currency">{plan.currency}</span>{' '}
                             <strong>{money(plan.duePremium)}</strong>
                           </p>
                           <span className="travel-plan-total">
-                            Total for {totalTravellers} {totalTravellers === 1 ? 'traveller' : 'travellers'}
+                            {vm.totalCaption}
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => handleSelectPlan(plan)}
-                            className="travel-apply"
-                          >
-                            Choose this plan <span aria-hidden>→</span>
-                          </button>
-                          {plan.redirectUrl && (
-                            <span className="travel-provider-note">via {plan.carrierName} secure site</span>
+                          {vm.purchasable ? (
+                            <button
+                              type="button"
+                              onClick={() => handleSelectPlan(plan)}
+                              className="travel-apply"
+                            >
+                              Choose this plan <span aria-hidden>→</span>
+                            </button>
+                          ) : (
+                            <span className="mt-2 inline-block text-xs font-semibold text-[var(--warn-text)]">
+                              Can’t be purchased
+                            </span>
                           )}
                         </div>
                       </div>

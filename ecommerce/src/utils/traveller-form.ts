@@ -1,9 +1,9 @@
-import { subYears } from 'date-fns'
 import {
   PersonalInfoFormData,
   formatValidators,
   travelersInfoSchema,
 } from '@/types/travel-insurance/travel-insurance-request'
+import { toLocalIsoDate } from '@/utils/travel/age'
 
 export const emptyTraveller = (): PersonalInfoFormData => ({
   firstName: '',
@@ -20,6 +20,7 @@ export const emptyTraveller = (): PersonalInfoFormData => ({
   idFrontUploaded: false,
   idBackUploaded: false,
   address: { province: '', city: '', zipCode: '', line1: '', line2: '' },
+  selectedAddons: [],
   isCovidVaccinated: false,
   isPrincipalApplicant: false,
   is_data_sharing_consent: false,
@@ -33,10 +34,6 @@ export const principalIndex = (travellers: ReadonlyArray<{ isPrincipalApplicant?
 
 export const getPrincipal = <T extends { isPrincipalApplicant?: boolean }>(travellers: readonly T[] | undefined): T | undefined =>
   travellers?.[principalIndex(travellers)]
-
-export const isAdultAt = (index: number, adults: number) => index < adults
-
-export const adultCutoff = () => subYears(new Date(), 18)
 
 /**
  * Per-insurer/per-product traveller field rules — the source of truth for
@@ -82,8 +79,8 @@ export function setPath<T>(obj: T, path: string, value: unknown): T {
 /** Flat `"<index>.<field path>"` → message. First message per field wins. */
 export function validateTravellers(
   travellers: PersonalInfoFormData[],
-  adults: number,
-  rules: TravellerFieldRules = DEFAULT_TRAVELLER_FIELD_RULES
+  rules: TravellerFieldRules = DEFAULT_TRAVELLER_FIELD_RULES,
+  canonicalDobs?: readonly string[]
 ): Record<string, string> {
   const errors: Record<string, string> = {}
   const add = (key: string, message: string) => {
@@ -94,23 +91,25 @@ export function validateTravellers(
   if (!result.success) {
     for (const issue of result.error.issues) {
       const path = issue.path.map(String)
+      const idx = Number(path[0])
+      // Non-lead travellers (index > 0) may omit email; lead email is required.
+      if (path[1] === 'email' && idx > 0 && !travellers[idx]?.email?.trim()) {
+        continue
+      }
       const isBeneficiaryGroup = path[1] === 'beneficiary' && (path.length === 2 || path[2] === 'name')
       add(isBeneficiaryGroup ? `${path[0]}.beneficiary` : path.join('.'), issue.message)
     }
   }
 
-  const cutoff = adultCutoff()
   travellers.forEach((t, i) => {
     // Gender must be explicitly selected
     if (!t.gender) add(`${i}.gender`, 'Gender is required')
 
-    // Date of birth: must be set and a valid date
+    // Date of birth: must be set, valid, and match canonical search DOB if provided
     if (!(t.dateOfBirth instanceof Date) || isNaN(t.dateOfBirth.getTime())) {
       add(`${i}.dateOfBirth`, 'Date of birth is required')
-    } else {
-      if (isAdultAt(i, adults) && t.dateOfBirth > cutoff) add(`${i}.dateOfBirth`, 'Adult travellers must be 18 or older')
-      if (!isAdultAt(i, adults) && (t.dateOfBirth <= cutoff || t.dateOfBirth >= new Date()))
-        add(`${i}.dateOfBirth`, 'Child travellers must be under 18')
+    } else if (canonicalDobs?.[i] && toLocalIsoDate(t.dateOfBirth) !== canonicalDobs[i]) {
+      add(`${i}.dateOfBirth`, 'Birth date does not match your search')
     }
 
     const validator = formatValidators[t.idType]

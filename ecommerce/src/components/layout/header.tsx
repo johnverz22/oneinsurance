@@ -69,16 +69,21 @@ function HeaderStepper({
   basePath,
   className,
   onEditTrip,
+  stepOneLabel,
 }: {
   currentStep: number
   basePath: string
   className?: string
   onEditTrip?: () => void
+  stepOneLabel?: string
 }) {
+  const steps = stepOneLabel
+    ? [{ ...JOURNEY_STEPS[0], label: stepOneLabel }, ...JOURNEY_STEPS.slice(1)]
+    : JOURNEY_STEPS
   return (
     <nav aria-label="Quote progress" className={className}>
       <ol className="travel-progress__list mx-auto max-w-3xl">
-        {JOURNEY_STEPS.map((step, i) => {
+        {steps.map((step, i) => {
           const num = i + 1
           const isCurrent = num === currentStep
           const isComplete = num < currentStep
@@ -120,19 +125,25 @@ function CompactStepper({
   currentStep,
   basePath,
   onEditTrip,
+  stepOneLabel,
 }: {
   currentStep: number
   basePath: string
   onEditTrip?: () => void
+  stepOneLabel?: string
 }) {
-  const total = JOURNEY_STEPS.length
-  const label = `Step ${currentStep} of ${total}: ${JOURNEY_STEPS[currentStep - 1]?.label}`
-  const prev = JOURNEY_STEPS[currentStep - 2]
+  const steps = stepOneLabel
+    ? [{ ...JOURNEY_STEPS[0], label: stepOneLabel }, ...JOURNEY_STEPS.slice(1)]
+    : JOURNEY_STEPS
+  const total = steps.length
+  const label = `Step ${currentStep} of ${total}: ${steps[currentStep - 1]?.label}`
+  const prev = steps[currentStep - 2]
   const backLabel = `Back to ${prev?.label ?? 'Trip details'}`
   const backClass = 'travel-compact-stepper__back'
+  const isFirstJourneyStep = currentStep === 2
   return (
     <nav aria-label={label} className="travel-compact-stepper md:hidden">
-      {currentStep === 2 && onEditTrip ? (
+      {isFirstJourneyStep && onEditTrip ? (
         <button type="button" onClick={onEditTrip} aria-haspopup="dialog" aria-label={backLabel} className={backClass}>
           <ChevronLeft aria-hidden className="size-5" />
         </button>
@@ -142,10 +153,10 @@ function CompactStepper({
         </Link>
       )}
       <p className="travel-compact-stepper__title" aria-current="step">
-        Step {currentStep} of {total} · {JOURNEY_STEPS[currentStep - 1]?.label}
+        Step {currentStep} of {total} · {steps[currentStep - 1]?.label}
       </p>
       <ol className="travel-compact-stepper__bar" aria-hidden>
-        {JOURNEY_STEPS.map((step, i) => (
+        {steps.map((step, i) => (
           <li
             key={step.label}
             className={i + 1 < currentStep ? 'is-complete' : i + 1 === currentStep ? 'is-current' : undefined}
@@ -169,15 +180,20 @@ function LgBreadcrumbStepper({
   currentStep,
   basePath,
   onEditTrip,
+  stepOneLabel,
 }: {
   currentStep: number
   basePath: string
   onEditTrip?: () => void
+  stepOneLabel?: string
 }) {
+  const steps = stepOneLabel
+    ? [{ ...JOURNEY_STEPS[0], label: stepOneLabel }, ...JOURNEY_STEPS.slice(1)]
+    : JOURNEY_STEPS
   return (
     <nav aria-label="Progress" className="travel-lg-stepper">
       <ol className="travel-lg-stepper__list">
-        {JOURNEY_STEPS.map((step, i) => {
+        {steps.map((step, i) => {
           const num = i + 1
           const isCurrent = num === currentStep
           const isComplete = num < currentStep
@@ -188,6 +204,7 @@ function LgBreadcrumbStepper({
             step.label === 'Review quote'   ? 'Review' :
             step.label === 'Choose a plan'  ? 'Plans' :
             step.label === 'Trip details'   ? 'Trip' :
+            step.label === 'Traveler(s)'    ? 'Travelers' :
             step.label // 'Payment' stays as-is
 
           if (isComplete) {
@@ -297,6 +314,8 @@ function LgBreadcrumbStepper({
 interface HeaderProps {
   agentCode?: string
   currentStep?: number
+  /** Override the step 1 label (e.g. "Traveler(s)" on the travellers setup page) */
+  stepOneLabel?: string
   currentProductSlug?: string
   currentProductName?: string
   customNavItems?: NavMenuItem[]
@@ -311,6 +330,7 @@ interface HeaderProps {
 export function Header({
   agentCode = PRIMARY_AGENT_CODE,
   currentStep,
+  stepOneLabel,
   currentProductSlug = 'travel-insurance',
   currentProductName,
   customNavItems,
@@ -344,7 +364,7 @@ export function Header({
   const homePath = `/${agentCode}/travel-insurance`
   const isHomePage = pathname === homePath || pathname === `${homePath}/`
   const isCurrentLanding = pathname === basePath || pathname === `${basePath}/`
-  const isLanding = !currentStep || currentStep === 1
+  const isLanding = !currentStep || (currentStep === 1 && !stepOneLabel)
   const isTravelJourney = !isLanding && isTravelLanding
 
   const defaultNavItems: NavMenuItem[] = isTravelLanding
@@ -618,6 +638,7 @@ export function Header({
             currentStep={currentStep ?? 1}
             basePath={stepperBase}
             onEditTrip={onEditTrip}
+            stepOneLabel={stepOneLabel}
           />
         )}
 
@@ -885,6 +906,7 @@ export function Header({
           currentStep={currentStep ?? 1}
           basePath={stepperBase}
           onEditTrip={onEditTrip}
+          stepOneLabel={stepOneLabel}
           className="hidden border-t border-[#dfe7df] px-5 py-3 sm:px-8 md:block lg:hidden dark:border-[#3d4140]"
         />
       )}
@@ -1024,7 +1046,7 @@ export function Header({
       )}
     </header>
     {!isLanding && (
-      <CompactStepper currentStep={currentStep ?? 1} basePath={stepperBase} onEditTrip={onEditTrip} />
+      <CompactStepper currentStep={currentStep ?? 1} basePath={stepperBase} onEditTrip={onEditTrip} stepOneLabel={stepOneLabel} />
     )}
     </>
   )

@@ -23,6 +23,9 @@ import {
   PaymentSubmitResponse,
 } from '@/types/payment'
 import { CustomFields } from '@/utils/custom-fields-storage'
+import { toLocalIsoDate } from '@/utils/travel/age'
+import { createEmptyTraveller, MAX_TRAVELLERS } from '@/utils/travel/travellers'
+import type { PartyType, TravellerEntry } from '@/types/travel-insurance/travellers'
 
 export type ClientRequest = {
   id?: string | undefined
@@ -80,11 +83,50 @@ export type TravelInsuranceStoreActions = {
 export type TravelInsuranceStore = TravelInsuranceStoreState &
   TravelInsuranceStoreActions
 
+const createEmptyPersonalInfo = (): PersonalInfoFormData => ({
+  idType: 'PAS' as const,
+  idNumber: '',
+  idFrontUploaded: false,
+  idBackUploaded: false,
+  firstName: '',
+  lastName: '',
+  dateOfBirth: new Date('1990-01-01'),
+  suffix: 'No Suffix',
+  email: '',
+  mobileNumber: '',
+  gender: 'M',
+  address: {
+    city: '',
+    province: '',
+    zipCode: '',
+    line1: '',
+    line2: '',
+  },
+  selectedAddons: [],
+  isCovidVaccinated: false,
+  is_data_sharing_consent: false,
+  hasBeneficiary: false,
+  beneficiary: {
+    firstName: '',
+    middleName: '',
+    lastName: '',
+    dateOfBirth: null,
+    relationship: '',
+  },
+})
+
 const initialState = {
   step: 1,
   highestVisitedStep: 1,
   travelDetails: {
-    travelType: 'INDIVIDUAL',
+    partyType: 'individual' as PartyType,
+    travellers: [
+      {
+        id: 'lead-1',
+        dateOfBirth: '',
+        isLead: true,
+      },
+    ],
     travelDetailList: [
       {
         DisplaySequence: 1,
@@ -95,9 +137,6 @@ const initialState = {
     ],
     departureDate: new Date(),
     returnDate: addDays(new Date(), 7),
-    dateOfBirth: new Date('1990-01-01'),
-    noOfAdults: 1,
-    noOfChildren: 0,
     isAnnualMultiTrip: false,
     agreedToTerms: true,
   },
@@ -107,41 +146,9 @@ const initialState = {
   },
   coverageOption: {
     selectedPlan: undefined,
-    selectedAddonBenefits: undefined,
     carrierCode: '',
   },
-  travelersInfo: [
-    {
-      idType: 'PAS' as const,
-      idNumber: '',
-      idFrontUploaded: false,
-      idBackUploaded: false,
-      firstName: '',
-      lastName: '',
-      dateOfBirth: new Date('1990-01-01'),
-      suffix: 'No Suffix',
-      email: '',
-      mobileNumber: '',
-      gender: 'M',
-      address: {
-        city: '',
-        province: '',
-        zipCode: '',
-        line1: '',
-        line2: '',
-      },
-      isCovidVaccinated: false,
-      is_data_sharing_consent: false,
-      hasBeneficiary: false,
-      beneficiary: {
-        firstName: '',
-        middleName: '',
-        lastName: '',
-        dateOfBirth: null,
-        relationship: '',
-      },
-    },
-  ],
+  travelersInfo: [createEmptyPersonalInfo()],
   isFormModified: false,
   insurancePlans: null,
   paymentSubmitResponse: null,
@@ -153,6 +160,106 @@ const initialState = {
   customFields: {}, // Initialize empty custom fields
   isLoadingProposal: false, // Initialize loading state
 } satisfies TravelInsuranceStoreState
+
+type LegacyV1TravelDetails = Partial<TravelInsuranceFormData> & {
+  travelType?: 'INDIVIDUAL' | 'FAMILY'
+  dateOfBirth?: Date | string
+  noOfAdults?: number
+  noOfChildren?: number
+}
+
+function toDobIso(raw: Date | string | undefined): string {
+  if (!raw) return ''
+  if (raw instanceof Date) return toLocalIsoDate(raw)
+  if (typeof raw === 'string') {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw
+    const parsed = new Date(raw)
+    return Number.isNaN(parsed.getTime()) ? '' : toLocalIsoDate(parsed)
+  }
+  return ''
+}
+
+export function migrateTravelStoreState(
+  persistedState: unknown,
+  version: number
+): TravelInsuranceStoreState {
+  if (!persistedState || typeof persistedState !== 'object') {
+    return initialState
+  }
+
+  const state = persistedState as Record<string, unknown>
+  if (version >= 2) {
+    return state as unknown as TravelInsuranceStoreState
+  }
+
+  const v1Details = (state.travelDetails ?? {}) as LegacyV1TravelDetails
+  const v1Travelers = Array.isArray(state.travelersInfo)
+    ? (state.travelersInfo as Array<Record<string, unknown>>)
+    : []
+
+  const hasPopulatedTravelers = v1Travelers.some(
+    (t) =>
+      Boolean(t?.firstName) ||
+      Boolean(t?.lastName) ||
+      Boolean(t?.idNumber) ||
+      Boolean(t?.email)
+  )
+
+  const v1Count = Math.max(
+    1,
+    Math.min(
+      MAX_TRAVELLERS,
+      (Number(v1Details.noOfAdults) || 1) + (Number(v1Details.noOfChildren) || 0)
+    )
+  )
+
+  let partyType: PartyType = 'individual'
+  let travellers: TravellerEntry[] = [createEmptyTraveller(true)]
+
+  if (hasPopulatedTravelers) {
+    partyType =
+      v1Details.travelType === 'FAMILY' && v1Count >= 2 ? 'family' : 'individual'
+    const leadDob = toDobIso(v1Details.dateOfBirth)
+    travellers = Array.from({ length: v1Count }, (_, idx) => ({
+      id: idx === 0 ? 'lead-1' : `migrated-${idx}`,
+      dateOfBirth: idx === 0 ? leadDob : '',
+      isLead: idx === 0,
+    }))
+  }
+
+  const {
+    travelType: _t,
+    dateOfBirth: _d,
+    noOfAdults: _a,
+    noOfChildren: _c,
+    ...restDetails
+  } = v1Details
+
+  const v1Coverage = (state.coverageOption ?? {}) as Record<string, unknown>
+  const { selectedAddonBenefits: _sab, ...restCoverage } = v1Coverage
+
+  const migratedTravelersInfo = hasPopulatedTravelers
+    ? v1Travelers.map((t) => ({
+        ...t,
+        selectedAddons: Array.isArray(t.selectedAddons) ? t.selectedAddons : [],
+      }))
+    : [createEmptyPersonalInfo()]
+
+  return {
+    ...(state as unknown as TravelInsuranceStoreState),
+    travelDetails: {
+      ...initialState.travelDetails,
+      ...restDetails,
+      partyType,
+      travellers,
+    },
+    coverageOption: {
+      ...initialState.coverageOption,
+      ...restCoverage,
+    } as CoverageOptionFormData,
+    travelersInfo: migratedTravelersInfo as TravelersInfoFormData,
+  }
+}
 
 export const useTravelInsuranceStore = create<TravelInsuranceStore>()(
   persist(
@@ -201,16 +308,18 @@ export const useTravelInsuranceStore = create<TravelInsuranceStore>()(
         const { issueQuoteResponse } = get()
         return set({ ...initialState, issueQuoteResponse })
       },
-      resetAvailForm: () =>
-        set({
+      resetAvailForm: () => {
+        idFilesStore.clear()
+        return set({
           step: initialState.step,
           highestVisitedStep: initialState.highestVisitedStep,
           coverageOption: initialState.coverageOption,
-          travelersInfo: initialState.travelersInfo,
+          travelersInfo: [createEmptyPersonalInfo()],
           paymentSubmitResponse: initialState.paymentSubmitResponse,
           clientRequest: initialState.clientRequest,
           insurancePlans: initialState.insurancePlans,
-        }),
+        })
+      },
 
       updateCoverageOption: (data) =>
         set((state) => ({
@@ -242,15 +351,14 @@ export const useTravelInsuranceStore = create<TravelInsuranceStore>()(
     }),
     {
       name: 'travel-insurance-form',
-      version: 1, // Add version to force migration when structure changes
+      version: 2,
+      migrate: migrateTravelStoreState,
       storage: createJSONStorage(() => sessionStorage, {
         reviver: (key, value) => {
-          // Convert date strings back to Date objects
-          if (
-            key === 'departureDate' ||
-            key === 'returnDate' ||
-            key === 'dateOfBirth'
-          ) {
+          // Convert trip date strings back to Date objects.
+          // Never revive `dateOfBirth` here because travelDetails.travellers[].dateOfBirth
+          // is stored as a YYYY-MM-DD string; travelersInfo[].dateOfBirth is handled in onRehydrateStorage.
+          if (key === 'departureDate' || key === 'returnDate') {
             return value && typeof value === 'string' ? new Date(value) : value
           }
           return value
@@ -282,16 +390,8 @@ export const useTravelInsuranceStore = create<TravelInsuranceStore>()(
               state.travelDetails.returnDate
             )
           }
-          if (
-            state.travelDetails.dateOfBirth &&
-            typeof state.travelDetails.dateOfBirth === 'string'
-          ) {
-            state.travelDetails.dateOfBirth = new Date(
-              state.travelDetails.dateOfBirth
-            )
-          }
-          
-          // Also handle travelers dates
+
+          // Also handle travelersInfo dates (KYC forms use Date)
           if (state.travelersInfo && Array.isArray(state.travelersInfo)) {
             state.travelersInfo.forEach((traveler) => {
               if (

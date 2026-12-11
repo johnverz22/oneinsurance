@@ -20,6 +20,7 @@ import { IssuanceProgressTracker, IssuanceStepper } from '@/components/travel-in
 import { IssueQuoteError, useIssueQuoteRequest } from '@/app/data/mutations/issue-quote-request'
 import { usePaymentSync } from '@/app/data/mutations/payment'
 import { useFullQuoteResponseStore, useTravelInsuranceStore } from '@/store/travel-insurance-store'
+import { selectCounts } from '@/store/travel-selectors'
 import { COMPANIES, CARRIER_BRAND_COLORS } from '@/constants/companies'
 import { groupPlanBenefits } from '@/utils/travel-benefits-helpers'
 import { formatTripRange, getTripDays, countryLabel } from '@/utils/trip-summary'
@@ -29,7 +30,15 @@ import { cn } from '@/lib/utils'
 import { resolveAgentCode } from '@/lib/agent-code'
 import { recoverIssuedPolicy } from '@/utils/proposal-loader'
 
-type Stage = 'verifying' | 'issuing' | 'pending' | 'rejected' | 'unknown' | 'issueError' | 'noPayment' | 'noSession'
+type Stage = 'verifying' | 'issuing' | 'pending' | 'rejected' | 'unknown' | 'issueError' | 'groupProcessing' | 'noPayment' | 'noSession'
+
+const GROUP_PROCESSING_CODES = new Set([
+  'issue_in_progress',
+  'request_in_progress',
+  'issue_unconfirmed',
+  'payment_underpaid',
+  'partially_issued',
+])
 
 // DLT can take a while to record the payment — keep polling for ~90s
 // before falling back to the manual "Check payment status" button.
@@ -145,11 +154,22 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
       try {
         const res = await issueQuote({ issueQuoteRequest })
         state.setIssueQuoteResponse(res)
-        state.setPolicyNo(res.data?.policy_no ?? '')
+        state.setPolicyNo(res.data?.policy_no ?? res.data?.quotes?.[0]?.policy_no ?? '')
         return goToPolicy()
       } catch (err) {
         if (!alive.current) return
         const status = err instanceof IssueQuoteError ? err.status : undefined
+        const code = err instanceof IssueQuoteError ? err.code : undefined
+        const isGroup = (apiData?.GroupMembers?.length ?? 0) > 1
+        if (
+          isGroup &&
+          (status === 202 ||
+            status === 409 ||
+            status === 502 ||
+            (code && GROUP_PROCESSING_CODES.has(code)))
+        ) {
+          return setStage('groupProcessing')
+        }
         const permanent = !!status && status >= 400 && status < 500 && ![400, 408, 429].includes(status)
         if (permanent || i === ISSUE_ATTEMPTS) {
           // Final attempt: check if the policy was issued despite timeouts
@@ -227,8 +247,8 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
   const days = getTripDays(departure, returning)
   const origin = countryLabel(detail?.PlaceOfOrgin) || 'Philippines'
   const destinations = travelDetails.travelDetailList.map((d) => countryLabel(d.TravelCountry)).filter(Boolean).join(', ')
-  const adults = travelDetails.noOfAdults || 1
-  const travellers = adults + (travelDetails.noOfChildren || 0)
+  const counts = selectCounts({ travelDetails })
+  const travellers = counts.total
   const tripRange = formatTripRange(departure, returning)
   const fullRoute = [origin, destinations, origin].filter(Boolean).join(' \u2192 ')
 
@@ -241,18 +261,16 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
   const insurerName = provider?.companyName || plan?.CarrierProductName || coverageOption.carrierCode
 
   // Payment-page style premium breakdown
-  const selectedAddons = useMemo(
-    () =>
-      plan
-        ? Object.entries(groupPlanBenefits(plan).groupedAddonBenefits)
-            .filter(([code, g]) => g.children.length > 0 && coverageOption.selectedAddonBenefits?.includes(code))
-            .map(([code, g]) => ({
-              code,
-              name: g.parent.CoverageName || g.parent.BenefitDesc,
-            }))
-        : [],
-    [plan, coverageOption.selectedAddonBenefits],
-  )
+  const selectedAddons = useMemo(() => {
+    if (!plan) return []
+    const chosenCodes = new Set(travelersInfo.flatMap((t) => t.selectedAddons ?? []))
+    return Object.entries(groupPlanBenefits(plan).groupedAddonBenefits)
+      .filter(([code, g]) => g.children.length > 0 && chosenCodes.has(code))
+      .map(([code, g]) => ({
+        code,
+        name: g.parent.CoverageName || g.parent.BenefitDesc,
+      }))
+  }, [plan, travelersInfo])
   const lgt = Number(apiData?.LGT) || 0
   const beforeVat = Number(apiData?.BeforeVatPremium) || 0
   const paymentMethod = selectedPaymentBrand?.value || ''
@@ -323,6 +341,32 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
                 )}
                 .
               </p>
+            </div>
+          </section>
+        ) : stage === 'groupProcessing' ? (
+          <section
+            className="travel-applicant-card travel-issuance-card space-y-4"
+            aria-labelledby="issuance-title"
+            aria-describedby="issuance-description"
+          >
+            <h1
+              id="issuance-title"
+              className="text-2xl font-semibold tracking-tight text-[#006838] dark:text-[#d0e3c8] sm:text-3xl"
+            >
+              Payment received, being processed
+            </h1>
+            <p id="issuance-description" className="text-base leading-7 text-[var(--text-sub)]">
+              Your payment has been received and your policies are being issued. Please do not make another payment.
+              Your electronic Certificates of Coverage (eCOC) will be sent to{' '}
+              {email ? <strong className="break-all font-semibold">{email}</strong> : 'your email address'}.
+            </p>
+            <div className="rounded-md border border-[var(--border)] bg-[var(--subtle)] px-4 py-3 text-sm text-[var(--text-sub)]">
+              Proposal reference: <strong className="font-mono text-[var(--text-main)]">{proposalNo}</strong>
+              {txn && (
+                <>
+                  {' · '}Payment reference: <strong className="font-mono text-[var(--text-main)]">{txn}</strong>
+                </>
+              )}
             </div>
           </section>
         ) : stage === 'issueError' ? (
@@ -849,7 +893,7 @@ function SidebarRow({ label, value }: { label: string; value: string }) {
 // ---------------------------------------------------------------------------
 
 const OUTCOMES: Record<
-  Exclude<Stage, 'verifying' | 'issuing' | 'issueError'>,
+  Exclude<Stage, 'verifying' | 'issuing' | 'issueError' | 'groupProcessing'>,
   { title: string; body: string; action?: 'recheck' | 'issue' | 'payment' | 'review' }
 > = {
   pending: {
@@ -889,7 +933,7 @@ function Outcome({
   onRetry,
   onIssue,
 }: {
-  stage: Exclude<Stage, 'verifying' | 'issuing' | 'issueError'>
+  stage: Exclude<Stage, 'verifying' | 'issuing' | 'issueError' | 'groupProcessing'>
   error: string | null
   proposalNo?: string
   txn: string | null

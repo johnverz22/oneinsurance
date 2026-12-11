@@ -3,6 +3,7 @@ import {
   TravelInsuranceFormData,
   TravelersInfoFormData,
 } from '@/types/travel-insurance/travel-insurance-request'
+import type { AgeGroup, PartyType } from '@/types/travel-insurance/travellers'
 import {
   PolicyCustomer,
   PolicyRisk,
@@ -10,6 +11,8 @@ import {
   TravelPolicyData,
 } from '@/types/travel-insurance/policy-types'
 import { calculateAge } from '@/utils/calculate-age'
+import { parseLocalIsoDate, toLocalIsoDate } from '@/utils/travel/age'
+import { countAdultsChildren } from '@/utils/travel/travellers'
 
 // ── IGW full-quote contract (api_docs/travel_compare_quote_api2.md §3) ──────
 
@@ -33,14 +36,11 @@ export interface IgwFullQuoteTraveller {
     postal_code: string
     country: string
   }
-  email: string
+  email: string | null
   mobile: string
   /**
-   * Add-on group codes chosen on the plan-details step (compare-quote
-   * `coverages[].addon_code`, e.g. "cruise", "covid19"). Verified against
-   * staging 2026-10-15: the gateway applies them per traveller and reprices
-   * the quote — the response echoes them back on travellers[].selected_addons
-   * and premium.amount includes them. Applied to every traveller.
+   * Add-on group codes chosen per traveller on Step 3 (compare-quote
+   * `coverages[].addon_code`, e.g. "cruise", "covid19").
    */
   selected_addons: string[]
   has_beneficiary: boolean
@@ -65,59 +65,97 @@ export interface IgwFullQuoteRequest {
   }
 }
 
+export interface IgwFullQuoteTravellerItem {
+  is_principal_applicant: boolean
+  first_name: string
+  middle_name?: string | null
+  last_name: string
+  suffix?: string | null
+  date_of_birth: string
+  age_group?: AgeGroup
+  selected_addons?: string[]
+  gender?: string | null
+  id_type?: string | null
+  /** Masked by the backend — display as-is, never resubmit it. */
+  id_number?: string | null
+  email?: string | null
+  mobile?: string | null
+  address?: {
+    line1?: string | null
+    line2?: string | null
+    city?: string | null
+    province?: string | null
+    postal_code?: string | null
+    country?: string | null
+    province_code?: string | null
+    city_code?: string | null
+  } | null
+  certificate_number?: string | null
+  has_beneficiary?: boolean | null
+  beneficiary?: {
+    first_name?: string | null
+    middle_name?: string | null
+    last_name?: string | null
+    date_of_birth?: string | null
+    relationship?: string | null
+  } | null
+}
+
+export interface IgwQuoteMember {
+  id: string
+  group_id?: string | null
+  proposal_number: string
+  status: string
+  premium: { amount: string; currency: string }
+  trip?: {
+    traveler_count?: number
+    party_type?: PartyType
+  }
+  travellers: IgwFullQuoteTravellerItem[]
+  policy_no?: string | null
+  expires_at?: string
+}
+
 export interface IgwFullQuoteResponse {
   success: boolean
   message: string
   data?: {
     id: string
+    group_id?: string | null
     proposal_number: string
+    party_type?: PartyType
     status: string
+    issue_unconfirmed?: boolean
+    issue_incomplete_since?: string | null
     insurer: { code: string; name: string }
     product: { code: string; name: string }
-    plan: { code: string; name: string }
+    plan: { code: string; name: string; sum_insured?: string }
     premium: { amount: string; currency: string }
-    travellers: Array<{
-      is_principal_applicant: boolean
-      first_name: string
-      middle_name?: string | null
-      last_name: string
-      suffix?: string | null
-      date_of_birth: string
-      selected_addons?: string[]
-      // The resume flow returns these only when a valid X-Resume-Token was
-      // sent; otherwise they stay undefined/null (short form).
-      gender?: string | null
-      id_type?: string | null
-      /** Masked by the backend — display as-is, never resubmit it. */
-      id_number?: string | null
-      email?: string | null
-      mobile?: string | null
-      address?: {
-        line1?: string | null
-        line2?: string | null
-        city?: string | null
-        province?: string | null
-        postal_code?: string | null
-        country?: string | null
-        province_code?: string | null
-        city_code?: string | null
-      } | null
-      certificate_number?: string | null
-      has_beneficiary?: boolean | null
-      beneficiary?: {
-        first_name?: string | null
-        middle_name?: string | null
-        last_name?: string | null
-        date_of_birth?: string | null
-        relationship?: string | null
-      } | null
-    }>
+    trip?: {
+      origin_country?: string
+      destination_countries?: string[]
+      return_destination?: string | null
+      trip_type?: string
+      departure_date?: string
+      return_date?: string
+      traveler_count?: number
+      party_type?: PartyType
+    }
+    travellers?: IgwFullQuoteTravellerItem[]
+    quotes?: IgwQuoteMember[]
     expires_at: string
+    created_at?: string
     /** Present on the full-quote success response; kept server-side only. */
     resume_token?: string
     resume_token_expires_at?: string | null
   }
   errors?: Record<string, string[]>
+}
+
+export function isGroupResponse(
+  data: NonNullable<IgwFullQuoteResponse['data']> | undefined
+): data is NonNullable<IgwFullQuoteResponse['data']> & { quotes: IgwQuoteMember[] } {
+  return Array.isArray(data?.quotes)
 }
 
 export interface KycProfile {
@@ -163,44 +201,47 @@ export function mapToIgwFullQuoteRequest(
   const plan = state.coverageOption.selectedPlan!
 
   const travellers: IgwFullQuoteTraveller[] = state.travelersInfo.map(
-    (t, index) => ({
-      is_principal_applicant: t.isPrincipalApplicant === true,
-      first_name: t.firstName,
-      middle_name: t.middleName || null,
-      last_name: t.lastName,
-      suffix: t.suffix && t.suffix !== 'No Suffix' ? t.suffix : null,
-      date_of_birth: formatLocalDate(toDate(t.dateOfBirth)),
-      gender: t.gender === 'F' ? 'female' : 'male',
-      id_type: t.idType,
-      id_number: t.idNumber,
-      address: {
-        line1: t.address.line1,
-        line2: t.address.line2 || null,
-        city: t.address.city,
-        province: t.address.province,
-        city_code: t.address.city,
-        province_code: t.address.province,
-        postal_code: t.address.zipCode,
-        country: 'PH',
-      },
-      email: t.email,
-      mobile: t.mobileNumber,
-      // Add-on group codes picked on the plan-details step — the gateway
-      // applies these per traveller and reprices the quote.
-      selected_addons: state.coverageOption.selectedAddonBenefits ?? [],
-      has_beneficiary: t.hasBeneficiary,
-      beneficiary: t.hasBeneficiary && t.beneficiary
-        ? {
-            first_name: t.beneficiary.firstName || null,
-            middle_name: t.beneficiary.middleName || null,
-            last_name: t.beneficiary.lastName || null,
-            date_of_birth: t.beneficiary.dateOfBirth
-              ? formatLocalDate(toDate(t.beneficiary.dateOfBirth))
-              : null,
-            relationship: t.beneficiary.relationship || null,
-          }
-        : null,
-    })
+    (t, index) => {
+      const canonicalDob =
+        state.travelDetails.travellers[index]?.dateOfBirth ||
+        formatLocalDate(toDate(t.dateOfBirth))
+      return {
+        is_principal_applicant: index === 0,
+        first_name: t.firstName,
+        middle_name: t.middleName || null,
+        last_name: t.lastName,
+        suffix: t.suffix && t.suffix !== 'No Suffix' ? t.suffix : null,
+        date_of_birth: canonicalDob,
+        gender: t.gender === 'F' ? 'female' : 'male',
+        id_type: t.idType,
+        id_number: t.idNumber,
+        address: {
+          line1: t.address.line1,
+          line2: t.address.line2 || null,
+          city: t.address.city,
+          province: t.address.province,
+          city_code: t.address.city,
+          province_code: t.address.province,
+          postal_code: t.address.zipCode,
+          country: 'PH',
+        },
+        email: index === 0 ? t.email : t.email?.trim() || null,
+        mobile: t.mobileNumber,
+        selected_addons: t.selectedAddons ?? [],
+        has_beneficiary: t.hasBeneficiary,
+        beneficiary: t.hasBeneficiary && t.beneficiary
+          ? {
+              first_name: t.beneficiary.firstName || null,
+              middle_name: t.beneficiary.middleName || null,
+              last_name: t.beneficiary.lastName || null,
+              date_of_birth: t.beneficiary.dateOfBirth
+                ? formatLocalDate(toDate(t.beneficiary.dateOfBirth))
+                : null,
+              relationship: t.beneficiary.relationship || null,
+            }
+          : null,
+      }
+    }
   )
 
   return {
@@ -253,12 +294,20 @@ export function igwFullQuoteToPolicyData(
   // created, not when the user resumed it.
   const proposalDate = overrides?.proposalDate || now
   const resolvedExpiresAt = overrides?.expiresAt ?? data.expires_at
-  const departureDate = formatLocalDate(toDate(travelDetails.departureDate))
-  const returnDate = formatLocalDate(toDate(travelDetails.returnDate!))
-  const mainDob = travelDetails.dateOfBirth
-    ? toDate(travelDetails.dateOfBirth)
-    : null
+  const departureDate = toLocalIsoDate(toDate(travelDetails.departureDate))
+  const returnDate = toLocalIsoDate(toDate(travelDetails.returnDate!))
+  const leadDobIso = travelDetails.travellers[0]?.dateOfBirth
+  const mainDob = leadDobIso ? parseLocalIsoDate(leadDobIso) : null
   const age = mainDob ? calculateAge(mainDob) : 0
+  const counts = countAdultsChildren(travelDetails.travellers, departureDate)
+  const partyType = data.party_type ?? data.trip?.party_type ?? travelDetails.partyType
+  const groupMembers = isGroupResponse(data)
+    ? data.quotes.map((q, idx) => ({
+        proposalNo: q.proposal_number,
+        premium: q.premium.amount,
+        travellerIndex: idx,
+      }))
+    : undefined
 
   const policyCustomerList: PolicyCustomer[] = []
 
@@ -379,8 +428,8 @@ export function igwFullQuoteToPolicyData(
     IsPremiumCalcSuccess: 'Y',
     IsTakeUpPolicy: 'N',
     LGT: 0,
-    NoOfAdults: travelDetails.noOfAdults,
-    NoOfChildren: travelDetails.noOfChildren,
+    NoOfAdults: counts.adults,
+    NoOfChildren: counts.children,
     NoOfTravellers: travelersInfo.length,
     OrgCode: '',
     PlanCode: data.plan.code,
@@ -424,8 +473,12 @@ export function igwFullQuoteToPolicyData(
     TechProductCode: 'TRAVEL',
     TechProductId: 0,
     TravelDetailList: travelDetailList,
-    TravelType: travelDetails.travelType,
+    TravelType: partyType === 'individual' ? 'INDIVIDUAL' : 'FAMILY',
     TripType: travelDetails.isAnnualMultiTrip ? 'ANNUAL' : 'SINGLE',
+    PartyType: partyType,
+    GroupMembers: groupMembers,
+    IssueUnconfirmed: data.issue_unconfirmed,
+    IssueIncompleteSince: data.issue_incomplete_since,
     VersionSeq: 0,
   }
 }

@@ -15,30 +15,23 @@ import {
   useFullQuoteResponseStore,
   useTravelInsuranceStore,
 } from '@/store/travel-insurance-store'
+import { selectCounts, selectTravellerViews } from '@/store/travel-selectors'
 import { useFullQuoteRequest } from '@/app/data/mutations/full-quote-request'
 import { COMPANIES, CARRIER_BRAND_COLORS } from '@/constants/companies'
 import { FullQuoteResponse, FullQuoteResponseSchema } from '@/types/travel-insurance/policy-types'
 import { PersonalInfoFormData } from '@/types/travel-insurance/travel-insurance-request'
 import { igwFullQuoteToPolicyData, mapToIgwFullQuoteRequest } from '@/utils/mappers/travel-insurance/full-quote'
 import { groupPlanBenefits } from '@/utils/travel-benefits-helpers'
-import { formatBenefitLimit, groupBenefits } from '@/utils/travel-benefits'
+import { groupBenefits } from '@/utils/travel-benefits'
 import { KeyConditions } from '@/components/travel-insurance/key-conditions'
-import { emptyTraveller, fieldRulesForCarrier, principalIndex, travellerOf, validateTravellers } from '@/utils/traveller-form'
-import { toPHP, formatFreeTextMoney } from '@/utils/fx'
-import { formatAmount as money, formatPHPAmount } from '@/utils/currency'
-import { formatDays, formatTripRange, getTripDays, titleCase, countryLabel } from '@/utils/trip-summary'
-import type { InsuranceBenefit } from '@/types/plan'
+import { PremiumBreakdownModal, PremiumSummary } from '@/components/travel-insurance/premium-summary'
+import { fieldRulesForCarrier, emptyTraveller, travellerOf, validateTravellers } from '@/utils/traveller-form'
+import { parseLocalIsoDate, toLocalIsoDate } from '@/utils/travel/age'
+import { formatPHP } from '@/utils/travel/money'
+import { formatDays, formatPartyType, formatTripRange, getTripDays, countryLabel } from '@/utils/trip-summary'
 import { resolveAgentCode } from '@/lib/agent-code'
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
-
-const addonLimit = (b: InsuranceBenefit) => {
-  const limit = formatBenefitLimit(b)
-  if (limit !== '—') return limit
-  if (b.DefaultLimitDesc && b.DefaultLimitDesc !== '0') return formatFreeTextMoney(b.DefaultLimitDesc)
-  const si = Number(b.Silimit)
-  return si > 0 ? `Up to ${formatPHPAmount(si)}` : 'Included'
-}
 
 /* ── Critical notice (spec D) ── */
 function ProposalNotice() {
@@ -123,7 +116,6 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
     travelersInfo,
     clientRequest,
     updateTravelersInfo,
-    updateCoverageOption,
     setStep,
     setRefCode,
   } = useTravelInsuranceStore()
@@ -131,42 +123,48 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
   const { mutateAsync: requestFullQuote, isPending: submitting } = useFullQuoteRequest()
 
   const plan = coverageOption.selectedPlan!
-  const adults = travelDetails.noOfAdults || 1
-  const total = adults + (travelDetails.noOfChildren || 0)
+  const travellerViews = useMemo(
+    () => selectTravellerViews({ travelDetails }),
+    [travelDetails]
+  )
+  const counts = useMemo(
+    () => selectCounts({ travelDetails }),
+    [travelDetails]
+  )
+  const total = travellerViews.length
+  const canonicalDobs = useMemo(
+    () => travellerViews.map((tv) => tv.dateOfBirth),
+    [travellerViews]
+  )
 
-  const [initialPrincipal] = useState(() => {
-    const saved = principalIndex(travelersInfo)
-    return saved < total ? saved : 0
-  })
   const [travellers, setTravellers] = useState<PersonalInfoFormData[]>(() =>
-    Array.from({ length: total }, (_, i) => {
-      const saved = travelersInfo[i] ?? emptyTraveller()
-      let data = { ...saved, idFrontUploaded: !!idFilesStore.get(i)?.frontId, idBackUploaded: !!idFilesStore.get(i)?.backId }
-
-      // Persist the lead traveller's DOB captured on the landing-page search
-      // onto the principal traveller — unless that traveller already has a
-      // real DOB. 1990-01-01 is the store's "unset" sentinel on both sides.
-      const isRealDob = (d: unknown): d is Date =>
-        d instanceof Date &&
-        !isNaN(d.getTime()) &&
-        d.toISOString().split('T')[0] !== '1990-01-01'
-      if (i === initialPrincipal && isRealDob(travelDetails.dateOfBirth) && !isRealDob(saved.dateOfBirth)) {
-        data = { ...data, dateOfBirth: travelDetails.dateOfBirth }
+    travellerViews.map((tv, i) => {
+      const saved = travelersInfo[i]
+      const savedDobIso = toLocalIsoDate(saved?.dateOfBirth)
+      const matchesCanonical = Boolean(saved && savedDobIso && savedDobIso === tv.dateOfBirth)
+      const base = matchesCanonical ? saved : emptyTraveller()
+      return {
+        ...base,
+        dateOfBirth: parseLocalIsoDate(tv.dateOfBirth) ?? base.dateOfBirth,
+        isPrincipalApplicant: i === 0,
+        selectedAddons: Array.isArray(base.selectedAddons) ? base.selectedAddons : [],
+        idFrontUploaded: matchesCanonical ? !!idFilesStore.get(i)?.frontId : false,
+        idBackUploaded: matchesCanonical ? !!idFilesStore.get(i)?.backId : false,
       }
-
-      data = { ...data, isPrincipalApplicant: i === initialPrincipal }
-
-      return data
     })
   )
   const [openIdx, setOpenIdx] = useState<Set<number>>(() => new Set([0]))
-  const [principalIdx, setPrincipalIdx] = useState(initialPrincipal)
   const [attempted, setAttempted] = useState(false)
   const [agreementOpen, setAgreementOpen] = useState(false)
   const [reviewOpen, setReviewOpen] = useState(false)
+  const [breakdownOpen, setBreakdownOpen] = useState(false)
   const [submitError, setSubmitError] = useState<{ message: string; details: string[] } | null>(null)
-  const [addons, setAddons] = useState<string[]>(coverageOption.selectedAddonBenefits ?? [])
-  const [planExpanded, setPlanExpanded] = useState(false)
+  const [serverErrors, setServerErrors] = useState<Record<string, string>>({})
+  const [compareAgainBanner, setCompareAgainBanner] = useState<{
+    message: string
+    actionLabel: string
+    href: string
+  } | null>(null)
   // Track which traveller cards have an active ID scan so the submit button
   // can be disabled while any scan is in-flight.
   const [scanningTravellers, setScanningTravellers] = useState<Set<number>>(() => new Set())
@@ -196,33 +194,47 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
   const fieldRules = useMemo(() => fieldRulesForCarrier(carrierCode), [carrierCode])
 
   /* Auto-expand next traveller when current completes */
-  const errors = useMemo(() => validateTravellers(travellers, adults, fieldRules), [travellers, adults, fieldRules])
+  const clientErrors = useMemo(
+    () => validateTravellers(travellers, fieldRules, canonicalDobs),
+    [travellers, fieldRules, canonicalDobs]
+  )
+  const errors = useMemo(
+    () => ({ ...serverErrors, ...clientErrors }),
+    [serverErrors, clientErrors]
+  )
 
   const handleTravellerChange = useCallback(
     (i: number, update: (prev: PersonalInfoFormData) => PersonalInfoFormData) => {
+      setServerErrors((prev) => {
+        if (!Object.keys(prev).some((k) => k.startsWith(`${i}.`))) return prev
+        const next: Record<string, string> = {}
+        for (const [k, v] of Object.entries(prev)) {
+          if (!k.startsWith(`${i}.`)) next[k] = v
+        }
+        return next
+      })
       setTravellers((prev) => {
         const next = prev.map((p, j) => (j === i ? update(p) : p))
         // Auto-expand next traveller if this one just became error-free
         const wasComplete =
-          !Object.keys(validateTravellers(prev, adults, fieldRules)).some((k) => k.startsWith(`${i}.`))
+          !Object.keys(validateTravellers(prev, fieldRules, canonicalDobs)).some((k) => k.startsWith(`${i}.`))
         const isNowComplete =
-          !Object.keys(validateTravellers(next, adults, fieldRules)).some((k) => k.startsWith(`${i}.`))
+          !Object.keys(validateTravellers(next, fieldRules, canonicalDobs)).some((k) => k.startsWith(`${i}.`))
         if (!wasComplete && isNowComplete && i < total - 1) {
           setOpenIdx((s) => new Set([...s, i + 1]))
         }
         return next
       })
     },
-    [adults, total, fieldRules]
+    [total, fieldRules, canonicalDobs]
   )
 
   const provider = COMPANIES.find((c) => c.carrierCode === carrierCode)
   const brand = CARRIER_BRAND_COLORS[carrierCode]
   const insurer = provider?.companyName || plan.CarrierProductName || carrierCode
   const logo = brand?.cardLogoTight || brand?.planCardLogo || provider?.image || plan.LogoUrl
-  const currency = plan.Currency || 'PHP'
-  const basePremium = toPHP(Number(plan.DuePremium || plan.GrossPremium || plan.BeforeVatPremium) || 0, currency)
-  const planName = plan.CarrierPlanDesc.trim()
+  const basePremiumStr = String(plan.DuePremium || plan.GrossPremium || plan.BeforeVatPremium || '0')
+  const planName = (plan.CarrierPlanDesc || plan.CarrierProductName || '').trim()
 
   const benefitGroups = useMemo(() => groupBenefits(plan), [plan])
   const addonGroups = useMemo(
@@ -236,13 +248,26 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
         })),
     [plan]
   )
-  const chosenAddons = addonGroups.filter((a) => addons.includes(a.code))
+  const addonNameMap = useMemo(() => {
+    const map: Record<string, string> = {}
+    for (const g of addonGroups) map[g.code] = g.name
+    return map
+  }, [addonGroups])
+  const travellerAddons = useMemo(
+    () => travellers.map((t) => t.selectedAddons ?? []),
+    [travellers]
+  )
+  const chosenAddonNames = useMemo(() => {
+    const selectedCodes = new Set(travellerAddons.flat())
+    return addonGroups.filter((a) => selectedCodes.has(a.code)).map((a) => a.name)
+  }, [addonGroups, travellerAddons])
 
-  const toggleAddon = (code: string, checked: boolean) => {
-    const next = checked ? [...addons, code] : addons.filter((c) => c !== code)
-    setAddons(next)
-    updateCoverageOption({ selectedAddonBenefits: next })
-  }
+  const handleEditTravellers = useCallback(() => {
+    const confirmed = window.confirm(
+      'Changing travellers re-compares plans and clears the details you’ve entered for changed travellers.'
+    )
+    if (confirmed) onEditTrip()
+  }, [onEditTrip])
 
   const focusFirstError = useCallback((keys: string[]) => {
     // Wait for the traveller accordions to expand before hunting for the field
@@ -274,9 +299,11 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
 
   const handleSubmit = async () => {
     setSubmitError(null)
+    setCompareAgainBanner(null)
+    setServerErrors({})
     try {
       const request = mapToIgwFullQuoteRequest(
-        { travelDetails, coverageOption: { ...coverageOption, selectedAddonBenefits: addons }, travelersInfo: travellers },
+        { travelDetails, coverageOption, travelersInfo: travellers },
         clientRequest.id ?? '',
         agentCode
       )
@@ -292,16 +319,76 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
       })
 
       if (!response?.success || !response.data) {
+        const rawErrors = (response?.errors ?? {}) as Record<string, string[] | string>
+        const mappedErrors: Record<string, string> = {}
+        const otherDetails: string[] = []
+        let banner: { message: string; actionLabel: string; href: string } | null = null
+        let principalLogError = false
+
+        for (const [key, val] of Object.entries(rawErrors)) {
+          const msg = Array.isArray(val) ? val[0] : String(val)
+          const dobMatch = key.match(/^travellers\.(\d+)\.date_of_birth$/)
+          if (dobMatch) {
+            const idx = Number(dobMatch[1])
+            banner = {
+              message: `Birth date for Traveller ${idx + 1} no longer matches your search.`,
+              actionLabel: 'Go back and compare again',
+              href: `/${agentCode}/travel-insurance`,
+            }
+            continue
+          }
+          const addonMatch = key.match(/^travellers\.(\d+)\.selected_addons(?:\.\d+)?$/)
+          if (addonMatch) {
+            const idx = Number(addonMatch[1])
+            mappedErrors[`${idx}.selectedAddons`] = msg
+            continue
+          }
+          const principalMatch = key.match(/^travellers\.(\d+)\.is_principal_applicant$/)
+          if (principalMatch) {
+            console.error('[travel] Unexpected is_principal_applicant 422:', key, msg)
+            principalLogError = true
+            continue
+          }
+          if (key === 'plan_code') {
+            banner = {
+              message: 'This plan can’t be purchased for your travellers.',
+              actionLabel: 'Back to plans',
+              href: `/${agentCode}/travel-insurance/plans`,
+            }
+            continue
+          }
+          if (msg) otherDetails.push(msg)
+        }
+
+        if (Object.keys(mappedErrors).length > 0) {
+          setServerErrors(mappedErrors)
+          setAttempted(true)
+          const bad = new Set(Object.keys(mappedErrors).map(travellerOf))
+          setOpenIdx((prev) => new Set([...prev, ...bad]))
+          setReviewOpen(false)
+          focusFirstError(Object.keys(mappedErrors))
+          return
+        }
+
+        if (banner) {
+          setCompareAgainBanner(banner)
+          setReviewOpen(false)
+          window.scrollTo({ top: 0, behavior: 'smooth' })
+          return
+        }
+
         setSubmitError({
-          message: response?.message || 'We could not create your quote.',
-          details: Object.values(response?.errors ?? {}).flat() as string[],
+          message: principalLogError
+            ? 'There was a problem with the traveller configuration. Please try again.'
+            : response?.message || 'We could not create your quote.',
+          details: otherDetails,
         })
         return
       }
 
       const policyData = igwFullQuoteToPolicyData(response.data, {
         travelDetails,
-        coverageOption: { ...coverageOption, selectedAddonBenefits: addons },
+        coverageOption,
         travelersInfo: travellers,
       })
       const apiResponse: FullQuoteResponse = { success: true, message: response.message, data: policyData }
@@ -337,7 +424,7 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
 
         {/* Desktop: show TripSummary inline (it manages its own floating state).
             Mobile: trip summary is shown inline as compact chip row — see below. */}
-        <TripSummary onEdit={onEditTrip} premium={`PHP ${money(basePremium)}`} />
+        <TripSummary onEdit={onEditTrip} premium={formatPHP(basePremiumStr)} />
 
         {/* ── Mobile compact trip chip (spec E) ── */}
         <div className="sm:hidden mt-4">
@@ -360,6 +447,25 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
             ? 'Review your plan, select add-ons and enter traveller details to generate your quote.'
             : 'Review your plan and enter traveller details to generate your quote.'}
         </p>
+
+        {/* ── 422 compare-again / plan-error banner (T5.6) ── */}
+        {compareAgainBanner && (
+          <div
+            role="alert"
+            className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--warn-border)] bg-[var(--warn-surface)] px-4 py-3 text-sm text-[var(--warn-text)]"
+          >
+            <div className="flex min-w-0 items-start gap-2.5">
+              <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <p className="min-w-0 leading-6 font-medium">{compareAgainBanner.message}</p>
+            </div>
+            <Link
+              href={compareAgainBanner.href}
+              className="inline-flex min-h-11 shrink-0 items-center rounded-md border border-[var(--warn-border)] bg-white px-3.5 py-2 text-sm font-semibold text-[var(--warn-text)] hover:bg-[var(--subtle)] dark:bg-[#1c1e1e]"
+            >
+              {compareAgainBanner.actionLabel}
+            </Link>
+          </div>
+        )}
 
         {/* ── Error summary (spec A) ── */}
         {hasErrors && (
@@ -436,14 +542,13 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
               </div>
             </details>
 
-            {/* ── Mobile compact plan summary row (spec E) ── */}
+            {/* ── Mobile / tablet compact plan summary row ── */}
             <div className="order-first lg:hidden">
               <div className="travel-applicant-card p-0 overflow-hidden">
                 <button
                   type="button"
-                  onClick={() => setPlanExpanded((v) => !v)}
-                  aria-expanded={planExpanded}
-                  aria-controls="mobile-plan-details"
+                  onClick={() => setBreakdownOpen(true)}
+                  aria-haspopup="dialog"
                   className="flex w-full items-center gap-3 px-4 py-3.5 text-left"
                 >
                   <div className="min-w-0 flex-1">
@@ -452,128 +557,45 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
                   </div>
                   <div className="shrink-0 text-right">
                     <p className="text-sm font-semibold text-[var(--primary)] dark:text-[#d0e3c8]">
-                      PHP {money(basePremium)}
+                      {formatPHP(basePremiumStr)}
                     </p>
-                    <p className="text-[11px] text-[var(--text-muted)]">total</p>
+                    <p className="text-[11px] font-medium text-[var(--primary)] underline underline-offset-2 dark:text-[#d0e3c8]">
+                      View breakdown
+                    </p>
                   </div>
-                  <ChevronRight
-                    className={`ml-1 size-4 shrink-0 text-[var(--text-muted)] transition-transform ${planExpanded ? 'rotate-90' : ''}`}
-                    aria-hidden
-                  />
+                  <ChevronRight className="ml-1 size-4 shrink-0 text-[var(--text-muted)]" aria-hidden />
                 </button>
-
-                {planExpanded && (
-                  <div id="mobile-plan-details" className="border-t border-[var(--border)] px-4 pb-4 pt-3">
-                    <dl className="space-y-3 text-sm">
-                      <div className="flex justify-between gap-4">
-                        <dt className="text-[var(--text-muted)]">Base plan × {total}</dt>
-                        <dd>PHP {money(basePremium)}</dd>
-                      </div>
-                      {chosenAddons.length > 0
-                        ? chosenAddons.map((a) => (
-                            <div key={a.code} className="flex justify-between gap-4">
-                              <dt className="text-[var(--text-muted)]">{a.name}</dt>
-                              <dd>Added</dd>
-                            </div>
-                          ))
-                        : (
-                          <div className="flex justify-between gap-4">
-                            <dt className="text-[var(--text-muted)]">Add-ons</dt>
-                            <dd className="text-[var(--text-muted)]">None</dd>
-                          </div>
-                        )}
-                    </dl>
-                    <div className="mt-4 flex items-center justify-between border-t border-[var(--border)] pt-3">
-                      <div>
-                        <p className="text-sm font-semibold">Total premium</p>
-                        <p className="text-xl font-semibold">PHP {money(basePremium)}</p>
-                        <p className="text-xs text-[var(--text-muted)]">For {plural(total, 'traveller')}</p>
-                      </div>
-                      <Link
-                        href={`/${agentCode}/travel-insurance/plans`}
-                        className="text-sm font-semibold text-[var(--primary)] underline underline-offset-4 dark:text-[#d0e3c8]"
-                      >
-                        Change plan
-                      </Link>
-                    </div>
-                    <ProposalNotice />
-                  </div>
-                )}
               </div>
             </div>
 
-            {/* Optional add-ons — always shown, content conditional */}
-            <details className="travel-applicant-card travel-addons">
-              <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-4">
-                <h2 className="text-base font-semibold">Add-ons</h2>
-                <span className="flex items-center gap-3 text-sm">
-                  {addonGroups.length === 0
-                    ? 'None available'
-                    : addons.length
-                    ? `${addons.length} selected`
-                    : 'None selected'}
-                  <ChevronDown className="travel-addons__chevron size-5 shrink-0" aria-hidden />
-                </span>
-              </summary>
-              {addonGroups.length === 0 ? (
-                <p className="mt-3 text-sm text-[var(--text-muted)]">
-                  No optional add-ons are available for this plan.
-                </p>
-              ) : (
-                <>
-                  <p className="mt-2 text-base leading-6 text-[var(--text-muted)]">
-                    Select additional cover for your plan. Add-on pricing is applied when your quote is generated.
-                  </p>
-                  <div className="mt-6 space-y-3">
-                    {addonGroups.map((addon) => {
-                      const selected = addons.includes(addon.code)
-                      return (
-                        <label key={addon.code} className={`travel-addon${selected ? ' is-selected' : ''}`}>
-                          <input
-                            type="checkbox"
-                            checked={selected}
-                            onChange={(e) => toggleAddon(addon.code, e.target.checked)}
-                            className="mt-1 size-5 shrink-0 accent-[var(--primary)]"
-                          />
-                          <span className="min-w-0 flex-1">
-                            <span className="travel-addon-title block font-semibold">{addon.name}</span>
-                            <span className="travel-addon-copy mt-2 block space-y-1 text-base leading-6">
-                              {addon.benefits.map((b, i) => (
-                                <span key={`${b.BenefitCode}-${i}`} className="flex justify-between gap-3">
-                                  <span className="min-w-0">{b.BenefitDesc}</span>
-                                  <span className="shrink-0 font-medium">{addonLimit(b)}</span>
-                                </span>
-                              ))}
-                            </span>
-                          </span>
-                          <span className="shrink-0 text-right text-xs text-[var(--text-muted)]">Priced at submission</span>
-                        </label>
-                      )
-                    })}
-                  </div>
-                </>
-              )}
-            </details>
-
             {/* Traveller form */}
             <form noValidate className="space-y-5" onSubmit={handleReview} id="traveller-form">
-              <div>
-                <h2 className="text-lg font-semibold sm:text-xl">Traveller information</h2>
-                <p className="mt-1.5 text-base leading-6 text-[var(--text-muted)]">
-                  Enter details as shown on each traveller&apos;s ID.
-                </p>
-                {total > 1 && (
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-semibold sm:text-xl">Traveller information</h2>
                   <p className="mt-1.5 text-base leading-6 text-[var(--text-muted)]">
-                    The <strong className="font-semibold text-[var(--text-sub)]">principal applicant</strong> is the policyholder. Their contact details are used for the policy and payment. Use &ldquo;Make principal&rdquo; on a traveller to change it.
+                    Enter details as shown on each traveller&apos;s ID.
                   </p>
-                )}
+                  {total > 1 && (
+                    <p className="mt-1.5 text-base leading-6 text-[var(--text-muted)]">
+                      Traveller 1 is the <strong className="font-semibold text-[var(--text-sub)]">Lead</strong> and policyholder for payment and policy correspondence.
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={handleEditTravellers}
+                  className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--primary)] underline underline-offset-4 hover:no-underline dark:text-[#d0e3c8]"
+                >
+                  Edit travellers
+                </button>
               </div>
 
               {travellers.map((t, i) => (
                 <TravellerCard
-                  key={i}
+                  key={travellerViews[i]?.id || i}
                   index={i}
-                  isAdult={i < adults}
+                  ageGroup={travellerViews[i]?.ageGroup ?? 'adult'}
                   data={t}
                   errors={errors}
                   showErrors={attempted}
@@ -589,17 +611,10 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
                   }
                   onChange={(update) => handleTravellerChange(i, update)}
                   onOpenAgreement={() => setAgreementOpen(true)}
-                  isPrincipal={principalIdx === i}
-                  onSetPrincipal={() => {
-                    setPrincipalIdx(i)
-                    // Keep isPrincipalApplicant in sync on every traveller so
-                    // the mapper can read it directly from the travellers array.
-                    setTravellers((prev) =>
-                      prev.map((t, j) => ({ ...t, isPrincipalApplicant: j === i }))
-                    )
-                  }}
-                  principalTraveller={i !== principalIdx ? travellers[principalIdx] : undefined}
+                  principalTraveller={i > 0 ? travellers[0] : undefined}
                   rules={fieldRules}
+                  addonGroups={addonGroups}
+                  onEditTravellers={handleEditTravellers}
                   onScanningChange={(scanning) =>
                     setScanningTravellers((prev) => {
                       const next = new Set(prev)
@@ -661,75 +676,22 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
             className="quote-summary-rail travel-applicant-card travel-selected-plan hidden lg:block"
             aria-labelledby="selected-plan-title"
           >
-            <p className="text-xs font-semibold uppercase tracking-wider text-[var(--primary)] dark:text-[#d0e3c8]">
-              Your selected plan
-            </p>
-            {logo && (
-              <Image
-                src={logo}
-                alt={insurer}
-                width={160}
-                height={64}
-                unoptimized
-                className="my-4 max-h-16 w-36 object-contain object-left"
-              />
-            )}
-            <p className="text-sm text-[var(--text-muted)]">{insurer}</p>
-            <h2 id="selected-plan-title" className="mt-1.5 text-base font-semibold">
-              {planName}
-            </h2>
-            <Link
-              href={`/${agentCode}/travel-insurance/plans`}
-              className="mt-2 inline-block text-sm text-[var(--primary)] underline underline-offset-4 dark:text-[#d0e3c8]"
-            >
-              Change plan
-            </Link>
-
-            <dl className="mt-5 space-y-3 border-t border-[var(--border)] pt-4 text-sm">
-              <div className="flex justify-between gap-4">
-                <dt className="text-[var(--text-muted)]">Base plan × {total}</dt>
-                <dd>PHP {money(basePremium)}</dd>
-              </div>
-              {chosenAddons.map((a) => (
-                <div key={a.code} className="flex justify-between gap-4">
-                  <dt className="text-[var(--text-muted)]">{a.name}</dt>
-                  <dd className="shrink-0">Added</dd>
-                </div>
-              ))}
-              {!chosenAddons.length && (
-                <div className="flex justify-between gap-4 text-[var(--text-muted)]">
-                  <dt>Add-ons</dt>
-                  <dd>None selected</dd>
-                </div>
-              )}
-            </dl>
-
-            <div
-              className="mt-5 border-t border-[var(--border)] pt-4"
-              aria-live="polite"
-              aria-atomic="true"
-            >
-              <p className="text-sm text-[var(--text-muted)]">Total premium</p>
-              <p className="mt-1 text-3xl font-semibold">PHP {money(basePremium)}</p>
-              <p className="mt-1 text-xs text-[var(--text-muted)]">
-                For {plural(total, 'traveller')}
-              </p>
-              {chosenAddons.length > 0 && (
-                <p className="mt-3 flex items-start gap-1.5 text-xs leading-5 text-[var(--text-muted)]">
-                  <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-                  Add-ons are priced at proposal generation.
-                </p>
-              )}
-            </div>
-
-            {/* ── Notice only — CTA lives in the form action row (spec D) ── */}
-            <div className="mt-5">
-              <ProposalNotice />
-            </div>
-
-            <p className="mt-4 text-xs leading-5 text-[var(--text-muted)]">
-              Premiums and cover are subject to insurer terms and conditions.
-            </p>
+            <PremiumSummary
+              plan={plan}
+              partyType={travelDetails.partyType}
+              travellers={travellerViews}
+              travellerAddons={travellerAddons}
+              addonNameMap={addonNameMap}
+              changePlanHref={`/${agentCode}/travel-insurance/plans`}
+              footerSlot={
+                <>
+                  <ProposalNotice />
+                  <p className="mt-4 text-xs leading-5 text-[var(--text-muted)]">
+                    Premiums and cover are subject to insurer terms and conditions.
+                  </p>
+                </>
+              }
+            />
           </aside>
         </div>
       </div>
@@ -741,8 +703,14 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
         className="quote-sticky-bar sm:hidden no-print"
       >
         <div className="min-w-0">
-          <p className="text-sm font-semibold text-[var(--text-main)]">PHP {money(basePremium)}</p>
-          <p className="truncate text-xs text-[var(--text-muted)]">for {plural(total, 'traveller')}</p>
+          <p className="text-sm font-semibold text-[var(--text-main)]">{formatPHP(basePremiumStr)}</p>
+          <button
+            type="button"
+            onClick={() => setBreakdownOpen(true)}
+            className="truncate text-xs font-medium text-[var(--primary)] underline underline-offset-2 dark:text-[#d0e3c8]"
+          >
+            View breakdown
+          </button>
         </div>
         <button
           type="submit"
@@ -761,6 +729,18 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
         </button>
       </div>
 
+      <PremiumBreakdownModal
+        open={breakdownOpen}
+        onClose={() => setBreakdownOpen(false)}
+        plan={plan}
+        partyType={travelDetails.partyType}
+        travellers={travellerViews}
+        travellerAddons={travellerAddons}
+        addonNameMap={addonNameMap}
+        changePlanHref={`/${agentCode}/travel-insurance/plans`}
+        footerSlot={<ProposalNotice />}
+      />
+
       <DataSharingDialog open={agreementOpen} onClose={() => setAgreementOpen(false)} />
       <ReviewDialog
         open={reviewOpen}
@@ -772,15 +752,15 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
           route,
           dates: formatTripRange(departure, returning),
           duration: formatDays(days),
-          travellers: `${plural(adults, 'adult')} · ${plural(total - adults, 'child').replace('childs', 'children')}`,
+          travellers: `${plural(counts.adults, 'adult')} · ${plural(counts.children, 'child').replace('childs', 'children')}`,
           tripType: travelDetails.isAnnualMultiTrip ? 'Annual multi-trip' : 'Single trip',
-          planType: titleCase(travelDetails.travelType),
+          planType: formatPartyType(travelDetails.partyType),
         }}
         travellers={travellers}
-        adults={adults}
+        adults={counts.adults}
         insurer={insurer}
         planName={planName}
-        addons={chosenAddons.map((a) => a.name)}
+        addons={chosenAddonNames}
       />
     </>
   )

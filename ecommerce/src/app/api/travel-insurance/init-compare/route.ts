@@ -52,12 +52,14 @@ export async function POST(req: NextRequest) {
     }
 
     const url = `${process.env.BASE_URL}/travel/compare-quote/init`
+    const idempotencyKey = req.headers.get('idempotency-key')
 
     const response = await axios.post(url, body, {
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
         Authorization: `Bearer ${process.env.BACKEND_TOKEN}`,
+        ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
       },
     })
 

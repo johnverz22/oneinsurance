@@ -131,6 +131,14 @@ export const PolicyCustomerSchema = z.object({
 })
 
 // Main Data Schemas
+export const GroupMemberSchema = z.object({
+  proposalNo: z.string(),
+  premium: z.string(),
+  travellerIndex: z.number(),
+})
+
+export type GroupMember = z.infer<typeof GroupMemberSchema>
+
 export const TravelPolicyDataSchema = z.object({
   Age: z.number(),
   AnnualPremium: z.number(),
@@ -194,6 +202,10 @@ export const TravelPolicyDataSchema = z.object({
   TravelDetailList: z.array(TravelDetailSchema),
   TravelType: z.string(),
   TripType: z.string(),
+  PartyType: z.enum(['individual', 'family', 'group']).optional(),
+  GroupMembers: z.array(GroupMemberSchema).optional(),
+  IssueUnconfirmed: z.boolean().optional(),
+  IssueIncompleteSince: z.string().nullable().optional(),
   UpdateBy: z.number().optional(),
   UpdateTime: z.string().optional(),
   VersionSeq: z.number(),
@@ -280,6 +292,25 @@ export const IssueQuoteDataSchema = z.object({
     })
     .optional(),
   travellers: z.array(IssueQuoteTravellerSchema).optional(),
+  quotes: z
+    .array(
+      z
+        .object({
+          proposal_number: z.string().optional(),
+          policy_no: z.string().nullable().optional(),
+          status: z.string().optional(),
+          certificate_url: z.string().nullable().optional(),
+          premium: z
+            .object({
+              amount: z.string().optional(),
+              currency: z.string().optional(),
+            })
+            .optional(),
+          travellers: z.array(IssueQuoteTravellerSchema).optional(),
+        })
+        .passthrough()
+    )
+    .optional(),
 })
 
 export const IssueQuoteResponseSchema = z.object({

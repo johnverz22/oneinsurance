@@ -1,0 +1,205 @@
+/**
+ * Compare-quote fixture cards derived from travel-fe-contract.md (sample values only).
+ * Typed against InsurancePlanSchema once T4.1 lands.
+ */
+
+export const malayanIndividualX2Card = {
+  insurer: { code: 'MIC', name: 'Malayan Insurance', logo_url: null },
+  product: { code: 'MIC-TRAVEL-MASTER', name: 'Travel Master' },
+  plan: { code: 'TMPHPC2', name: 'TM CSL ASIAN W/ COVID 500K', sum_insured: '500000.00' },
+  zone: { code: 'ASIAN', name: 'Asian' },
+  party_type: 'individual' as const,
+  premium: { amount: '648.00', currency: 'PHP' },
+  traveller_premiums: [
+    {
+      index: 0,
+      is_lead: true,
+      age_group: 'adult' as const,
+      age: 70,
+      age_band: { min_age: 68, max_age: 70 },
+      premium: '390.00',
+      is_insurable: true,
+    },
+    {
+      index: 1,
+      is_lead: false,
+      age_group: 'child' as const,
+      age: 8,
+      age_band: { min_age: 1, max_age: 64 },
+      premium: '258.00',
+      is_insurable: true,
+    },
+  ],
+  is_view_only: false,
+  view_only_reason: null,
+  coverages: [
+    {
+      category: 'Emergency Medical Treatment',
+      name: 'Coronavirus-19, Sickness and Accidents',
+      is_included: true,
+      addon_code: null,
+      limit: {
+        type: 'amount',
+        amount: '500000.00',
+        sub_limit_amount: null,
+        sub_limit_per: null,
+        per_unit: null,
+        per_unit_size: null,
+        max_units: null,
+        waiting_period_hours: null,
+        notes: null,
+      },
+    },
+  ],
+}
+
+export const malayanViewOnlyLead78Card = {
+  ...malayanIndividualX2Card,
+  plan: { code: 'TMPHPC1', name: 'TM CSL ASIAN 500K', sum_insured: '500000.00' },
+  premium: { amount: '580.00', currency: 'PHP' },
+  traveller_premiums: [
+    {
+      index: 0,
+      is_lead: true,
+      age_group: 'adult' as const,
+      age: 78,
+      age_band: { min_age: 73, max_age: 75 },
+      premium: '580.00',
+      is_insurable: false,
+    },
+  ],
+  is_view_only: true,
+  view_only_reason:
+    'Traveller(s) 0 are outside the ages this plan insures; the premium uses the nearest age band, for viewing only. It cannot be quoted.',
+}
+
+export const oonaCardWithAddons = {
+  insurer: { code: 'OONA', name: 'Oona Insurance', logo_url: null },
+  product: { code: 'OONA-TRAVEL', name: 'Oona Travel Protect' },
+  plan: { code: 'OONA-ESSENTIAL', name: 'Essential Asia', sum_insured: '1000000.00' },
+  zone: { code: 'ASIA', name: 'Asia' },
+  premium: { amount: '820.00', currency: 'PHP' },
+  coverages: [
+    {
+      category: 'Emergency Medical Treatment',
+      name: 'Accidental & Sickness Medical',
+      is_included: true,
+      addon_code: null,
+      limit: {
+        type: 'amount',
+        amount: '1000000.00',
+        sub_limit_amount: null,
+        sub_limit_per: null,
+        per_unit: null,
+        per_unit_size: null,
+        max_units: null,
+        waiting_period_hours: null,
+        notes: null,
+      },
+    },
+    {
+      category: 'Optional Benefits',
+      name: 'COVID-19 Medical Coverage',
+      is_included: false,
+      addon_code: 'covid19',
+      limit: {
+        type: 'amount',
+        amount: '250000.00',
+        sub_limit_amount: null,
+        sub_limit_per: null,
+        per_unit: null,
+        per_unit_size: null,
+        max_units: null,
+        waiting_period_hours: null,
+        notes: null,
+      },
+    },
+    {
+      category: 'Optional Benefits',
+      name: 'COVID-19 Quarantine Allowance',
+      is_included: false,
+      addon_code: 'covid19',
+      limit: {
+        type: 'amount',
+        amount: '15000.00',
+        sub_limit_amount: null,
+        sub_limit_per: null,
+        per_unit: null,
+        per_unit_size: null,
+        max_units: null,
+        waiting_period_hours: null,
+        notes: null,
+      },
+    },
+    {
+      category: 'Optional Benefits',
+      name: 'Cruise Cover',
+      is_included: false,
+      addon_code: 'cruise',
+      limit: {
+        type: 'amount',
+        amount: '100000.00',
+        sub_limit_amount: null,
+        sub_limit_per: null,
+        per_unit: null,
+        per_unit_size: null,
+        max_units: null,
+        waiting_period_hours: null,
+        notes: null,
+      },
+    },
+    {
+      category: 'Optional Benefits',
+      name: 'Adventure / Non-Selectable Benefit',
+      is_included: false,
+      addon_code: null,
+      limit: {
+        type: 'amount',
+        amount: '50000.00',
+        sub_limit_amount: null,
+        sub_limit_per: null,
+        per_unit: null,
+        per_unit_size: null,
+        max_units: null,
+        waiting_period_hours: null,
+        notes: null,
+      },
+    },
+  ],
+}
+
+export const malayanFamilyCard = {
+  ...malayanIndividualX2Card,
+  plan: { code: 'TMPHFAM1', name: 'TM FAMILY ASIAN 500K', sum_insured: '500000.00' },
+  party_type: 'family' as const,
+  premium: { amount: '1150.00', currency: 'PHP' },
+  traveller_premiums: [
+    {
+      index: 0,
+      is_lead: true,
+      age_group: 'adult' as const,
+      age: 38,
+      age_band: { min_age: 18, max_age: 64 },
+      premium: '1150.00',
+      is_insurable: true,
+    },
+    {
+      index: 1,
+      is_lead: false,
+      age_group: 'adult' as const,
+      age: 36,
+      age_band: { min_age: 18, max_age: 64 },
+      premium: '0.00',
+      is_insurable: true,
+    },
+    {
+      index: 2,
+      is_lead: false,
+      age_group: 'child' as const,
+      age: 8,
+      age_band: { min_age: 1, max_age: 17 },
+      premium: '0.00',
+      is_insurable: true,
+    },
+  ],
+}

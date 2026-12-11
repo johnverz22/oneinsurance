@@ -1,8 +1,13 @@
 import { TravelInsuranceFormData } from '@/types/travel-insurance/travel-insurance-request'
+import type { PartyType } from '@/types/travel-insurance/travellers'
+import { toLocalIsoDate } from '@/utils/travel/age'
+import {
+  CompareTravellerPayload,
+  toCompareTravellers,
+} from '@/utils/travel/travellers'
 
 /**
- * Flat compare-quote init payload — docs/api_docs_latest/compare-quote-flat-payload-fe.md.
- * The backend rejects the old InsureMo-shaped body with a 422.
+ * Flat compare-quote init payload per travel-fe-contract.md.
  */
 export interface InitCompareQuoteRequest {
   origin_country: string
@@ -10,8 +15,8 @@ export interface InitCompareQuoteRequest {
   return_destination?: string
   departure_date: string | null
   return_date: string | null
-  traveler_count: number
-  principal_date_of_birth: string | null
+  party_type: PartyType
+  travellers: CompareTravellerPayload[]
   agent_code: string
   slug: string
   /** Sent only for annual multi-trip; omitted for single trips. */
@@ -285,16 +290,12 @@ export function travelInsuranceSchemaToInitCompareQuote(
   travelInsurance: TravelInsuranceFormData,
   agentCode?: string
 ): InitCompareQuoteRequest {
-  const dateOfBirth = travelInsurance.dateOfBirth
-    ? new Date(travelInsurance.dateOfBirth).toISOString().split('T').at(0)
-    : null
-
   const departureDate = travelInsurance.departureDate
-    ? new Date(travelInsurance.departureDate).toISOString().split('T').at(0)
+    ? toLocalIsoDate(new Date(travelInsurance.departureDate)) || null
     : null
 
   const returnDate = travelInsurance.returnDate
-    ? new Date(travelInsurance.returnDate).toISOString().split('T').at(0)
+    ? toLocalIsoDate(new Date(travelInsurance.returnDate)) || null
     : null
 
   const returnDestination = travelInsurance.returnDestination
@@ -308,6 +309,11 @@ export function travelInsuranceSchemaToInitCompareQuote(
     ...new Set(outboundLegs.map((td) => toIso2(td.TravelCountry))),
   ]
 
+  const travellers = toCompareTravellers(
+    travelInsurance.travellers,
+    departureDate ?? ''
+  )
+
   return {
     origin_country: toIso2(
       travelInsurance.travelDetailList[0]?.PlaceOfOrgin ?? 'PHILIPPINES'
@@ -317,10 +323,10 @@ export function travelInsuranceSchemaToInitCompareQuote(
     ...(returnDestination
       ? { return_destination: toIso2(returnDestination) }
       : {}),
-    departure_date: departureDate ?? null,
-    return_date: returnDate ?? null,
-    traveler_count: travelInsurance.noOfAdults + travelInsurance.noOfChildren,
-    principal_date_of_birth: dateOfBirth ?? null,
+    departure_date: departureDate,
+    return_date: returnDate,
+    party_type: travelInsurance.partyType,
+    travellers,
     agent_code: agentCode ?? '',
     slug: 'travel-insurance',
     ...(travelInsurance.isAnnualMultiTrip ? { trip_type: 'annual' as const } : {}),

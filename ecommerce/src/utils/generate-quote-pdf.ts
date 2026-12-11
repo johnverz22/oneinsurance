@@ -8,9 +8,11 @@ import { getCityNameByCityCode, getProvinceNameByProvCode } from '@/utils/addres
 import { getCanonicalConfigForBenefit, resolveLimitDisplay, sanitizeLabel } from '@/utils/travel-benefits-helpers'
 import { buildProposalUrl, PROPOSAL_VALIDITY_HOURS } from '@/utils/proposal-loader'
 import { PRIMARY_AGENT_CODE } from '@/lib/agent-code'
-import { countryLabel } from '@/utils/trip-summary'
+import { countryLabel, formatPartyType } from '@/utils/trip-summary'
 import { formatPHPAmount } from '@/utils/currency'
 import { getPrincipal } from '@/utils/traveller-form'
+import { countAdultsChildren } from '@/utils/travel/travellers'
+import { toLocalIsoDate } from '@/utils/travel/age'
 
 interface QuotePDFData {
   travelDetails: TravelInsuranceFormData
@@ -345,9 +347,13 @@ function renderQuote(
   const proposalNo = d?.ProposalNo || 'N/A'
   if (!d?.ProposalNo) logError('Missing ProposalNo in full-quote response')
 
-  const adults = travelDetails.noOfAdults
-  const children = travelDetails.noOfChildren
-  const counts = travelerCounts(adults, children)
+  const departureIso = toLocalIsoDate(travelDetails.departureDate)
+  const { adults, children, total: travellerTotal } = countAdultsChildren(
+    travelDetails.travellers ?? [],
+    departureIso
+  )
+  const partyLabel = formatPartyType(travelDetails.partyType ?? 'individual')
+  const counts = `${partyLabel} \u00b7 ${travellerTotal} ${travellerTotal === 1 ? 'traveller' : 'travellers'} (${travelerCounts(adults, children)})`
   const destinations =
     [...new Set(travelDetails.travelDetailList.map((t) => clean(countryLabel(t.TravelCountry))).filter(Boolean))].join(', ') || 'N/A'
   const origin = clean(countryLabel(travelDetails.travelDetailList[0]?.PlaceOfOrgin)) || 'N/A'
@@ -493,15 +499,22 @@ function renderQuote(
       doc.text(text, x, base(top, fs), { align: c.align ?? 'left' })
     }
     const hh = lh(FS.label) + CELL_PAD * 2
+    const drawHeader = () => {
+      cols.forEach((c, i) => drawCell(c.label.toUpperCase(), i, y + CELL_PAD, FS.label, 'bold', MUTED))
+      y += hh
+      stroke(HEAD_RULE, 0.26)
+      doc.line(innerX, y, innerX + innerW, y)
+    }
     ensure(hh + lh(FS.body) + CELL_PAD * 2)
-    cols.forEach((c, i) => drawCell(c.label.toUpperCase(), i, y + CELL_PAD, FS.label, 'bold', MUTED))
-    y += hh
-    stroke(HEAD_RULE, 0.26)
-    doc.line(innerX, y, innerX + innerW, y)
+    drawHeader()
     rows.forEach((r, ri) => {
       const wrapped = r.cells.map((t, i) => wrap(t, cols[i].w - 2, FS.body, r.bold ? 'bold' : 'normal'))
       const h = Math.max(...wrapped.map((l) => l.length)) * lh(FS.body) + CELL_PAD * 2
+      const prevPages = doc.getNumberOfPages()
       ensure(h)
+      if (doc.getNumberOfPages() > prevPages) {
+        drawHeader()
+      }
       wrapped.forEach((lines, i) => drawCell(lines, i, y + CELL_PAD, FS.body, r.bold ? 'bold' : 'normal', INK))
       y += h
       if (ri < rows.length - 1) {
@@ -817,15 +830,22 @@ function renderQuote(
           { label: 'Date of birth', w: w[3] },
           { label: 'Age', w: w[4], align: 'right' },
         ],
-        travelers.map((t, i) => ({
-          cells: [
-            String(i + 1),
-            holderName && t.name.toLowerCase() === holderName.toLowerCase() ? `${t.name} (Principal)` : t.name,
-            t.type,
-            t.dob,
-            t.age,
-          ],
-        }))
+        travelers.map((t, i) => {
+          const info = travelersInfo?.[i]
+          const addonText = info?.selectedAddons?.length
+            ? ` · Add-ons: ${info.selectedAddons.join(', ')}`
+            : ''
+          const leadSuffix = i === 0 ? ' (Lead)' : ''
+          return {
+            cells: [
+              String(i + 1),
+              `${t.name}${leadSuffix}${addonText}`,
+              t.type,
+              t.dob,
+              t.age,
+            ],
+          }
+        })
       )
     })
   }
@@ -857,9 +877,30 @@ function renderQuote(
     const before = d?.BeforeVatPremium || gross
     const lgt = d?.LGT || 0
     const taxTotal = Math.max(0, gross - before - lgt)
-    const rows: { cells: string[]; bold?: boolean }[] = [
-      { cells: [`Base premium \u00b7 ${counts}`, money(before)] },
-    ]
+    const groupMembers = d?.GroupMembers ?? []
+    const isMalayanGroup = groupMembers.length > 1 && travelDetails.partyType === 'individual'
+    const policyLabel = isMalayanGroup
+      ? `${groupMembers.length} policies, paid once`
+      : travelDetails.partyType === 'individual'
+        ? travellerTotal >= 2
+          ? '1 shared policy'
+          : '1 policy'
+        : `One policy for ${travellerTotal} travellers`
+
+    const rows: { cells: string[]; bold?: boolean }[] = []
+
+    if (isMalayanGroup) {
+      groupMembers.forEach((m, idx) => {
+        const name = travelers[m.travellerIndex]?.name || `Traveller ${m.travellerIndex + 1}`
+        const leadTag = idx === 0 ? ' (Lead)' : ''
+        rows.push({
+          cells: [`${name}${leadTag} · ${m.proposalNo}`, money(Number(m.premium) || 0)],
+        })
+      })
+    } else {
+      rows.push({ cells: [`Base premium \u00b7 ${counts}`, money(before)] })
+    }
+
     if (lgt > 0.005) rows.push({ cells: ['Local government tax', money(lgt)] })
     if (taxTotal <= 0.005) rows.push({ cells: ['Taxes & fees', 'Included in premium'] })
     else {
@@ -877,7 +918,12 @@ function renderQuote(
         rows.push({ cells: ['Taxes & fees (VAT, DST, other)', money(taxTotal)] })
       }
     }
-    rows.push({ cells: ['Total premium', money(gross)], bold: true })
+    rows.push({ cells: [`Total premium (${policyLabel})`, money(gross)], bold: true })
+    if (groupMembers.length > 1) {
+      rows.push({
+        cells: ['Policy references', groupMembers.map((m) => m.proposalNo).join(', ')],
+      })
+    }
     table(
       [
         { label: 'Description', w: innerW - 50 },

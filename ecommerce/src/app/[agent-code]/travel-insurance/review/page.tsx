@@ -32,12 +32,15 @@ import {
   useFullQuoteResponseStore,
   useTravelInsuranceStore,
 } from '@/store/travel-insurance-store'
+import { selectCounts, selectTravellerViews } from '@/store/travel-selectors'
+import type { AgeGroup } from '@/types/travel-insurance/travellers'
 import { COMPANIES, CARRIER_BRAND_COLORS } from '@/constants/companies'
 import { PH_ID_TYPES, type PersonalInfoFormData } from '@/types/travel-insurance/travel-insurance-request'
 import { getCityNameByCityCode, getProvinceNameByProvCode } from '@/utils/address-util'
 import { groupPlanBenefits } from '@/utils/travel-benefits-helpers'
 import { formatBenefitLimit, groupBenefits } from '@/utils/travel-benefits'
 import { KeyConditions } from '@/components/travel-insurance/key-conditions'
+import { PremiumSummary } from '@/components/travel-insurance/premium-summary'
 import { toPHP, formatFreeTextMoney } from '@/utils/fx'
 import { formatAmount as money, formatPHPAmount } from '@/utils/currency'
 import { formatDays, formatTripRange, getTripDays, countryLabel } from '@/utils/trip-summary'
@@ -289,8 +292,15 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
   const plan = coverageOption.selectedPlan!
 
   const proposalNo = apiData.ProposalNo
-  const adults = travelDetails.noOfAdults || 1
-  const total = adults + (travelDetails.noOfChildren || 0)
+  const travellerViews = useMemo(
+    () => selectTravellerViews({ travelDetails }),
+    [travelDetails]
+  )
+  const counts = useMemo(
+    () => selectCounts({ travelDetails }),
+    [travelDetails]
+  )
+  const total = counts.total
   const retrieved = useMemo(() => {
     try {
       return sessionStorage.getItem(RETRIEVED_PROPOSAL_KEY) === proposalNo
@@ -313,21 +323,32 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
   const planName = plan.CarrierPlanDesc.trim()
 
   const benefitGroups = useMemo(() => groupBenefits(plan), [plan])
-  const selectedAddons = useMemo(
+  const travellerAddons = useMemo(
+    () => travelersInfo.map((t) => t.selectedAddons ?? []),
+    [travelersInfo]
+  )
+  const addonGroups = useMemo(
     () =>
       Object.entries(groupPlanBenefits(plan).groupedAddonBenefits)
-        .filter(([code, g]) => g.children.length > 0 && coverageOption.selectedAddonBenefits?.includes(code))
+        .filter(([, g]) => g.children.length > 0)
         .map(([code, g]) => ({ code, name: g.parent.CoverageName || g.parent.BenefitDesc, benefits: g.children })),
-    [plan, coverageOption.selectedAddonBenefits]
+    [plan]
   )
+  const addonNameMap = useMemo(() => {
+    const map: Record<string, string> = {}
+    for (const g of addonGroups) map[g.code] = g.name
+    return map
+  }, [addonGroups])
+  const selectedAddons = useMemo(() => {
+    const chosenCodes = new Set(travellerAddons.flat())
+    return addonGroups.filter((g) => chosenCodes.has(g.code))
+  }, [addonGroups, travellerAddons])
 
   const planPremium = toPHP(
     Number(plan.DuePremium || plan.GrossPremium || plan.BeforeVatPremium) || 0,
     plan.Currency || 'PHP'
   )
   const totalPremium = Number(apiData.DuePremium) || planPremium
-  const beforeVat = Number(apiData.BeforeVatPremium) || 0
-  const lgt = Number(apiData.LGT) || 0
 
   const detail = travelDetails.travelDetailList[0]
   const departure = new Date(travelDetails.departureDate)
@@ -648,66 +669,35 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
               )}
               <div className="space-y-4">
                 {travellers.map((t, i) => (
-                  <TravellerReview key={i} index={i} isAdult={i < adults} t={t} masked={retrieved} showPrincipal={travellers.length > 1} />
+                  <TravellerReview
+                    key={i}
+                    index={i}
+                    ageGroup={travellerViews[i]?.ageGroup ?? 'adult'}
+                    t={t}
+                    masked={retrieved}
+                    addonNames={(t.selectedAddons ?? []).map((c) => addonNameMap[c] || c)}
+                  />
                 ))}
               </div>
             </section>
           </div>
 
           <aside className="order-first sm:order-none travel-applicant-card travel-selected-plan" aria-labelledby="selected-plan-title">
-            <p className="text-xs font-semibold uppercase tracking-wider text-[var(--primary)] dark:text-[#d0e3c8]">
-              Your selected plan
-            </p>
-            {logo && (
-              <Image
-                src={logo}
-                alt={insurer}
-                width={160}
-                height={64}
-                unoptimized
-                className="my-5 max-h-16 w-36 rounded-md bg-white object-contain object-left p-1.5"
-              />
-            )}
-            <p className="text-sm text-[var(--text-muted)]">{insurer}</p>
-            <h2 id="selected-plan-title" className="mt-2 text-base font-semibold">
-              {planName}
-            </h2>
-
-            <dl className="mt-6 space-y-4 border-t border-[var(--border)] pt-5 text-sm">
-              <div className="flex justify-between gap-4">
-                <dt>
-                  {selectedAddons.length ? 'Plan & add-ons' : 'Base plan'} × {total}
-                </dt>
-                <dd>PHP {money(beforeVat || totalPremium - lgt)}</dd>
-              </div>
-              {selectedAddons.map((a) => (
-                <div key={a.code} className="flex justify-between gap-4 text-[var(--text-muted)]">
-                  <dt>{a.name}</dt>
-                  <dd className="shrink-0">Included</dd>
-                </div>
-              ))}
-              {!selectedAddons.length && (
-                <div className="flex justify-between gap-4 text-[var(--text-muted)]">
-                  <dt>Add-ons</dt>
-                  <dd>None selected</dd>
-                </div>
-              )}
-              {lgt > 0 && (
-                <div className="flex justify-between gap-4">
-                  <dt>Local government tax</dt>
-                  <dd>PHP {money(lgt)}</dd>
-                </div>
-              )}
-            </dl>
-
-            <div className="mt-6 border-t border-[var(--border)] pt-5" aria-live="polite" aria-atomic="true">
-              <p className="text-sm">Total premium</p>
-              <p className="mt-1 text-3xl font-semibold">PHP {money(totalPremium)}</p>
-              <p className="mt-2 text-xs text-[var(--text-muted)]">For {plural(total, 'traveller')}</p>
-            </div>
-            <p className="mt-5 text-xs leading-5 text-[var(--text-muted)]">
-              Premiums and cover are subject to insurer terms and conditions.
-            </p>
+            <PremiumSummary
+              plan={plan}
+              partyType={travelDetails.partyType}
+              travellers={travellerViews}
+              travellerAddons={travellerAddons}
+              addonNameMap={addonNameMap}
+              isPostFullQuote
+              fullQuoteTotal={apiData.DuePremium ?? totalPremium}
+              groupMembers={apiData.GroupMembers}
+              footerSlot={
+                <p className="text-xs leading-5 text-[var(--text-muted)]">
+                  Premiums and cover are subject to insurer terms and conditions.
+                </p>
+              }
+            />
 
             <div className="no-print">
               {expired ? (
@@ -839,17 +829,19 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
 
 function TravellerReview({
   index,
-  isAdult,
+  ageGroup,
   t,
   masked,
-  showPrincipal,
+  addonNames = [],
 }: {
   index: number
-  isAdult: boolean
+  ageGroup: AgeGroup | null
   t: PersonalInfoFormData
   masked: boolean
-  showPrincipal: boolean
+  addonNames?: string[]
 }) {
+  const isLead = index === 0
+  const ageGroupLabel = ageGroup === 'child' ? 'Child' : 'Adult'
   const name = [t.firstName, t.middleName, t.lastName].filter(Boolean).join(' ') +
     (t.suffix && t.suffix !== 'No Suffix' ? `, ${t.suffix}` : '')
   const address = [
@@ -876,6 +868,13 @@ function TravellerReview({
     { label: 'Identification', value: idNo ? `${idType} · ${idNo}` : '', icon: <IdCard className="size-4" /> },
     { label: 'Address', value: address, icon: <Home className="size-4" />, cls: 'travel-review-person__address' },
   ]
+  if (addonNames.length > 0) {
+    facts.push({
+      label: 'Add-ons',
+      value: addonNames.join(', '),
+      icon: <Check className="size-4" />,
+    })
+  }
   if (hasBeneficiary) {
     facts.push(
       {
@@ -896,9 +895,14 @@ function TravellerReview({
             <User className="size-5" aria-hidden />
           </span>
           <span className="min-w-0">
-            <span className="travel-review-person__caption">
-              Traveller {index + 1} · {isAdult ? 'Adult' : 'Child'}
-              {showPrincipal && t.isPrincipalApplicant ? ' · Principal applicant' : ''}
+            <span className="travel-review-person__caption flex flex-wrap items-center gap-1.5">
+              <span>Traveller {index + 1}</span>
+              {isLead && (
+                <span className="rounded-full bg-[#e2eddb] px-2 py-0.5 text-[11px] font-semibold text-[#006838] dark:bg-[#1c3020] dark:text-[#d0e3c8]">
+                  Lead
+                </span>
+              )}
+              <span>· {ageGroupLabel}</span>
             </span>
             <h3 className="text-base font-semibold">{name || 'Name not provided'}</h3>
           </span>

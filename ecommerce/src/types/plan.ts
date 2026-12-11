@@ -42,9 +42,25 @@ export const InsuranceBenefitSchema = z.object({
   Id: z.string().optional(),
   IsApplicable: z.string().optional(),
   IsMainBenefit: z.string().optional(),
+  IsSelectable: z.boolean().optional(),
   Silimit: z.string().optional(),
   SubCoverageName: z.string().optional(),
 })
+
+export const TravellerPremiumSchema = z.object({
+  index: z.number(),
+  is_lead: z.boolean(),
+  age_group: z.enum(['adult', 'child']),
+  age: z.number(),
+  age_band: z.object({
+    min_age: z.number(),
+    max_age: z.number(),
+  }),
+  premium: z.string(),
+  is_insurable: z.boolean(),
+})
+
+export type TravellerPremium = z.infer<typeof TravellerPremiumSchema>
 
 export const InsurancePlanSchema = z.object({
   AddonBenefits: z.array(InsuranceBenefitSchema),
@@ -69,6 +85,10 @@ export const InsurancePlanSchema = z.object({
   TaxAmount: z.union([z.number(), z.string()]).nullable(),
   VatAmount: z.union([z.number(), z.string()]).nullable(),
   Zone: z.object({ code: z.string(), name: z.string() }).optional(),
+  PartyType: z.enum(['individual', 'family', 'group']).optional(),
+  TravellerPremiums: z.array(TravellerPremiumSchema).optional(),
+  IsViewOnly: z.boolean().optional(),
+  ViewOnlyReason: z.string().nullable().optional(),
 })
 
 export const TravelInsuranceDataSchema = z.object({

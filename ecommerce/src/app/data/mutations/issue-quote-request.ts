@@ -4,10 +4,12 @@ import axios from 'axios'
 
 export class IssueQuoteError extends Error {
   status?: number
-  constructor(message: string, status?: number) {
+  code?: string
+  constructor(message: string, status?: number, code?: string) {
     super(message)
     this.name = 'IssueQuoteError'
     this.status = status
+    this.code = code
   }
 }
 
@@ -29,6 +31,7 @@ export function useIssueQuoteRequest() {
       issueQuoteRequest: IssueQuoteRequest
     }) => {
       let responseData: unknown
+      let responseStatus = 200
       try {
         const response = await axios.post(
           `/api/travel-insurance/issue-quote`,
@@ -36,15 +39,29 @@ export function useIssueQuoteRequest() {
           { headers: { 'Content-Type': 'application/json' } }
         )
         responseData = response.data
+        responseStatus = response.status
       } catch (err: any) {
         const status: number | undefined = err?.response?.status
         const data = err?.response?.data
+        const code: string | undefined =
+          (typeof data?.code === 'string' && data.code) ||
+          (typeof data?.error_code === 'string' && data.error_code) ||
+          undefined
         const backendMessage: string | undefined =
           (typeof data?.message === 'string' && data.message) ||
           (typeof data?.error === 'string' && data.error) ||
           undefined
-        console.warn('[issue-quote] HTTP error', { status, message: backendMessage ?? err?.message })
-        throw new IssueQuoteError(resolveIssueQuoteMessage(status, backendMessage), status)
+        console.warn('[issue-quote] HTTP error', { status, code, message: backendMessage ?? err?.message })
+        throw new IssueQuoteError(resolveIssueQuoteMessage(status, backendMessage), status, code)
+      }
+
+      if (responseStatus === 202) {
+        const raw = responseData as any
+        throw new IssueQuoteError(
+          raw?.message || 'Payment received, being processed.',
+          202,
+          typeof raw?.code === 'string' ? raw.code : 'issue_in_progress'
+        )
       }
 
       const parsed = IssueQuoteResponseSchema.safeParse(responseData)
@@ -58,6 +75,11 @@ export function useIssueQuoteRequest() {
       if (!result.success) {
         console.error('[issue-quote] unsuccessful:', result)
         throw new Error(result.message || 'Issue quote returned unsuccessful')
+      }
+
+      const firstQuotePolicyNo = result.data?.quotes?.[0]?.policy_no
+      if (result.data && !result.data.policy_no && firstQuotePolicyNo) {
+        result.data.policy_no = firstQuotePolicyNo
       }
 
       if (!result.data?.policy_no) {

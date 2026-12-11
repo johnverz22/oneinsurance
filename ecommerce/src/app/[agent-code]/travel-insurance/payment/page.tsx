@@ -32,9 +32,11 @@ import { storePaymentBrand } from '@/utils/custom-fields-storage'
 import { mapToHostedCheckoutRequest, pesosToDltString, type BillingFormData } from '@/utils/payment-mappers'
 import type { PaymentBrand } from '@/types/payment'
 import { idFilesStore, useFullQuoteResponseStore, useTravelInsuranceStore } from '@/store/travel-insurance-store'
+import { selectCounts, selectTravellerViews } from '@/store/travel-selectors'
 import { COMPANIES, CARRIER_BRAND_COLORS } from '@/constants/companies'
 import { getCityNameByCityCode, getProvinceNameByProvCode } from '@/utils/address-util'
 import { groupPlanBenefits } from '@/utils/travel-benefits-helpers'
+import { PremiumSummary } from '@/components/travel-insurance/premium-summary'
 import { toPHP } from '@/utils/fx'
 import { formatAmount as money } from '@/utils/currency'
 import { getPrincipal } from '@/utils/traveller-form'
@@ -175,34 +177,48 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
   const plan = coverageOption.selectedPlan!
   const proposalNo = apiData.ProposalNo
 
-  const adults = travelDetails.noOfAdults || 1
-  const total = adults + (travelDetails.noOfChildren || 0)
+  const travellerViews = useMemo(
+    () => selectTravellerViews({ travelDetails }),
+    [travelDetails],
+  )
+  const counts = useMemo(
+    () => selectCounts({ travelDetails }),
+    [travelDetails],
+  )
+  const total = counts.total
   const expired = isProposalExpired(apiData)
+  const paymentSubmitResponse = useTravelInsuranceStore((s) => s.paymentSubmitResponse)
+  const hasPaymentReference = Boolean(
+    paymentSubmitResponse?.data?.merchant_transaction_id ||
+      paymentSubmitResponse?.data?.payment_url,
+  )
 
   const provider = COMPANIES.find((c) => c.carrierCode === coverageOption.carrierCode)
   const brand = CARRIER_BRAND_COLORS[coverageOption.carrierCode]
   const insurer = provider?.companyName || plan.CarrierProductName || coverageOption.carrierCode
-  const logo = brand?.cardLogoTight || brand?.planCardLogo || provider?.image || plan.LogoUrl
   const planName = plan.CarrierPlanDesc.trim()
 
-  const selectedAddons = useMemo(
-    () =>
-      Object.entries(groupPlanBenefits(plan).groupedAddonBenefits)
-        .filter(([code, g]) => g.children.length > 0 && coverageOption.selectedAddonBenefits?.includes(code))
-        .map(([code, g]) => ({
-          code,
-          name: g.parent.CoverageName || g.parent.BenefitDesc,
-        })),
-    [plan, coverageOption.selectedAddonBenefits],
+  const travellerAddons = useMemo(
+    () => travelersInfo.map((t) => t.selectedAddons ?? []),
+    [travelersInfo],
   )
+  const addonNameMap = useMemo(() => {
+    const map: Record<string, string> = {}
+    for (const [code, g] of Object.entries(groupPlanBenefits(plan).groupedAddonBenefits)) {
+      if (g.children.length > 0) map[code] = g.parent.CoverageName || g.parent.BenefitDesc
+    }
+    return map
+  }, [plan])
+  const selectedAddons = useMemo(() => {
+    const codes = Array.from(new Set(travellerAddons.flat()))
+    return codes.map((code) => ({ code, name: addonNameMap[code] || code }))
+  }, [travellerAddons, addonNameMap])
 
   const planPremium = toPHP(
     Number(plan.DuePremium || plan.GrossPremium || plan.BeforeVatPremium) || 0,
     plan.Currency || 'PHP',
   )
   const totalPremium = Number(apiData.DuePremium) || planPremium
-  const beforeVat = Number(apiData.BeforeVatPremium) || 0
-  const lgt = Number(apiData.LGT) || 0
 
   const detail = travelDetails.travelDetailList[0]
   const departure = new Date(travelDetails.departureDate)
@@ -488,7 +504,8 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
   const travellerNames = travelersInfo
     .map((t, i) => {
       const n = [t.firstName, t.middleName, t.lastName].filter(Boolean).join(' ') || 'Name not provided'
-      return `${n} (${i < adults ? 'Adult' : 'Child'}${t.isPrincipalApplicant && travelersInfo.length > 1 ? ', Principal' : ''})`
+      const ageLabel = travellerViews[i]?.ageGroup === 'child' ? 'Child' : 'Adult'
+      return `${n} (${ageLabel}${i === 0 && travelersInfo.length > 1 ? ', Lead' : ''})`
     })
     .join(', ')
 
@@ -930,62 +947,35 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
             className="order-first sm:order-none travel-applicant-card travel-selected-plan"
             aria-labelledby="selected-plan-title"
           >
-            <p className="text-xs font-semibold uppercase tracking-wider text-[var(--primary)] dark:text-[#d0e3c8]">
-              Your selected plan
-            </p>
-            {logo && (
-              <Image
-                src={logo}
-                alt={insurer}
-                width={160}
-                height={64}
-                unoptimized
-                className="my-5 max-h-16 w-36 rounded-md bg-white object-contain object-left p-1.5"
-              />
-            )}
-            <p className="text-sm text-[var(--text-muted)]">{insurer}</p>
-            <h2 id="selected-plan-title" className="mt-2 text-base font-semibold">
-              {planName}
-            </h2>
-
-            <dl className="mt-6 space-y-4 border-t border-[var(--border)] pt-5 text-sm">
-              <div className="flex justify-between gap-4">
-                <dt>
-                  {selectedAddons.length ? 'Plan & add-ons' : 'Base plan'} × {total}
-                </dt>
-                <dd>PHP {money(beforeVat || totalPremium - lgt)}</dd>
-              </div>
-              {selectedAddons.map((a) => (
-                <div key={a.code} className="flex justify-between gap-4 text-[var(--text-muted)]">
-                  <dt>{a.name}</dt>
-                  <dd className="shrink-0">Included</dd>
-                </div>
-              ))}
-              {!selectedAddons.length && (
-                <div className="flex justify-between gap-4 text-[var(--text-muted)]">
-                  <dt>Add-ons</dt>
-                  <dd>None selected</dd>
-                </div>
-              )}
-              {lgt > 0 && (
-                <div className="flex justify-between gap-4">
-                  <dt>Local government tax</dt>
-                  <dd>PHP {money(lgt)}</dd>
-                </div>
-              )}
-            </dl>
-
-            <div className="mt-6 border-t border-[var(--border)] pt-5" aria-live="polite" aria-atomic="true">
-              <p className="text-sm">Total premium</p>
-              <p className="mt-1 text-3xl font-semibold">PHP {money(totalPremium)}</p>
-              <p className="mt-2 text-xs text-[var(--text-muted)]">For {plural(total, 'traveller')}</p>
-            </div>
-            <p className="mt-5 text-xs leading-5 text-[var(--text-muted)]">
-              Premiums and cover are subject to insurer terms and conditions.
-            </p>
+            <PremiumSummary
+              plan={plan}
+              partyType={travelDetails.partyType}
+              travellers={travellerViews}
+              travellerAddons={travellerAddons}
+              addonNameMap={addonNameMap}
+              isPostFullQuote
+              fullQuoteTotal={apiData.DuePremium ?? totalPremium}
+              groupMembers={apiData.GroupMembers}
+              footerSlot={
+                <p className="text-xs leading-5 text-[var(--text-muted)]">
+                  Premiums and cover are subject to insurer terms and conditions.
+                </p>
+              }
+            />
 
             <div className="no-print">
-              {expired ? (
+              {hasPaymentReference ? (
+                <div className="mt-6 rounded-lg border border-[var(--border)] bg-[var(--subtle)] p-4 text-sm text-[var(--text-sub)]">
+                  <p className="font-semibold text-[var(--text-main)]">Payment received, being processed</p>
+                  <button
+                    type="button"
+                    onClick={() => router.push(`/${agentCode}/travel-insurance/issuance`)}
+                    className="btn-primary mt-3 inline-flex min-h-11 w-full items-center justify-center px-5 py-3 text-base font-semibold"
+                  >
+                    View issuance status →
+                  </button>
+                </div>
+              ) : expired ? (
                 <button
                   type="button"
                   onClick={startNewQuote}
@@ -1012,7 +1002,7 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
         </form>
       </div>
 
-      {!expired && (
+      {!expired && !hasPaymentReference && (
         <div className="travel-payment-mobile-bar sm:hidden no-print" role="region" aria-label="Payment total and action">
           <div className="min-w-0">
             <p className="text-sm font-semibold text-[var(--text-main)]">PHP {money(totalPremium)}</p>

@@ -6,7 +6,9 @@ import { igwFullQuoteToPolicyData, type IgwFullQuoteResponse } from '@/utils/map
 import { carrierCodeForInsurer, insurerDisplayName } from '@/utils/insurer-codes'
 import { calculateAge } from '@/utils/calculate-age'
 import { findCountry } from '@/utils/trip-summary'
+import { toLocalIsoDate } from '@/utils/travel/age'
 import type { FullQuoteResponse, IssueQuoteResponse } from '@/types/travel-insurance/policy-types'
+import type { PartyType, TravellerEntry } from '@/types/travel-insurance/travellers'
 import {
   PH_ID_TYPES,
   type PersonalInfoFormData,
@@ -759,28 +761,37 @@ function hydrateFromQuotePayload(payload: Raw, proposalNo: string): boolean {
   const tripType = String(trip.trip_type ?? trip.tripType ?? '').toUpperCase()
   const travelType = String(trip.travel_type ?? trip.travelType ?? '').toUpperCase()
 
-  // Principal applicant first — the review screen treats index 0 as primary.
-  //
-  // The backend can return travellers at two locations:
-  //   1. payload.quote.travellers — always present (short form without token,
-  //      or full form with token when both locations are populated identically)
-  //   2. payload.travellers — present when the backend puts full-detail
-  //      travellers at the top-level `data` object instead of inside `quote`
-  //
-  // Prefer whichever array has richer data (i.e. has an email on the first
-  // traveller).  Fall back to the quote-level array.
-  const quoteTravellers: Raw[] = Array.isArray(quote.travellers) ? quote.travellers : []
-  const payloadTravellers: Raw[] = Array.isArray(payload.travellers) ? payload.travellers : []
-  const hasContactData = (arr: Raw[]) =>
-    arr.length > 0 && (arr[0]?.email != null || arr[0]?.mobile != null)
-  const rawTravellers: Raw[] = [
-    ...((hasContactData(payloadTravellers) && !hasContactData(quoteTravellers))
-      ? payloadTravellers
-      : quoteTravellers),
-  ]
-  rawTravellers.sort(
-    (a, b) => Number(b?.is_principal_applicant === true) - Number(a?.is_principal_applicant === true)
-  )
+  const rawQuotes: Raw[] = Array.isArray(payload.quotes)
+    ? payload.quotes
+    : Array.isArray(quote.quotes)
+      ? quote.quotes
+      : []
+
+  let rawTravellers: Raw[] = []
+  if (rawQuotes.length > 0) {
+    // Group response: lead is the member whose proposal_number equals the lead proposalNumber.
+    const sortedQuotes = [...rawQuotes].sort((a, b) => {
+      const aLead = asString(a.proposal_number) === proposalNumber ? 1 : 0
+      const bLead = asString(b.proposal_number) === proposalNumber ? 1 : 0
+      return bLead - aLead
+    })
+    rawTravellers = sortedQuotes
+      .map((q) => (Array.isArray(q.travellers) ? q.travellers[0] : null))
+      .filter((t): t is Raw => Boolean(t))
+  } else {
+    const quoteTravellers: Raw[] = Array.isArray(quote.travellers) ? quote.travellers : []
+    const payloadTravellers: Raw[] = Array.isArray(payload.travellers) ? payload.travellers : []
+    const hasContactData = (arr: Raw[]) =>
+      arr.length > 0 && (arr[0]?.email != null || arr[0]?.mobile != null)
+    rawTravellers = [
+      ...((hasContactData(payloadTravellers) && !hasContactData(quoteTravellers))
+        ? payloadTravellers
+        : quoteTravellers),
+    ]
+    rawTravellers.sort(
+      (a, b) => Number(b?.is_principal_applicant === true) - Number(a?.is_principal_applicant === true)
+    )
+  }
 
   const travellers: PersonalInfoFormData[] = rawTravellers.map((t, i) => {
     const idNumber = asString(t.id_number)
@@ -799,6 +810,7 @@ function hydrateFromQuotePayload(payload: Raw, proposalNo: string): boolean {
       idFrontUploaded: false,
       idBackUploaded: false,
       address: normalizeAddress(t.address),
+      selectedAddons: Array.isArray(t.selected_addons) ? t.selected_addons.map(String) : [],
       dateOfBirth: toValidDate(t.date_of_birth) ?? new Date(),
       isCovidVaccinated: false,
       // The quote could only have been created with consent given.
@@ -816,17 +828,27 @@ function hydrateFromQuotePayload(payload: Raw, proposalNo: string): boolean {
     }
   })
 
-  const travellerCount = Math.max(
-    travellers.length,
-    Number(quote.traveller_count ?? payload.traveller_count) || 0
-  )
-  const adultCount = travellers.filter((t) => ageOf(t.dateOfBirth) >= 18).length
-  const noOfAdults = travellers.length ? Math.max(1, adultCount) : travellerCount || 1
-  const noOfChildren = travellers.length ? Math.max(0, travellers.length - adultCount) : 0
+  const rawParty = String(
+    quote.party_type ?? payload.party_type ?? trip.party_type ?? ''
+  ).toLowerCase()
+  const partyType: PartyType =
+    rawParty === 'individual' || rawParty === 'family' || rawParty === 'group'
+      ? rawParty
+      : travelType === 'FAMILY'
+        ? 'family'
+        : travelType === 'GROUP'
+          ? 'group'
+          : 'individual'
 
-  const selectedAddons = Array.from(
-    new Set(rawTravellers.flatMap((t) => (Array.isArray(t.selected_addons) ? t.selected_addons : [])))
-  )
+  const hydratedTravellerEntries: TravellerEntry[] = rawTravellers.map((t, i) => {
+    const parsedDob = toValidDate(t.date_of_birth)
+    const dobIso = toLocalIsoDate(parsedDob) || asString(t.date_of_birth).slice(0, 10)
+    return {
+      id: `resume-${i}`,
+      dateOfBirth: dobIso,
+      isLead: i === 0,
+    }
+  })
 
   const store = useTravelInsuranceStore.getState()
 
@@ -846,16 +868,13 @@ function hydrateFromQuotePayload(payload: Raw, proposalNo: string): boolean {
 
   const hydratedTravelDetails = {
     ...store.travelDetails,
-    travelType:
-      travelType === 'FAMILY' || travelType === 'INDIVIDUAL'
-        ? (travelType as 'FAMILY' | 'INDIVIDUAL')
-        : store.travelDetails.travelType,
+    partyType,
+    travellers: hydratedTravellerEntries.length
+      ? hydratedTravellerEntries
+      : store.travelDetails.travellers,
     travelDetailList: travelDetailList.length ? travelDetailList : store.travelDetails.travelDetailList,
     departureDate: departure ?? store.travelDetails.departureDate,
     returnDate: returning ?? store.travelDetails.returnDate,
-    dateOfBirth: travellers[0]?.dateOfBirth ?? store.travelDetails.dateOfBirth,
-    noOfAdults,
-    noOfChildren,
     isAnnualMultiTrip: tripType ? tripType === 'ANNUAL' : store.travelDetails.isAnnualMultiTrip,
     agreedToTerms: true,
   }
@@ -1023,15 +1042,16 @@ function hydrateFromQuotePayload(payload: Raw, proposalNo: string): boolean {
     insurer: { code: insurerCode, name: insurerName },
     product: { code: productCode, name: productName },
     plan: { code: planCode, name: planName },
-    premium: { amount: String(quote?.premium?.amount ?? premiumAmount), currency },
+    premium: { amount: String(payload.premium?.amount ?? quote?.premium?.amount ?? premiumAmount), currency },
+    party_type: partyType,
     travellers: rawTravellers,
+    ...(rawQuotes.length > 0 ? { quotes: rawQuotes } : {}),
     expires_at: payload.expires_at ?? quote.expires_at ?? '',
   } as unknown as NonNullable<IgwFullQuoteResponse['data']>
 
   const coverageOption = {
     carrierCode,
     selectedPlan: plan,
-    selectedAddonBenefits: selectedAddons,
   }
 
   // Hydrate the store BEFORE mapping — even if the policyData synthesis

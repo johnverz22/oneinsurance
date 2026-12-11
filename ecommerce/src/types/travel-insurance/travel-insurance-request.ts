@@ -1,9 +1,12 @@
+import { format } from 'date-fns'
 import { z } from 'zod'
 import {
   InsurancePlanSchema,
   TravelDetailSchema,
   TravelInsuranceDataSchema,
 } from '../plan'
+import { deriveAgeGroup, parseLocalIsoDate, toLocalIsoDate } from '@/utils/travel/age'
+import { MAX_TRAVELLERS } from '@/utils/travel/travellers'
 
 export const TravelCoverageAreaEnum = z.enum([
   'APAC',
@@ -16,19 +19,29 @@ export type Country = { code: string; name: string; flag: string }
 export type TravelCoverageArea = z.infer<typeof TravelCoverageAreaEnum>
 export type TravelCoverage = Record<TravelCoverageArea, Country[]>
 
+export const partyTypeSchema = z.enum(['individual', 'family', 'group'], {
+  error: 'Please select a party type',
+})
+
+export const travellerEntrySchema = z.object({
+  id: z.string().min(1),
+  dateOfBirth: z.string(),
+  isLead: z.boolean(),
+  ageGroup: z.enum(['adult', 'child']).optional(),
+})
+
 export const travelInsuranceSchema = z
   .object({
-    travelType: z.enum(['INDIVIDUAL', 'FAMILY'], {
-      error: 'Please select individual or family coverage',
-    }),
+    partyType: partyTypeSchema,
+    travellers: z
+      .array(travellerEntrySchema)
+      .min(1, 'At least one traveller is required')
+      .max(MAX_TRAVELLERS, `Maximum ${MAX_TRAVELLERS} travellers allowed`),
     travelDetailList: z
       .array(TravelDetailSchema)
       .min(1, 'Must have at least one pair of origin and destination'),
     departureDate: z.date({ message: 'Departure date is required' }),
     returnDate: z.date({ message: 'Return date is required' }),
-    dateOfBirth: z.date().optional(),
-    noOfAdults: z.number().min(1, 'At least one adult is required').max(10, 'Maximum 10 adults'),
-    noOfChildren: z.number().min(0).max(10, 'Maximum 10 children'),
     isAnnualMultiTrip: z.boolean(),
     returnDestination: z.string().optional(),
     agreedToTerms: z.boolean().refine((val) => val === true, {
@@ -48,52 +61,82 @@ export const travelInsuranceSchema = z
       path: ['returnDate'],
     }
   )
-  .refine(
-    (data) => {
-      const totalTravelers = data.noOfAdults + data.noOfChildren
-      return totalTravelers <= 10
-    },
-    {
-      message: 'Total number of travelers cannot exceed 10',
-      path: ['noOfAdults'],
-    }
-  )
   .superRefine((data, ctx) => {
-    if (data.dateOfBirth) {
-      const today = new Date()
-      let currentAge = today.getFullYear() - data.dateOfBirth.getFullYear()
-      const m = today.getMonth() - data.dateOfBirth.getMonth()
-
-      if (m < 0 || (m === 0 && today.getDate() < data.dateOfBirth.getDate())) {
-        currentAge--
-      }
-
-      if (currentAge < 18) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['dateOfBirth'],
-          message: 'You must be 18 years old and above',
-        })
-      }
-    } else {
+    if (data.travellers.length === 1 && data.partyType !== 'individual') {
       ctx.addIssue({
         code: 'custom',
-        path: ['dateOfBirth'],
-        message: 'Date of Birth is required',
+        path: ['partyType'],
+        message: 'A trip with one traveller must be an Individual party',
       })
+    }
+
+    if (data.partyType !== 'individual' && data.travellers.length < 2) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['travellers'],
+        message: 'Family or group trips require at least 2 travellers',
+      })
+    }
+
+    const todayIso = format(new Date(), 'yyyy-MM-dd')
+    const departureIso = toLocalIsoDate(data.departureDate)
+
+    data.travellers.forEach((traveller, idx) => {
+      if (!traveller.dateOfBirth) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['travellers', idx, 'dateOfBirth'],
+          message: 'Enter the traveller’s birth date',
+        })
+        return
+      }
+      const parsed = parseLocalIsoDate(traveller.dateOfBirth)
+      if (!parsed || traveller.dateOfBirth >= todayIso) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['travellers', idx, 'dateOfBirth'],
+          message: 'Birth date must be in the past',
+        })
+      }
+    })
+
+    const leads = data.travellers.filter((t) => t.isLead)
+    if (leads.length !== 1) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['travellers'],
+        message: 'Exactly one traveller must be the lead',
+      })
+    }
+
+    if (departureIso) {
+      const hasAdult = data.travellers.some(
+        (t) => deriveAgeGroup(t.dateOfBirth, departureIso) === 'adult'
+      )
+      if (!hasAdult) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['travellers'],
+          message:
+            'At least one traveller must be 18 or older on the departure date.',
+        })
+      } else if (
+        leads.length === 1 &&
+        deriveAgeGroup(leads[0].dateOfBirth, departureIso) !== 'adult'
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['travellers'],
+          message: 'Lead traveller must be 18 or older on the departure date.',
+        })
+      }
     }
   })
 
 export type TravelInsuranceFormData = z.infer<typeof travelInsuranceSchema>
 
-export const SelectedAddonBenefitsSchema = z.array(z.string()).optional()
-export type SelectedAddonBenefitsFormData = z.infer<
-  typeof SelectedAddonBenefitsSchema
->
-
 export const CoverageOptionSchema = z.object({
   selectedPlan: InsurancePlanSchema.optional(),
-  selectedAddonBenefits: SelectedAddonBenefitsSchema,
   carrierCode: z.string().min(1),
 })
 
@@ -315,6 +358,7 @@ export const personalInfoSchema = z
         .optional(),
     }),
     isPrincipalApplicant: z.boolean().optional(),
+    selectedAddons: z.array(z.string()),
     isCovidVaccinated: z.boolean().optional(),
     is_data_sharing_consent: z.boolean().refine((val) => val === true, {
       message: 'Required *',

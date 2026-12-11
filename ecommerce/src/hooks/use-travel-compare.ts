@@ -15,6 +15,47 @@ export interface TravelCompareError {
   message: string
   /** Field-keyed validation errors returned by a 422 from compare-quote init. */
   errors?: Record<string, string[]>
+  /** User-facing field errors mapped from 422 keys (e.g. `travellers.1.dateOfBirth`). */
+  mappedFieldErrors?: Record<string, string>
+}
+
+export function mapCompare422Errors(
+  errors?: Record<string, string[]>
+): { banner?: string; fieldErrors: Record<string, string> } {
+  if (!errors) return { fieldErrors: {} }
+  const fieldErrors: Record<string, string> = {}
+  let banner: string | undefined
+
+  for (const [key, messages] of Object.entries(errors)) {
+    const firstMsg = messages?.[0]
+    if (!firstMsg) continue
+
+    const dobMatch = key.match(/^travellers\.(\d+)\.date_of_birth$/)
+    if (dobMatch) {
+      const idx = Number(dobMatch[1])
+      fieldErrors[`travellers.${idx}.dateOfBirth`] = 'Birth date must be before today'
+      continue
+    }
+
+    if (key === 'travellers') {
+      if (firstMsg.toLowerCase().includes('lead')) {
+        fieldErrors['travellers.lead'] = firstMsg
+        banner = firstMsg
+      } else {
+        banner = banner ?? 'Check your travellers'
+      }
+      continue
+    }
+
+    if (key === 'party_type') {
+      banner = banner ?? 'Check your travellers'
+      continue
+    }
+
+    fieldErrors[key] = firstMsg
+  }
+
+  return { banner, fieldErrors }
 }
 
 export interface UseTravelCompareReturn {
@@ -44,9 +85,16 @@ export function useTravelCompare(): UseTravelCompareReturn {
 
     let initRes: Response
     try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      }
+      if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        headers['Idempotency-Key'] = crypto.randomUUID()
+      }
       initRes = await fetch('/api/travel-insurance/init-compare', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        headers,
         body: JSON.stringify(payload),
       })
     } catch {
@@ -58,11 +106,17 @@ export function useTravelCompare(): UseTravelCompareReturn {
     const initBody = await initRes.json()
 
     if (!initRes.ok) {
+      const mapped = initRes.status === 422 ? mapCompare422Errors(initBody?.errors) : undefined
       setStatus('error')
       setError({
         code: initRes.status,
-        message: initBody?.message ?? initBody?.error ?? 'Failed to start comparison.',
+        message:
+          mapped?.banner ??
+          initBody?.message ??
+          initBody?.error ??
+          'Failed to start comparison.',
         errors: initBody?.errors,
+        mappedFieldErrors: mapped?.fieldErrors,
       })
       return
     }

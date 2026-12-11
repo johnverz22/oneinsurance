@@ -6,7 +6,9 @@
     "dev": "next dev --port 3000 --webpack",
     "build": "NEXT_DISABLE_ESLINT=1 next build --webpack",
     "start": "next start --port 3000",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.1.1",
@@ -46,6 +48,7 @@
     "pusher-js": "^8.4.0",
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
+    "react-day-picker": "^9.14.0",
     "react-dom": "^19.0.0",
     "react-dropzone": "^14.4.1",
     "react-hook-form": "^7.90.0",
@@ -62,10 +65,12 @@
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@vitest/coverage-v8": "^3.2.7",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^3.2.7"
   },
   "packageManager": "npm@11.0.0"
 }

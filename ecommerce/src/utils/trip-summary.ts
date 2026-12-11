@@ -72,6 +72,12 @@ export const formatTravelers = (adults: number, children: number) => {
   return `${total} ${total === 1 ? 'traveler' : 'travelers'}`
 }
 
+export const formatPartyType = (partyType?: string) => {
+  if (partyType === 'family') return 'Family'
+  if (partyType === 'group') return 'Group'
+  return 'Individual'
+}
+
 export const formatTripRange = (
   departure: Date,
   returning?: Date | null,

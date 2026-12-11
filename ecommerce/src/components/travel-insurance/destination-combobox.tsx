@@ -41,6 +41,10 @@ interface DestinationComboboxProps {
   describedBy?: string
   allowClear?: boolean
   showChips?: boolean
+  /** When true a "→ PH" pill is shown in the trigger and the footer checkbox is checked */
+  returnToPH?: boolean
+  /** Called when the user toggles the "Return to PH" checkbox in the header */
+  onReturnToPHChange?: (checked: boolean) => void
 }
 
 const AREA_LABELS: Record<string, string> = {
@@ -62,6 +66,23 @@ function useIsMobile() {
   )
 }
 
+/** Track a trigger element's bounding rect so the portal dropdown can position itself */
+function useTriggerRect(ref: React.RefObject<HTMLElement | null>, open: boolean) {
+  const [rect, setRect] = useState<DOMRect | null>(null)
+  useEffect(() => {
+    if (!open || !ref.current) { setRect(null); return }
+    const update = () => setRect(ref.current?.getBoundingClientRect() ?? null)
+    update()
+    window.addEventListener('scroll', update, true)
+    window.addEventListener('resize', update)
+    return () => {
+      window.removeEventListener('scroll', update, true)
+      window.removeEventListener('resize', update)
+    }
+  }, [open, ref])
+  return rect
+}
+
 export function DestinationCombobox({
   id: idProp,
   options,
@@ -79,6 +100,8 @@ export function DestinationCombobox({
   describedBy,
   allowClear = false,
   showChips = true,
+  returnToPH,
+  onReturnToPHChange,
 }: DestinationComboboxProps) {
   const uid = useId()
   const listboxId = `${uid}-listbox`
@@ -95,8 +118,17 @@ export function DestinationCombobox({
   const isMobile = useIsMobile()
   /** Outer box (wraps chips + input) — used for focus ring and outside-click */
   const boxRef = useRef<HTMLDivElement>(null)
+  /** Single-select trigger button ref — used for portal positioning */
+  const singleTriggerRef = useRef<HTMLButtonElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const searchInputRef = useRef<HTMLInputElement>(null)
   const dropdownRef = useRef<HTMLDivElement>(null)
+
+  // For desktop portal positioning — track the trigger's rect
+  const triggerRect = useTriggerRect(
+    multiple ? (boxRef as React.RefObject<HTMLElement | null>) : (singleTriggerRef as React.RefObject<HTMLElement | null>),
+    open && !isMobile
+  )
 
   /* ── Derived state ─────────────────────────────────────────────────────── */
   const filteredOptions = useMemo(() => {
@@ -156,7 +188,6 @@ export function DestinationCombobox({
               : `Added ${opt.label}`
           )
         }
-        // Keep dropdown open for multi-select
       } else {
         onValueChange?.(v)
         setOpen(false)
@@ -164,6 +195,11 @@ export function DestinationCombobox({
     },
     [multiple, onValuesChange, onValueChange, selectedValues, options]
   )
+
+  /** Keep focus in the flyout search while open; otherwise on the field. */
+  const refocusPrimary = () => {
+    ;(open ? searchInputRef.current ?? inputRef.current : inputRef.current)?.focus()
+  }
 
   const handleClearAll = (e: React.MouseEvent | React.KeyboardEvent) => {
     e.stopPropagation()
@@ -173,12 +209,12 @@ export function DestinationCombobox({
     } else {
       onValueChange?.('')
     }
-    inputRef.current?.focus()
+    refocusPrimary()
   }
 
   const removeChip = (v: string) => {
     pick(v)
-    inputRef.current?.focus()
+    refocusPrimary()
   }
 
   /* ── Open / close ──────────────────────────────────────────────────────── */
@@ -191,31 +227,30 @@ export function DestinationCombobox({
 
   const closeDropdown = () => {
     setOpen(false)
-    // Return focus to the inline input rather than a separate trigger button
     inputRef.current?.focus()
   }
 
   /* ── Effects ───────────────────────────────────────────────────────────── */
 
-  // Focus the search input whenever the dropdown opens
   useEffect(() => {
     if (!open) return
-    inputRef.current?.focus()
-  }, [open])
+    // Desktop portal renders display:none until triggerRect is measured —
+    // focusing then is a no-op, so wait for the rect.
+    if (!isMobile && !triggerRect) return
+    ;(searchInputRef.current ?? inputRef.current)?.focus()
+  }, [open, isMobile, triggerRect])
 
-  // Outside-click closes dropdown
   useEffect(() => {
     if (!open) return
     function handler(e: MouseEvent) {
       const t = e.target as Node
-      if (dropdownRef.current?.contains(t) || boxRef.current?.contains(t)) return
+      if (dropdownRef.current?.contains(t) || boxRef.current?.contains(t) || singleTriggerRef.current?.contains(t)) return
       setOpen(false)
     }
     document.addEventListener('mousedown', handler)
     return () => document.removeEventListener('mousedown', handler)
   }, [open])
 
-  // Keyboard navigation inside dropdown
   useEffect(() => {
     if (!open) return
     function handler(e: KeyboardEvent) {
@@ -242,14 +277,12 @@ export function DestinationCombobox({
     return () => document.removeEventListener('keydown', handler)
   }, [open, flatOptions, activeIndex, pick]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Scroll active item into view
   useEffect(() => {
     if (!open || !dropdownRef.current) return
     const active = dropdownRef.current.querySelector(`[data-index="${activeIndex}"]`)
     active?.scrollIntoView({ block: 'nearest' })
   }, [activeIndex, open])
 
-  // Backspace on empty input removes last chip
   const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Backspace' && query === '' && multiple && selectedValues.length > 0) {
       const last = selectedValues[selectedValues.length - 1]
@@ -258,7 +291,6 @@ export function DestinationCombobox({
   }
 
   /* ── Chip rendering ────────────────────────────────────────────────────── */
-  // On SM: show max 2 chips + "+N more" unless chipsExpanded
   const CHIP_LIMIT_SM = 2
   const visibleChips =
     isMobile && multiple && !chipsExpanded && selectedOptions.length > CHIP_LIMIT_SM
@@ -272,6 +304,18 @@ export function DestinationCombobox({
   /* ── Single-select display ─────────────────────────────────────────────── */
   const showPlaceholder = multiple ? selectedOptions.length === 0 : !selectedOption
 
+  /* ── Desktop portal inline style ──────────────────────────────────────── */
+  const portalStyle: React.CSSProperties =
+    triggerRect
+      ? {
+          position: 'fixed',
+          top: triggerRect.bottom + 4,
+          left: triggerRect.left,
+          width: Math.max(triggerRect.width, 480),
+          zIndex: 9999,
+        }
+      : { display: 'none' }
+
   /* ── Dropdown panel ────────────────────────────────────────────────────── */
   const DropdownContent = (
     <div
@@ -280,24 +324,44 @@ export function DestinationCombobox({
       role="listbox"
       aria-multiselectable={multiple || undefined}
       aria-label={label}
+      style={isMobile ? undefined : portalStyle}
       className={cn(
-        'z-50 flex flex-col overflow-hidden rounded-lg border border-[#c7d4c9] bg-white shadow-xl dark:border-[#565c58] dark:bg-[#262828]',
-        isMobile
-          ? 'fixed inset-x-0 bottom-0 max-h-[80vh] rounded-b-none'
-          : 'absolute left-0 top-full mt-1 w-full'
+        'flex flex-col overflow-hidden rounded-lg border border-[#c7d4c9] bg-white shadow-xl dark:border-[#565c58] dark:bg-[#262828]',
+        isMobile && 'fixed inset-x-0 bottom-0 z-50 max-h-[80vh] rounded-b-none',
       )}
-      style={isMobile ? undefined : { minWidth: 320 }}
     >
       {isMobile && (
         <div className="mx-auto mt-3 h-1.5 w-10 rounded-full bg-[#c7d4c9] dark:bg-[#565c58]" />
       )}
-      <div className="sticky top-0 z-10 border-b border-[#dfe7df] bg-white p-3 dark:border-[#3d4140] dark:bg-[#262828]">
+
+      {/* Return to PH — at the very top when prop is provided */}
+      {onReturnToPHChange && (
+        <div className="border-b border-[#dfe7df] px-3 py-2 dark:border-[#3d4140]">
+          <label className="flex cursor-pointer items-center gap-2 text-sm text-[var(--text-main)]">
+            <input
+              type="checkbox"
+              checked={returnToPH ?? false}
+              onChange={(e) => onReturnToPHChange(e.target.checked)}
+              className="size-4 shrink-0 accent-[#006838]"
+            />
+            <span className="flex items-center gap-1.5">
+              Return to
+              <span className="fi fi-ph inline-block size-3.5 shrink-0 rounded-sm" aria-hidden />
+              Philippines
+            </span>
+          </label>
+        </div>
+      )}
+
+      {/* Search */}
+      <div className="border-b border-[#dfe7df] bg-white p-3 dark:border-[#3d4140] dark:bg-[#262828]">
         <div className="relative">
           <Search
             className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[var(--text-muted)]"
             aria-hidden
           />
           <input
+            ref={searchInputRef}
             id={`${uid}-search`}
             type="text"
             value={query}
@@ -317,18 +381,20 @@ export function DestinationCombobox({
         </div>
       </div>
 
-      <div className="max-h-[50vh] overflow-y-auto p-1 sm:max-h-72">
+      {/* Options — 2-col grid on desktop */}
+      <div className="max-h-[50vh] overflow-y-auto sm:max-h-72">
         {flatOptions.length === 0 ? (
-          <p className="px-3 py-8 text-center text-sm text-[var(--text-muted)] dark:text-[var(--text-muted)]">
+          <p className="px-3 py-8 text-center text-sm text-[var(--text-muted)]">
             No destinations found.
           </p>
         ) : (
           groupedOptions.map((group) => (
             <div key={group.area} role="group" aria-label={AREA_LABELS[group.area] || group.area}>
-              <div className="sticky top-0 bg-[#f1f2f0] px-3 py-1 text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)] dark:bg-[#303232] dark:text-[var(--text-muted)]">
+              {/* Group header — full-width span across both columns */}
+              <div className="bg-[#f1f2f0] px-3 py-1 text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)] dark:bg-[#303232] dark:text-[var(--text-muted)]">
                 {AREA_LABELS[group.area] || group.area}
               </div>
-              <ul className="py-1">
+              <ul className="grid grid-cols-1 sm:grid-cols-2">
                 {group.items.map((opt) => {
                   const flatIndex = flatOptions.findIndex((o) => o.value === opt.value)
                   const isActive = flatIndex === activeIndex
@@ -343,26 +409,26 @@ export function DestinationCombobox({
                       onMouseEnter={() => setActiveIndex(flatIndex)}
                       onClick={() => pick(opt.value)}
                       className={cn(
-                        'flex cursor-pointer items-center gap-3 px-3 py-2.5 text-sm transition-colors',
+                        'flex cursor-pointer items-center gap-2 px-3 py-1.5 text-sm transition-colors',
                         isActive || isSelected
                           ? 'bg-[#e2eddb] text-[var(--text-main)] dark:bg-[#304538] dark:text-[var(--text-main)]'
                           : 'text-[var(--text-main)] hover:bg-[#f1f2f0] dark:text-[var(--text-main)] dark:hover:bg-[#303232]'
                       )}
                     >
-                      {opt.flag && <CountryFlag flag={opt.flag} className="size-5 shrink-0" />}
+                      {opt.flag && <CountryFlag flag={opt.flag} className="size-4 shrink-0" />}
                       <span className="flex-1 truncate">{opt.label}</span>
                       {isSelected && (
                         <svg
                           xmlns="http://www.w3.org/2000/svg"
-                          width="16"
-                          height="16"
+                          width="14"
+                          height="14"
                           viewBox="0 0 24 24"
                           fill="none"
                           stroke="currentColor"
-                          strokeWidth="2"
+                          strokeWidth="2.5"
                           strokeLinecap="round"
                           strokeLinejoin="round"
-                          className="size-4 shrink-0 text-[#006838]"
+                          className="size-3.5 shrink-0 text-[#006838]"
                         >
                           <path d="M20 6L9 17l-5-5" />
                         </svg>
@@ -375,15 +441,17 @@ export function DestinationCombobox({
           ))
         )}
       </div>
+
+      {/* Footer */}
       {multiple && (
-        <div className="flex items-center justify-between gap-3 border-t border-[#dfe7df] bg-white p-3 dark:border-[#3d4140] dark:bg-[#262828]">
-          <span className="text-xs text-[var(--text-muted)] dark:text-[var(--text-muted)]">
+        <div className="flex items-center justify-between gap-3 border-t border-[#dfe7df] bg-white px-3 py-2 dark:border-[#3d4140] dark:bg-[#262828]">
+          <span className="text-xs text-[var(--text-muted)]">
             {selectedValues.length} selected
           </span>
           <button
             type="button"
             onClick={() => setOpen(false)}
-            className="inline-flex min-h-11 items-center justify-center rounded-md bg-[#006838] px-5 text-sm font-semibold text-white hover:bg-[#00552e] active:bg-[#004525] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#006838]"
+            className="inline-flex min-h-9 items-center justify-center rounded-md bg-[#006838] px-5 text-sm font-semibold text-white hover:bg-[#00552e] active:bg-[#004525] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#006838]"
           >
             Done
           </button>
@@ -394,18 +462,18 @@ export function DestinationCombobox({
 
   /* ── Render ────────────────────────────────────────────────────────────── */
 
-  // Single-select mode: keep the original trigger-button layout
+  // Single-select mode
   if (!multiple) {
     return (
       <div className="relative">
         <button
+          ref={singleTriggerRef}
           type="button"
           id={idProp ?? uid}
           aria-haspopup="listbox"
           aria-expanded={open}
           aria-controls={open ? listboxId : undefined}
           aria-describedby={describedBy}
-          // role=button doesn't support aria-required — fold it into the name
           aria-label={required ? `${label} (required)` : label}
           disabled={disabled}
           onClick={openDropdown}
@@ -440,12 +508,7 @@ export function DestinationCombobox({
                 <path d="M12.5 3a17 17 0 0 1 0 18" />
               </svg>
             )}
-            <span
-              className={cn(
-                'truncate',
-                showPlaceholder && 'text-[var(--text-muted)] dark:text-[var(--text-muted)]'
-              )}
-            >
+            <span className={cn('truncate', showPlaceholder && 'text-[var(--text-muted)]')}>
               {selectedOption?.label || placeholder}
             </span>
           </span>
@@ -480,10 +543,7 @@ export function DestinationCombobox({
               strokeWidth="2"
               strokeLinecap="round"
               strokeLinejoin="round"
-              className={cn(
-                'size-5 shrink-0 text-[var(--text-muted)] transition-transform',
-                open && 'rotate-180'
-              )}
+              className={cn('size-5 shrink-0 text-[var(--text-muted)] transition-transform', open && 'rotate-180')}
               aria-hidden
             >
               <path d="M6 9l6 6l6 -6" />
@@ -491,18 +551,16 @@ export function DestinationCombobox({
           </span>
         </button>
 
-        {open &&
-          (isMobile
+        {open && (
+          isMobile
             ? createPortal(
-                <div
-                  className="fixed inset-0 z-50 bg-black/40"
-                  onClick={() => setOpen(false)}
-                >
+                <div className="fixed inset-0 z-50 bg-black/40" onClick={() => setOpen(false)}>
                   {DropdownContent}
                 </div>,
                 document.body
               )
-            : DropdownContent)}
+            : createPortal(DropdownContent, document.body)
+        )}
       </div>
     )
   }
@@ -510,22 +568,10 @@ export function DestinationCombobox({
   /* ── Multi-select: chips-inside-box layout ─────────────────────────────── */
   return (
     <div className="relative">
-      {/* aria-live region for additions/removals */}
-      <div
-        id={liveId}
-        role="status"
-        aria-live="polite"
-        aria-atomic="true"
-        className="sr-only"
-      >
+      <div id={liveId} role="status" aria-live="polite" aria-atomic="true" className="sr-only">
         {liveMessage}
       </div>
 
-      {/*
-        Fixed-height combobox box — same h-12 (48px) as every other form field.
-        Chips + inline input scroll horizontally inside; they never push the box taller.
-        Right-side controls (Clear + chevron) are pinned with shrink-0.
-      */}
       <div
         ref={boxRef}
         role="combobox"
@@ -538,76 +584,69 @@ export function DestinationCombobox({
         aria-invalid={error || undefined}
         aria-label={label}
         onClick={() => {
-          if (!disabled) {
-            inputRef.current?.focus()
-            if (!open) openDropdown()
-          }
+          if (!disabled && !open) openDropdown()
         }}
         className={cn(
-          // Fixed height matches every other ui-form-field (h-12 = 48px)
-          'relative flex h-12 w-full cursor-text items-center overflow-hidden rounded-md border border-[#c7d4c9] bg-white px-2.5 dark:border-[#565c58] dark:bg-[#1c1e1e]',
-          // Focus-within ring wraps the whole box
-          'focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-[#006838] dark:focus-within:outline-white',
+          'relative flex min-h-[2.75rem] w-full cursor-pointer flex-wrap items-center gap-1.5 rounded-md border border-[var(--field-border)] bg-[var(--card)] px-1.5 py-1',
+          'focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-[var(--primary)] dark:focus-within:outline-white',
           error && 'border-red-500',
           disabled && 'cursor-not-allowed opacity-60'
         )}
       >
-        {/* Scrollable chips + input row — flex-nowrap so they scroll instead of wrap */}
         <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {/* Chips */}
+          {/* Chips — full field height, rounded-md to match the outer border */}
           {showChips &&
             visibleChips.map((opt) => (
               <span
                 key={opt.value}
                 title={opt.label}
-                className="inline-flex max-w-[9rem] shrink-0 items-center gap-1 rounded-full border border-[#c7d4c9] bg-[#f1f2f0] py-0.5 pl-2 pr-0.5 text-xs font-medium text-[var(--text-main)] dark:border-[#565c58] dark:bg-[#303232] dark:text-[var(--text-main)]"
+                className="inline-flex h-9 max-w-[10rem] shrink-0 items-center gap-1.5 rounded-md border border-[#c7d4c9] bg-[#f1f2f0] pl-2 pr-1 text-sm font-medium text-[var(--text-main)] dark:border-[#565c58] dark:bg-[#303232] dark:text-[var(--text-main)]"
               >
-                {opt.flag && <CountryFlag flag={opt.flag} className="size-3.5 shrink-0" />}
+                {opt.flag && <CountryFlag flag={opt.flag} className="size-5 shrink-0" />}
                 <span className="truncate">{opt.label}</span>
-                {/* 44px touch target on SM via after: pseudo-element */}
                 <button
                   type="button"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    removeChip(opt.value)
-                  }}
+                  onClick={(e) => { e.stopPropagation(); removeChip(opt.value) }}
                   aria-label={`Remove ${opt.label}`}
-                  className="relative -mr-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[#dfe7df] hover:text-[var(--text-main)] dark:text-[var(--text-muted)] dark:hover:bg-[#3d4140] dark:hover:text-[var(--text-main)] sm:size-4 [&]:after:absolute [&]:after:-inset-2 [&]:sm:after:content-none [&]:after:content-['']"
+                  className="relative inline-flex size-6 shrink-0 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[#dfe7df] hover:text-[var(--text-main)] dark:text-[var(--text-muted)] dark:hover:bg-[#3d4140] dark:hover:text-[var(--text-main)] sm:size-5 [&]:after:absolute [&]:after:-inset-1 [&]:sm:after:content-none [&]:after:content-['']"
                 >
-                  <X className="size-3" aria-hidden />
+                  <X className="size-3.5" aria-hidden />
                 </button>
               </span>
             ))}
 
-          {/* "+N more" chip on mobile (collapsed) */}
+          {/* "+N more" chip on mobile */}
           {hiddenCount > 0 && (
             <button
               type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                setChipsExpanded(true)
-              }}
-              className="inline-flex shrink-0 items-center rounded-full border border-[#c7d4c9] bg-[#e2eddb] px-2 py-0.5 text-xs font-semibold text-[#006838] dark:border-[#565c58] dark:bg-[#304538] dark:text-[#d0e3c8]"
+              onClick={(e) => { e.stopPropagation(); setChipsExpanded(true) }}
+              className="inline-flex h-9 shrink-0 items-center rounded-md border border-[#c7d4c9] bg-[#e2eddb] px-2.5 text-sm font-semibold text-[#006838] dark:border-[#565c58] dark:bg-[#304538] dark:text-[#d0e3c8]"
               aria-label={`Show ${hiddenCount} more selected destinations`}
             >
               +{hiddenCount}
             </button>
           )}
 
-          {/* Inline search input */}
+          {/* → PH pill */}
+          {returnToPH && selectedValues.length > 0 && (
+            <span
+              aria-label="Returns to Philippines"
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-[#c7d4c9] bg-[#e2eddb] px-2.5 text-sm font-semibold text-[#006838] dark:border-[#565c58] dark:bg-[#304538] dark:text-[#d0e3c8]"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="shrink-0"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+              <span className="fi fi-ph inline-block size-4 shrink-0 rounded-sm" aria-hidden />
+              <span>PH</span>
+            </span>
+          )}
+
+          {/* Inline trigger — read-only; filtering happens in the flyout search */}
           <input
             ref={inputRef}
             id={inputId}
             type="text"
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value)
-              setActiveIndex(0)
-              if (!open) openDropdown()
-            }}
-            onFocus={() => {
-              if (!open) openDropdown()
-            }}
+            value=""
+            readOnly
+            onFocus={() => { if (!open) openDropdown() }}
             onKeyDown={handleInputKeyDown}
             placeholder={showPlaceholder ? placeholder : ''}
             disabled={disabled}
@@ -618,16 +657,14 @@ export function DestinationCombobox({
             aria-autocomplete="list"
             aria-controls={open ? listboxId : undefined}
             aria-activedescendant={
-              open && flatOptions[activeIndex]
-                ? `${uid}-option-${activeIndex}`
-                : undefined
+              open && flatOptions[activeIndex] ? `${uid}-option-${activeIndex}` : undefined
             }
-            className="min-w-[5rem] shrink-0 bg-transparent text-sm text-[var(--text-main)] placeholder:text-[var(--text-muted)] outline-none dark:text-[var(--text-main)] dark:placeholder:text-[var(--text-muted)]"
+            className="pointer-events-none caret-transparent min-w-[5rem] shrink-0 bg-transparent text-sm text-[var(--text-main)] placeholder:text-[var(--text-muted)] outline-none dark:text-[var(--text-main)] dark:placeholder:text-[var(--text-muted)]"
             style={{ width: showPlaceholder ? '100%' : 'auto' }}
           />
         </div>
 
-        {/* Right-side controls: "Clear all" (2+ chips) + chevron */}
+        {/* Right-side: Clear + chevron */}
         <span className="ml-auto flex shrink-0 items-center gap-1 pl-1">
           {selectedValues.length >= 2 && (
             <button
@@ -649,10 +686,7 @@ export function DestinationCombobox({
             strokeWidth="2"
             strokeLinecap="round"
             strokeLinejoin="round"
-            className={cn(
-              'size-5 shrink-0 text-[var(--text-muted)] transition-transform',
-              open && 'rotate-180'
-            )}
+            className={cn('size-5 shrink-0 text-[var(--text-muted)] transition-transform', open && 'rotate-180')}
             aria-hidden
           >
             <path d="M6 9l6 6l6 -6" />
@@ -660,18 +694,16 @@ export function DestinationCombobox({
         </span>
       </div>
 
-      {open &&
-        (isMobile
+      {open && (
+        isMobile
           ? createPortal(
-              <div
-                className="fixed inset-0 z-50 bg-black/40"
-                onClick={() => setOpen(false)}
-              >
+              <div className="fixed inset-0 z-50 bg-black/40" onClick={() => setOpen(false)}>
                 {DropdownContent}
               </div>,
               document.body
             )
-          : DropdownContent)}
+          : createPortal(DropdownContent, document.body)
+      )}
     </div>
   )
 }

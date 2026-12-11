@@ -67,10 +67,17 @@ export function useFullQuoteRequest() {
         })
 
         // Do NOT set Content-Type manually — axios sets it with the correct boundary
+        const idempotencyKey =
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : undefined
         const response = await axios.post(
           `/api/travel-insurance/full-quote`,
           formData,
-          { timeout: FULL_QUOTE_TIMEOUT_MS }
+          {
+            timeout: FULL_QUOTE_TIMEOUT_MS,
+            headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+          }
         )
 
         return response.data

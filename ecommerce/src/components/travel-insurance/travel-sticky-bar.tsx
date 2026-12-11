@@ -11,7 +11,8 @@ import {
   Users,
 } from 'lucide-react'
 import { useTravelInsuranceStore } from '@/store/travel-insurance-store'
-import { formatTripRange, countryLabel } from '@/utils/trip-summary'
+import { selectCounts } from '@/store/travel-selectors'
+import { formatTripRange, countryLabel, formatPartyType } from '@/utils/trip-summary'
 
 const FALLBACK_DATE = new Date('2000-01-01')
 
@@ -54,7 +55,8 @@ export function TripSummary({
     .filter(Boolean)
   const routeNodes = [origin, ...destLabels, returnLabel].filter(Boolean)
   const fullRoute = routeNodes.join(' → ')
-  const travellers = (travelDetails.noOfAdults || 1) + (travelDetails.noOfChildren || 0)
+  const travellers = selectCounts({ travelDetails }).total
+  const partyLabel = formatPartyType(travelDetails.partyType)
   const dates = formatTripRange(
     new Date(travelDetails.departureDate || FALLBACK_DATE),
     new Date(travelDetails.returnDate || FALLBACK_DATE)
@@ -91,7 +93,7 @@ export function TripSummary({
         <Users className="size-5" aria-hidden />
         <span>
           <span className="travel-trip-label">Travellers</span>
-          {travellers} {travellers === 1 ? 'traveller' : 'travellers'}
+          {travellers} {travellers === 1 ? 'traveller' : 'travellers'} · {partyLabel}
         </span>
       </div>
     </>
@@ -184,7 +186,7 @@ export function TripSummary({
             )}
           </div>
           <div className="travel-trip-bar__details" hidden={!detailsOpen}>
-            {dates} · {travellers} {travellers === 1 ? 'traveller' : 'travellers'}
+            {dates} · {travellers} {travellers === 1 ? 'traveller' : 'travellers'} · {partyLabel}
           </div>
         </aside>
       )}

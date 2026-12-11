@@ -18,3 +18,10 @@ const flag = (envVar: string, defaultOn = true): boolean => {
  * Defaults to OFF. Set NEXT_PUBLIC_PACIFIC_CROSS_STATIC_PLANS=true to re-enable.
  */
 export const PACIFIC_CROSS_STATIC_PLANS = flag('NEXT_PUBLIC_PACIFIC_CROSS_STATIC_PLANS', false)
+
+/**
+ * Enable multi-traveller party types (Individual x2+, Family, Group) in Travel Insurance.
+ * Defaults to ON. Set NEXT_PUBLIC_TRAVEL_MULTI_TRAVELLER=false to hide count/party controls
+ * beyond one Individual traveller.
+ */
+export const TRAVEL_MULTI_TRAVELLER = flag('NEXT_PUBLIC_TRAVEL_MULTI_TRAVELLER', true)

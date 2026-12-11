@@ -94,11 +94,14 @@ export async function POST(req: NextRequest) {
       jsonBody = await req.json()
     }
 
+    const idempotencyKey = req.headers.get('idempotency-key')
+
     const response = await axios.post(url, jsonBody, {
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
         Authorization: `Bearer ${process.env.BACKEND_TOKEN}`,
+        ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
       },
     })
 

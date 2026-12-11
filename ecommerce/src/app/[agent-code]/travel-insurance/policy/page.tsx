@@ -6,6 +6,7 @@ import { useParams, useRouter } from 'next/navigation'
 import { ArrowUpRight, ChevronDown, CircleHelp, Clock, CreditCard, FileCheck2, FileText, FileX, Mail, Receipt } from 'lucide-react'
 import { Header } from '@/components/layout/header'
 import { idFilesStore, useFullQuoteResponseStore, useTravelInsuranceStore } from '@/store/travel-insurance-store'
+import { selectCounts } from '@/store/travel-selectors'
 import { COMPANIES, CARRIER_BRAND_COLORS } from '@/constants/companies'
 import { COUNTRIES } from '@/constants/countries'
 import { groupPlanBenefits } from '@/utils/travel-benefits-helpers'
@@ -215,12 +216,13 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
   const groups = useMemo(() => {
     if (!plan) return []
     const g = groupBenefits(plan)
+    const chosenCodes = new Set(travelersInfo.flatMap((t) => t.selectedAddons ?? []))
     const addons = Object.entries(groupPlanBenefits(plan).groupedAddonBenefits)
-      .filter(([code, a]) => a.children.length > 0 && coverageOption.selectedAddonBenefits?.includes(code))
+      .filter(([code, a]) => a.children.length > 0 && chosenCodes.has(code))
       .flatMap(([, a]) => a.children)
       .map((b) => ({ label: b.BenefitDesc, value: formatBenefitLimit(b), note: benefitNote(b) }))
     return addons.length ? [...g, { title: 'Selected add-ons', rows: addons }] : g
-  }, [plan, coverageOption.selectedAddonBenefits])
+  }, [plan, travelersInfo])
 
   // The issue-quote response is the source of truth — a policy exists once
   // the IGW returns a policy_no. We deliberately do NOT cross-check against
@@ -254,8 +256,9 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
   // wasn't hydrated (e.g. recovered session). Store data is the fallback.
   const issuedTrip = issued.trip
   const issuedLead = issued.travellers?.find((t) => t.is_principal_applicant) || issued.travellers?.[0]
-  const adults = travelDetails.noOfAdults || 1
-  const children = travelDetails.noOfChildren || 0
+  const counts = selectCounts({ travelDetails })
+  const adults = counts.adults
+  const children = counts.children
   const departure = new Date(issuedTrip?.departure_date || travelDetails.departureDate)
   const returning = new Date(issuedTrip?.return_date || travelDetails.returnDate)
   const days = getTripDays(departure, returning)

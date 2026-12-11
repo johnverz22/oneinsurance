@@ -184,9 +184,15 @@ export function CompareGrid({
                   </div>
                 ))}
               </dl>
-              <button type="button" onClick={() => onChoose(plan.id)} className="travel-apply mt-4">
-                Choose this plan <span aria-hidden>→</span>
-              </button>
+              {plan.rawPlan.IsViewOnly ? (
+                <span className="mt-4 inline-flex items-center rounded-md border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--warn-text)]">
+                  View only
+                </span>
+              ) : (
+                <button type="button" onClick={() => onChoose(plan.id)} className="travel-apply mt-4">
+                  Choose this plan <span aria-hidden>→</span>
+                </button>
+              )}
             </article>
           ))}
         </div>
@@ -318,13 +324,19 @@ export function CompareSheet({
                     <span className="travel-compare-matrix__price">
                       {plan.currency} {money(plan.duePremium)}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => onChoose(plan.id)}
-                      className="travel-apply travel-compare-matrix__choose"
-                    >
-                      Choose
-                    </button>
+                    {plan.rawPlan.IsViewOnly ? (
+                      <span className="travel-compare-matrix__choose inline-flex items-center rounded-md border border-[var(--warn-border)] bg-[var(--warn-bg)] px-2.5 py-1 text-xs font-semibold text-[var(--warn-text)]">
+                        View only
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onChoose(plan.id)}
+                        className="travel-apply travel-compare-matrix__choose"
+                      >
+                        Choose
+                      </button>
+                    )}
                   </th>
                 ))}
               </tr>
