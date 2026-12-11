@@ -149,6 +149,10 @@ export function interpretAgeGroupValidation(
   rows.forEach((row, i) => {
     const rowIdx = typeof row.index === 'number' ? row.index : i
 
+    if (row.not_checked) {
+      return
+    }
+
     // Block only when age_group_is_valid is explicitly false
     if (row.age_group_is_valid === false) {
       const failingInsurer = row.insurers?.find((ins) => ins.age_group?.expected)
@@ -163,6 +167,15 @@ export function interpretAgeGroupValidation(
       for (const ins of allInsurers) {
         const code = insurerCode(ins).toUpperCase()
         if (code && !rowSet.has(code)) {
+          warnings.push(`${insurerName(ins)} plans will be view-only for Traveler ${rowIdx + 1}.`)
+        }
+      }
+    }
+
+    // Also warn (don't block) when per-insurer is_valid is false (e.g. insurer age band mismatch)
+    if (row.age_group_is_valid !== false && Array.isArray(row.insurers)) {
+      for (const ins of row.insurers) {
+        if (ins.is_valid === false) {
           warnings.push(`${insurerName(ins)} plans will be view-only for Traveler ${rowIdx + 1}.`)
         }
       }

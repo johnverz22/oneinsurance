@@ -339,7 +339,7 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
     paymentRef: paymentRef || '—',
     planName,
     insurer,
-    insurerLogoUrl: brand?.cardLogoTight || brand?.planCardLogo || provider?.image || plan?.LogoUrl || null,
+    insurerLogoUrl: brand?.planCardLogo || brand?.cardLogoTight || provider?.image || plan?.LogoUrl || null,
     route: stops.map((s) => s.name).join(' - '),
     dates,
     duration: formatDays(days),

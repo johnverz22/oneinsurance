@@ -7,6 +7,27 @@ import { InitCompareQuoteRequest } from '@/utils/mappers/travel-insurance/init-c
 
 const MAX_WAIT_MS = 60_000 // give up after 60 s
 const POLL_DELAYS_MS = [300, 500, 700, 1_000, 1_000, 1_500, 2_000]
+const INIT_TIMEOUT_MS = 20_000
+const INIT_RETRY_DELAYS_MS = [1_000, 2_000] // 3 attempts total
+
+function isRetryableInitStatus(status: number): boolean {
+  return status === 409 || status >= 500
+}
+
+function sleepWithAbort(ms: number, signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted) return Promise.resolve(false)
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve(true)
+    }, ms)
+    const onAbort = () => {
+      clearTimeout(timer)
+      resolve(false)
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+}
 
 export type TravelCompareStatus = 'idle' | 'loading' | 'ready' | 'error'
 
@@ -66,22 +87,68 @@ export interface UseTravelCompareReturn {
   error: TravelCompareError | null
 }
 
-export function useTravelCompare(): UseTravelCompareReturn {
-  const [status, setStatus] = useState<TravelCompareStatus>('idle')
-  const [cards, setCards] = useState<TravelInsuranceApiResponse | null>(null)
-  const [clientRequestId, setClientRequestId] = useState<string | null>(null)
-  const [error, setError] = useState<TravelCompareError | null>(null)
+export interface CompareInitAttemptResult {
+  aborted?: boolean
+  networkError?: boolean
+  timedOut?: boolean
+  ok?: boolean
+  status?: number
+  body?: any
+  retryable?: boolean
+}
 
-  const cleanupRef = useRef<() => void>(() => {})
-  useEffect(() => () => cleanupRef.current(), [])
+export function createCompareKeyManager(
+  uuidFn: () => string = () =>
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : ''
+) {
+  let lastRetryable: { body: string; key: string } | null = null
 
-  const compare = useCallback(async (payload: InitCompareQuoteRequest) => {
-    cleanupRef.current()
+  return {
+    getKey(bodyStr: string): string {
+      if (lastRetryable && lastRetryable.body === bodyStr) {
+        return lastRetryable.key
+      }
+      lastRetryable = null
+      return uuidFn()
+    },
+    markRetryable(bodyStr: string, key: string) {
+      if (key) {
+        lastRetryable = { body: bodyStr, key }
+      }
+    },
+    clear() {
+      lastRetryable = null
+    },
+  }
+}
 
-    setStatus('loading')
-    setCards(null)
-    setError(null)
-    setClientRequestId(null)
+export async function postCompareInitWithRetry(
+  bodyStr: string,
+  idempotencyKey: string,
+  opts?: {
+    signal?: AbortSignal
+    retryDelaysMs?: number[]
+    timeoutMs?: number
+    fetchFn?: typeof fetch
+  }
+): Promise<CompareInitAttemptResult> {
+  const retryDelays = opts?.retryDelaysMs ?? INIT_RETRY_DELAYS_MS
+  const timeoutMs = opts?.timeoutMs ?? INIT_TIMEOUT_MS
+  const fetchFn = opts?.fetchFn ?? fetch
+
+  for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+    if (opts?.signal?.aborted) return { aborted: true }
+
+    const attemptController = new AbortController()
+    let timedOut = false
+    const onOuterAbort = () => attemptController.abort()
+    opts?.signal?.addEventListener('abort', onOuterAbort, { once: true })
+    const timer = setTimeout(() => {
+      timedOut = true
+      attemptController.abort()
+    }, timeoutMs)
 
     let initRes: Response
     try {
@@ -89,27 +156,107 @@ export function useTravelCompare(): UseTravelCompareReturn {
         'Content-Type': 'application/json',
         Accept: 'application/json',
       }
-      if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-        headers['Idempotency-Key'] = crypto.randomUUID()
+      if (idempotencyKey) {
+        headers['Idempotency-Key'] = idempotencyKey
       }
-      initRes = await fetch('/api/travel-insurance/init-compare', {
+      initRes = await fetchFn('/api/travel-insurance/init-compare', {
         method: 'POST',
         headers,
-        body: JSON.stringify(payload),
+        body: bodyStr,
+        signal: attemptController.signal,
       })
     } catch {
+      clearTimeout(timer)
+      opts?.signal?.removeEventListener('abort', onOuterAbort)
+      if (opts?.signal?.aborted) return { aborted: true }
+      if (attempt < retryDelays.length) {
+        const woke = await sleepWithAbort(retryDelays[attempt], opts?.signal ?? new AbortController().signal)
+        if (!woke) return { aborted: true }
+        continue
+      }
+      return { networkError: true, timedOut, retryable: true }
+    }
+
+    clearTimeout(timer)
+    opts?.signal?.removeEventListener('abort', onOuterAbort)
+    if (opts?.signal?.aborted) return { aborted: true }
+
+    const initBody = await initRes.json().catch(() => null)
+    if (initRes.ok) {
+      return { ok: true, status: initRes.status, body: initBody }
+    }
+
+    const retryable = isRetryableInitStatus(initRes.status)
+    if (retryable && attempt < retryDelays.length) {
+      const woke = await sleepWithAbort(retryDelays[attempt], opts?.signal ?? new AbortController().signal)
+      if (!woke) return { aborted: true }
+      continue
+    }
+
+    return { ok: false, status: initRes.status, body: initBody, retryable }
+  }
+
+  return { networkError: true, retryable: true }
+}
+
+export function useTravelCompare(): UseTravelCompareReturn {
+  const [status, setStatus] = useState<TravelCompareStatus>('idle')
+  const [cards, setCards] = useState<TravelInsuranceApiResponse | null>(null)
+  const [clientRequestId, setClientRequestId] = useState<string | null>(null)
+  const [error, setError] = useState<TravelCompareError | null>(null)
+
+  const cleanupRef = useRef<() => void>(() => {})
+  const keyManagerRef = useRef(createCompareKeyManager())
+  useEffect(() => () => cleanupRef.current(), [])
+
+  const compare = useCallback(async (payload: InitCompareQuoteRequest) => {
+    cleanupRef.current()
+
+    const initController = new AbortController()
+    cleanupRef.current = () => {
+      initController.abort()
+    }
+
+    setStatus('loading')
+    setCards(null)
+    setError(null)
+    setClientRequestId(null)
+
+    const bodyStr = JSON.stringify(payload)
+    const idempotencyKey = keyManagerRef.current.getKey(bodyStr)
+
+    const initOutcome = await postCompareInitWithRetry(bodyStr, idempotencyKey, {
+      signal: initController.signal,
+    })
+
+    if (initOutcome.aborted) return
+
+    if (initOutcome.networkError) {
+      keyManagerRef.current.markRetryable(bodyStr, idempotencyKey)
       setStatus('error')
-      setError({ message: 'Unable to connect to the server. Check your connection and try again.' })
+      setError({
+        code: initOutcome.timedOut ? 504 : undefined,
+        message: initOutcome.timedOut
+          ? 'The comparison request timed out. Please try again.'
+          : 'Unable to connect to the server. Check your connection and try again.',
+      })
       return
     }
 
-    const initBody = await initRes.json()
+    const initBody = initOutcome.body
 
-    if (!initRes.ok) {
-      const mapped = initRes.status === 422 ? mapCompare422Errors(initBody?.errors) : undefined
+    if (!initOutcome.ok) {
+      if (initOutcome.retryable) {
+        keyManagerRef.current.markRetryable(bodyStr, idempotencyKey)
+      } else {
+        // Never reuse a key after 422 or other non-retryable 4xx
+        keyManagerRef.current.clear()
+      }
+      const statusCode = initOutcome.status ?? 500
+      const mapped = statusCode === 422 ? mapCompare422Errors(initBody?.errors) : undefined
       setStatus('error')
       setError({
-        code: initRes.status,
+        code: statusCode,
         message:
           mapped?.banner ??
           initBody?.message ??
@@ -120,6 +267,8 @@ export function useTravelCompare(): UseTravelCompareReturn {
       })
       return
     }
+
+    keyManagerRef.current.clear()
 
     // snake_case per api_docs_latest/compare-quote-flat-payload-fe.md;
     // ClientRequestId kept as a fallback while the backend rolls out.

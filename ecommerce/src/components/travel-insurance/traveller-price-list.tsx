@@ -37,7 +37,6 @@ export function TravellerPriceList({
               <span className="font-medium text-[var(--text-main)]">
                 {formatTravellerRowLabel(row)}
               </span>
-              {row.isLead && <span className="traveller-price-list__lead">Lead</span>}
               {!row.isInsurable && (
                 <span className="w-full text-xs font-medium text-[var(--warn-text)]">
                   Not insurable

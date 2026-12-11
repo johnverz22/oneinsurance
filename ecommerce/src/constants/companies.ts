@@ -5,8 +5,8 @@ export const CARRIER_BRAND_COLORS: Record<string, { bg: string; text: string; in
   // `cardLogoTight` is a pre-trimmed (whitespace-cropped) raster of the same
   // mark, used only by the mobile plan-card logo row where `planCardLogo`'s
   // baked-in SVG canvas padding made the glyph render far smaller than its slot.
-  MALAYAN: { bg: '#1B4B8F', text: '#ffffff', invertLogo: true, planCardLogo: '/images/providers/2 Malayan.svg', cardLogoTight: '/images/providers/plan-card/malayan.png' },
-  OONAPH: { bg: '#5B2D8E', text: '#ffffff', invertLogo: false, logoWhite: '/images/providers/oona logo (1) (1).svg', planCardLogo: '/images/providers/oona-1.webp', cardLogoTight: '/images/providers/plan-card/oona.png' },
+  MALAYAN: { bg: '#1B4B8F', text: '#ffffff', invertLogo: true, planCardLogo: '/images/providers/2 Malayan.svg' },
+  OONAPH: { bg: '#5B2D8E', text: '#ffffff', invertLogo: false, logoWhite: '/images/providers/oona logo (1) (1).svg', planCardLogo: '/images/providers/oona-1.webp' },
   PACIFIC: { bg: '#E8A838', text: '#ffffff', invertLogo: false, logoWhite: '/images/providers/pacific-cross-white.svg', planCardLogo: '/images/providers/5 Pacific Cross.svg', cardLogoTight: '/images/providers/plan-card/pacific-cross.png' },
   STANDARD: { bg: '#1A5632', text: '#ffffff', invertLogo: true },
   PIONEER: { bg: '#C41E3A', text: '#ffffff', invertLogo: true },

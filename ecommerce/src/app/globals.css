@@ -662,26 +662,24 @@ input.ui-number-field::-webkit-inner-spin-button {
   .insurer-logo {
     display: flex;
     align-items: center;
+    justify-content: center;
     box-sizing: border-box;
     max-width: 100%;
   }
   .insurer-logo--tile {
     width: 200px;
     height: 80px;
-    padding: 6px 8px;
-    border: 1px solid var(--border);
     border-radius: 6px;
-    background: #fff;
   }
   .insurer-logo--bare {
-    width: 180px;
-    height: 72px;
+    width: 200px;
+    height: 80px;
   }
   .insurer-logo img {
     width: 100%;
     height: 100%;
     object-fit: contain;
-    object-position: left center;
+    object-position: center;
   }
   .travel-provider-name {
     margin-bottom: 10px;
@@ -738,7 +736,7 @@ input.ui-number-field::-webkit-inner-spin-button {
     display: flex;
     flex-direction: column;
     justify-content: center;
-    align-items: flex-start;
+    align-items: center;
     padding: 28px 24px;
     border-left: 1px solid var(--plan-border);
     background: var(--plan-background);
@@ -746,19 +744,18 @@ input.ui-number-field::-webkit-inner-spin-button {
   .travel-insurer-logo {
     display: flex;
     align-items: center;
+    justify-content: center;
     width: 200px;
     max-width: 100%;
     height: 80px;
     margin-bottom: 20px;
-    padding: 6px 8px;
     border-radius: 6px;
-    background: #fff;
   }
   .travel-insurer-logo img {
     width: 100%;
     height: 100%;
     object-fit: contain;
-    object-position: left center;
+    object-position: center;
   }
   .travel-provider-note {
     display: block;

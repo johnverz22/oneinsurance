@@ -422,7 +422,7 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
         apiResponse: useFullQuoteResponseStore.getState().apiResponse,
         planName,
         providerName: insurer,
-        providerLogoUrl: brand?.cardLogoTight || brand?.planCardLogo || provider?.image || null,
+        providerLogoUrl: brand?.planCardLogo || brand?.cardLogoTight || provider?.image || null,
         mainBenefits: plan.MainBenefits ?? [],
         addonBenefits: selectedAddons.flatMap((a) => a.benefits),
         agentCode,

@@ -7,10 +7,9 @@ export interface ResolvedInsurerLogo {
   height: number
 }
 
-/** Intrinsic sizes of the pre-trimmed `cardLogoTight` rasters. */
+/** Intrinsic sizes of the pre-trimmed `cardLogoTight` rasters (non-MALAYAN/OONAPH only). */
 const TIGHT_LOGO_SIZE: Record<string, { width: number; height: number }> = {
-  MALAYAN: { width: 900, height: 211 },
-  OONAPH: { width: 900, height: 341 },
+  PACIFIC: { width: 900, height: 300 },
 }
 
 const DEFAULT_LOGO_SIZE = { width: 400, height: 128 }
@@ -30,8 +29,8 @@ export function resolveInsurerLogo(
   const code = CARRIER_BRAND_COLORS[raw] ? raw : carrierCodeForInsurer({ code: raw }) || raw
   const brand = CARRIER_BRAND_COLORS[code]
   const provider = COMPANIES.find((c) => c.carrierCode === code)
-  const src = brand?.cardLogoTight || brand?.planCardLogo || provider?.image || fallbackUrl
+  const src = brand?.planCardLogo || brand?.cardLogoTight || provider?.image || fallbackUrl
   if (!src) return null
-  const size = (brand?.cardLogoTight && TIGHT_LOGO_SIZE[code]) || DEFAULT_LOGO_SIZE
+  const size = (brand?.cardLogoTight && !brand?.planCardLogo && TIGHT_LOGO_SIZE[code]) || DEFAULT_LOGO_SIZE
   return { src, ...size }
 }

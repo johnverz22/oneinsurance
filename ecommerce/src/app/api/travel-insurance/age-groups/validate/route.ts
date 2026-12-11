@@ -19,12 +19,13 @@ export async function POST(req: NextRequest) {
 
     const forwardedFor = req.headers.get('x-forwarded-for')
     const url = `${baseUrl}/travel/travellers/age-groups/validate`
+    const backendToken = process.env.BACKEND_TOKEN
 
     const response = await axios.post(url, body, {
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
-        Authorization: `Bearer ${process.env.BACKEND_TOKEN}`,
+        ...(backendToken ? { Authorization: `Bearer ${backendToken}` } : {}),
         ...(forwardedFor ? { 'X-Forwarded-For': forwardedFor } : {}),
       },
       timeout: 15_000,

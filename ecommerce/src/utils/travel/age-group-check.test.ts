@@ -78,9 +78,41 @@ describe('interpretAgeGroupValidation (Step 7)', () => {
     expect(
       interpretAgeGroupValidation(200, { data: { not_checked: true } }).canProceed
     ).toBe(true)
+    expect(
+      interpretAgeGroupValidation(200, {
+        data: {
+          insurers: ['MIC', 'OONA'],
+          travellers: [{ index: 0, not_checked: true, insurable_by: [] }],
+        },
+      })
+    ).toMatchObject({ canProceed: true, warnings: [] })
     expect(interpretAgeGroupValidation(429, null).canProceed).toBe(true)
     expect(interpretAgeGroupValidation(503, null).canProceed).toBe(true)
     expect(interpretAgeGroupValidation(404, null).canProceed).toBe(true)
+  })
+
+  it('treats per-insurer is_valid=false as a non-blocking warning when age_group_is_valid is not false', () => {
+    const res = interpretAgeGroupValidation(200, {
+      success: true,
+      data: {
+        insurers: ['MIC', 'OONA'],
+        insurable_by: ['MIC', 'OONA'],
+        travellers: [
+          {
+            index: 0,
+            age: 76,
+            age_group_is_valid: true,
+            insurable_by: ['MIC', 'OONA'],
+            insurers: [
+              { code: 'MIC', is_valid: true },
+              { code: 'OONA', is_valid: false },
+            ],
+          },
+        ],
+      },
+    })
+    expect(res.canProceed).toBe(true)
+    expect(res.warnings).toContain('Oona plans will be view-only for Traveler 1.')
   })
 
   it('maps 422 field errors and gateway-only messages', () => {

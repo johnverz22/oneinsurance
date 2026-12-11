@@ -611,9 +611,7 @@ export default function Step2ChoosePlanPage() {
                             <span className="travel-plan-price__currency">{plan.currency}</span>{' '}
                             <strong>{money(plan.duePremium)}</strong>
                           </p>
-                          <span className="travel-plan-total">
-                            {vm.totalCaption}
-                          </span>
+                          <span className="travel-plan-total">{vm.totalCaption}</span>
                           {vm.purchasable ? (
                             <button
                               type="button"
