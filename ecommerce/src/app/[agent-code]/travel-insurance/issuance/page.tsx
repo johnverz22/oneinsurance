@@ -12,6 +12,7 @@ import {
   Loader2,
   Mail,
   Phone,
+  PlaneTakeoff,
   RefreshCw,
   Users,
 } from 'lucide-react'
@@ -731,11 +732,7 @@ function TravelDetailsDisclosure({
               {/* Dashed flight arrow */}
               <div className="flex flex-1 items-center gap-1 px-2" aria-hidden="true">
                 <div className="h-px flex-1 border-t border-dashed border-[#c7d4c9] dark:border-[#3d4140]" />
-                <svg viewBox="0 0 24 24" className="size-5 shrink-0 text-[var(--text-sub)]" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M2 22h20M6.36 17.4 4 17l-2-4 1.1-.35a2 2 0 0 1 1.4.07l.74.32 2.07 4.02" />
-                  <path d="m10.96 4.66-.3 1.11a2 2 0 0 0 .45 1.87l5.37 5.85a2 2 0 0 0 1.59.64l2.47-.16-9.58-9.31Z" />
-                  <path d="m13.96 3.19-8.09 8.09a2 2 0 0 0-.46 2.11l.62 1.67 9.37-11.04-.98-.84a2 2 0 0 0-1.46-.77Z" />
-                </svg>
+                <PlaneTakeoff className="size-5 shrink-0 text-[var(--text-sub)]" />
                 <div className="h-px flex-1 border-t border-dashed border-[#c7d4c9] dark:border-[#3d4140]" />
               </div>
               <div className="min-w-0 text-right">
@@ -844,7 +841,7 @@ function NeedsAttention({
   }
 
   return (
-    <div className="w-full">
+    <div className="w-full mx-auto max-w-7xl">
       {/* Breadcrumb */}
       <p className="mb-4 text-xs font-semibold uppercase tracking-widest text-[#006838] dark:text-[#d0e3c8]">
         TRAVEL INSURANCE / PAYMENT
