@@ -32,6 +32,62 @@ describe('interpretAgeGroupValidation (Step 7)', () => {
     )
   })
 
+  it('Step 12: uses insurer own age_group.message when status is invalid', () => {
+    const ownMessage =
+      'Traveller 1 is marked as child but is adult to Oona Insurance, which counts ages 18 and over as adult: born 1 May 1996, 30 years old on the departure date (10 January 2027). Change the age group to adult, or correct the birth date.'
+    const res = interpretAgeGroupValidation(200, {
+      success: true,
+      data: {
+        insurers: ['MIC', 'OONA'],
+        insurable_by: ['MIC', 'OONA'],
+        travellers: [
+          {
+            index: 0,
+            age: 30,
+            age_group_is_valid: false,
+            insurable_by: ['MIC', 'OONA'],
+            insurers: [
+              {
+                code: 'OONA',
+                is_valid: false,
+                age_group: { status: 'invalid', expected: 'adult', sent: 'child', message: ownMessage },
+              },
+            ],
+          },
+        ],
+      },
+    })
+
+    expect(res.canProceed).toBe(false)
+    expect(res.rowErrors['travellers.0.ageGroup']).toBe(ownMessage)
+  })
+
+  it('Step 12: falls back to generated text when age_group.message is absent', () => {
+    const res = interpretAgeGroupValidation(200, {
+      success: true,
+      data: {
+        insurers: ['MIC'],
+        insurable_by: ['MIC'],
+        travellers: [
+          {
+            index: 0,
+            age: 30,
+            age_group_is_valid: false,
+            insurable_by: ['MIC'],
+            insurers: [
+              { code: 'MIC', is_valid: false, age_group: { expected: 'adult', sent: 'child' } },
+            ],
+          },
+        ],
+      },
+    })
+
+    expect(res.canProceed).toBe(false)
+    expect(res.rowErrors['travellers.0.ageGroup']).toBe(
+      'At 30 on departure, this traveler is an Adult.'
+    )
+  })
+
   it('warns without blocking when an insurer is missing from a row insurable_by, or top-level insurable_by / insurers is empty', () => {
     const partial = interpretAgeGroupValidation(200, {
       success: true,
@@ -72,6 +128,66 @@ describe('interpretAgeGroupValidation (Step 7)', () => {
     })
     expect(noInsurers.canProceed).toBe(true)
     expect(noInsurers.warnings).toContain('No insurer serves this trip.')
+  })
+
+  it('Step 12: uses insurable_age.message for warn when status is invalid', () => {
+    const ownMessage =
+      'Traveller 1 is not insurable: born 12 March 1946, 80 years old on the departure date (10 January 2027), above Malayan Insurance\'s maximum age of 75 (it insures ages 1 to 75).'
+    const res = interpretAgeGroupValidation(200, {
+      success: true,
+      data: {
+        insurers: ['MIC', 'OONA'],
+        insurable_by: ['OONA'],
+        travellers: [
+          {
+            index: 0,
+            age: 80,
+            age_group_is_valid: true,
+            insurable_by: ['OONA'],
+            insurers: [
+              {
+                code: 'MIC',
+                is_valid: false,
+                insurable_age: { status: 'invalid', min_age: 1, max_age: 75, message: ownMessage },
+              },
+            ],
+          },
+        ],
+      },
+    })
+    expect(res.canProceed).toBe(true)
+    expect(res.warnings).toContain(ownMessage)
+  })
+
+  it('Step 12: does not show not_checked insurable_age.message to customers', () => {
+    const notCheckedMessage = 'Oona Insurance has no insurable age range on file.'
+    const res = interpretAgeGroupValidation(200, {
+      success: true,
+      data: {
+        insurers: ['MIC', 'OONA'],
+        insurable_by: ['MIC'],
+        travellers: [
+          {
+            index: 0,
+            age: 30,
+            age_group_is_valid: true,
+            insurable_by: ['MIC'],
+            insurers: [
+              {
+                code: 'OONA',
+                is_valid: false,
+                insurable_age: { status: 'not_checked', message: notCheckedMessage },
+              },
+            ],
+          },
+        ],
+      },
+    })
+    expect(res.canProceed).toBe(true)
+    // Falls back to generated text; never shows the not_checked message
+    for (const w of res.warnings) {
+      expect(w).not.toContain(notCheckedMessage)
+    }
   })
 
   it('never blocks on not_checked, 429, 503, or 404', () => {

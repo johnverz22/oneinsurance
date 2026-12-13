@@ -325,6 +325,7 @@ export function DestinationCombobox({
       aria-multiselectable={multiple || undefined}
       aria-label={label}
       style={isMobile ? undefined : portalStyle}
+      onClick={(e) => e.stopPropagation()}
       className={cn(
         'flex flex-col overflow-hidden rounded-lg border border-[#c7d4c9] bg-white shadow-xl dark:border-[#565c58] dark:bg-[#262828]',
         isMobile && 'fixed inset-x-0 bottom-0 z-50 max-h-[80vh] rounded-b-none',

@@ -16,6 +16,7 @@ interface PlanFilterSheetProps {
   resultCount: number
   sortBy: PlanSortKey
   onSortChange: (key: PlanSortKey) => void
+  sortOptions?: { value: PlanSortKey; label: string }[]
   providers: { code: string; name: string }[]
   selectedProviders: string[]
   onToggleProvider: (code: string) => void
@@ -64,6 +65,7 @@ export function PlanFilterSheet(props: PlanFilterSheetProps) {
   if (!open) return null
 
   const canClear = props.selectedProviders.length + props.selectedCoverages.length > 0 || props.sortBy !== 'match'
+  const sortOptions = props.sortOptions ?? PLAN_SORT_OPTIONS
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:hidden" role="presentation">
@@ -103,7 +105,7 @@ export function PlanFilterSheet(props: PlanFilterSheetProps) {
 
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-4">
           <Group title="Sort by">
-            {PLAN_SORT_OPTIONS.map((o) => (
+            {sortOptions.map((o) => (
               <FilterOption
                 key={o.value}
                 label={o.label}

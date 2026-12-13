@@ -70,6 +70,7 @@
     "eslint-config-next": "16.4.6",
     "tailwindcss": "^4",
     "typescript": "^5",
+    "vite": "^8.4.2",
     "vitest": "^5.1.2"
   },
   "packageManager": "npm@11.0.0"

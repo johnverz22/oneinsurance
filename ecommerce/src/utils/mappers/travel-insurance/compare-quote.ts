@@ -36,10 +36,19 @@ export interface IgwPlanItem {
   coverages: IgwCoverage[]
 }
 
+export interface IgwUninsurableEntry {
+  insurer: { code: string; name: string; logo_url?: string | null }
+  reason: string
+  message: string
+  travellers?: Array<{ index: number }>
+}
+
 export interface IgwCompareQuoteResponse {
   success: boolean
   message: string
   data: IgwPlanItem[]
+  /** Insurers that produced zero plans for this party, with the reason and a human-readable message. */
+  uninsurable?: IgwUninsurableEntry[]
 }
 
 const FULL_QUOTE_SUPPORTED_INSURERS = new Set(['MIC', 'OONA'])
@@ -245,5 +254,6 @@ export function mapIgwResponseToInternal(igw: IgwCompareQuoteResponse) {
     success: igw.success,
     message: igw.message,
     data,
+    uninsurable: igw.uninsurable ?? [],
   }
 }

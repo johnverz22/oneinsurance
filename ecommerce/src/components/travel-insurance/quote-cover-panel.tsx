@@ -1,5 +1,5 @@
 import Image from 'next/image'
-import { CalendarDays, MapPin, Plane, Users } from 'lucide-react'
+import { CalendarDays, MapPin, Users } from 'lucide-react'
 
 const HIGHLIGHTS = [
   { icon: MapPin, label: 'Your destination' },
@@ -28,9 +28,6 @@ export function QuoteCoverPanel() {
 
       <div className="relative z-10 flex h-full flex-col justify-between p-5 sm:p-7 lg:p-9">
         <div>
-          <div className="mb-3 hidden size-9 items-center justify-center rounded-lg bg-white/15 backdrop-blur-xs lg:inline-flex">
-            <Plane className="size-5 text-white" aria-hidden="true" />
-          </div>
           <h2 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
             Get a quote
           </h2>
@@ -50,7 +47,7 @@ export function QuoteCoverPanel() {
           </ul>
         </div>
 
-        <p className="hidden text-xs leading-relaxed text-white/90 lg:block">
+        <p className="mt-8 hidden text-xs leading-relaxed text-white/90 lg:block">
           For air travel only. Benefits and eligibility vary by plan and provider.
         </p>
       </div>

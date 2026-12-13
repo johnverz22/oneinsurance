@@ -62,6 +62,7 @@ export function Group({ title, children }: { title: string; children: React.Reac
 interface PlanFilterSidebarProps {
   sortBy: PlanSortKey
   onSortChange: (key: PlanSortKey) => void
+  sortOptions?: { value: PlanSortKey; label: string }[]
   providers: { code: string; name: string }[]
   selectedProviders: string[]
   onToggleProvider: (code: string) => void
@@ -77,6 +78,7 @@ export const titleCase = (s: string) =>
 
 export function PlanFilterSidebar(props: PlanFilterSidebarProps) {
   const active = props.selectedProviders.length + props.selectedCoverages.length
+  const sortOptions = props.sortOptions ?? PLAN_SORT_OPTIONS
   return (
     <aside
       aria-label="Filter plans"
@@ -110,7 +112,7 @@ export function PlanFilterSidebar(props: PlanFilterSidebarProps) {
 
       <div className="max-h-[calc(100vh-14rem)] space-y-5 overflow-y-auto pr-1">
         <Group title="Sort by">
-          {PLAN_SORT_OPTIONS.map((o) => (
+          {sortOptions.map((o) => (
             <FilterOption
               key={o.value}
               label={o.label}

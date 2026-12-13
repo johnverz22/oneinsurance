@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils'
 import type { AgeGroup, PartyType, TravellerEntry } from '@/types/travel-insurance/travellers'
 import { ageOn, deriveAgeGroup } from '@/utils/travel/age'
 import { MAX_TRAVELLERS, minTravellers } from '@/utils/travel/travellers'
+import { BirthDateField } from '@/components/travel-insurance/birth-date-field'
 
 interface TravellerTableProps {
   travellers: TravellerEntry[]
@@ -149,19 +150,12 @@ export function TravellerTable({
                 >
                   Traveler {idx + 1} birth date
                 </label>
-                <input
+                <BirthDateField
                   id={dobInputId}
-                  type="date"
                   value={traveller.dateOfBirth}
-                  max={yesterdayIso}
-                  aria-label={`Traveler ${idx + 1} birth date`}
-                  aria-invalid={Boolean(dobError)}
-                  aria-describedby={dobError ? dobErrorId : undefined}
-                  onChange={(e) => onChangeDob(idx, e.target.value)}
-                  className={cn(
-                    'ui-form-field block min-h-11 w-full rounded-md border border-[#c7d4c9] bg-white px-3 py-2 text-sm text-[var(--text-main)] dark:border-[#565c58] dark:bg-[#1c1e1e]',
-                    dobError && 'border-red-600 outline-red-600'
-                  )}
+                  onChange={(iso) => onChangeDob(idx, iso)}
+                  error={Boolean(dobError)}
+                  describedBy={dobError ? dobErrorId : undefined}
                 />
                 {dobError && (
                   <p id={dobErrorId} role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">

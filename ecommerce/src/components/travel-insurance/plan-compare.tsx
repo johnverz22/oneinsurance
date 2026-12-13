@@ -23,6 +23,7 @@ import {
 import { formatAmount as money } from '@/utils/currency'
 import { formatFreeTextMoney } from '@/utils/fx'
 import type { InsuranceBenefit, InsurancePlan } from '@/types/plan'
+import { HIDE_PLAN_PRICES } from '@/lib/feature-flags'
 
 export const MAX_COMPARE = 3
 
@@ -170,7 +171,7 @@ export function CompareGrid({
                 </button>
               </div>
               <p className="my-4 text-lg font-bold">
-                {plan.currency} {money(plan.duePremium)}
+                {!HIDE_PLAN_PRICES && `${plan.currency} ${money(plan.duePremium)}`}
               </p>
               <dl>
                 {rows.map((row) => (
@@ -322,9 +323,11 @@ export function CompareSheet({
                   <th key={plan.id} scope="col">
                     <CompareLogo plan={plan} />
                     <span className="travel-compare-matrix__name">{plan.planName}</span>
-                    <span className="travel-compare-matrix__price">
-                      {plan.currency} {money(plan.duePremium)}
-                    </span>
+                    {!HIDE_PLAN_PRICES && (
+                      <span className="travel-compare-matrix__price">
+                        {plan.currency} {money(plan.duePremium)}
+                      </span>
+                    )}
                     {plan.rawPlan.IsViewOnly ? (
                       <PlanBadge tone="warning" className="travel-compare-matrix__choose">
                         View only

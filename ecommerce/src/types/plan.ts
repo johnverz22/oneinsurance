@@ -101,10 +101,25 @@ export const TravelInsuranceDataSchema = z.object({
   ProductVersion: z.string(),
 })
 
+export const UninsurableEntrySchema = z.object({
+  insurer: z.object({
+    code: z.string(),
+    name: z.string(),
+    logo_url: z.string().nullable().optional(),
+  }),
+  reason: z.string(),
+  message: z.string(),
+  travellers: z.array(z.object({ index: z.number() })).optional(),
+})
+
+export type UninsurableEntry = z.infer<typeof UninsurableEntrySchema>
+
 export const TravelInsuranceApiResponseSchema = z.object({
   success: z.boolean(),
   message: z.string(),
   data: z.array(TravelInsuranceDataSchema),
+  /** Insurers that produced zero plans for this party. Missing → treat as []. */
+  uninsurable: z.array(UninsurableEntrySchema).optional(),
 })
 
 export const BenefitSchema = z.object({

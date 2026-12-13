@@ -199,31 +199,68 @@ export function interpretAgeGroupValidation(
       return
     }
 
-    // Block only when age_group_is_valid is explicitly false
+    // Block only when age_group_is_valid is explicitly false.
+    // Step 12: use the insurer's own age_group.message when status is 'invalid';
+    // fall back to the generated text so the UI always shows something.
     if (row.age_group_is_valid === false) {
-      const failingInsurer = row.insurers?.find((ins) => ins.age_group?.expected)
-      const expected = failingInsurer?.age_group?.expected ?? row.age_group?.expected
-      const agePart = typeof row.age === 'number' ? `At ${row.age} on departure, ` : ''
-      rowErrors[`travellers.${rowIdx}.ageGroup`] = `${agePart}this traveler is ${expectedGroupLabel(expected)}.`
+      const failingInsurer = row.insurers?.find(
+        (ins) => ins.age_group?.status === 'invalid' && ins.age_group.message
+      )
+      const ownMessage = failingInsurer?.age_group?.message
+      if (ownMessage) {
+        rowErrors[`travellers.${rowIdx}.ageGroup`] = ownMessage
+      } else {
+        // Fallback: build a message from the expected group and age
+        const anyFailing = row.insurers?.find((ins) => ins.age_group?.expected)
+        const expected = anyFailing?.age_group?.expected ?? row.age_group?.expected
+        const agePart = typeof row.age === 'number' ? `At ${row.age} on departure, ` : ''
+        rowErrors[`travellers.${rowIdx}.ageGroup`] = `${agePart}this traveler is ${expectedGroupLabel(expected)}.`
+      }
     }
 
-    // Warn (don't block) when an insurer is missing from a row's insurable_by
+    // Warn (don't block) when an insurer is missing from a row's insurable_by.
+    // Step 12: use the insurer's own insurable_age.message when status is 'invalid';
+    // skip not_checked messages (they are for support, not customers).
     if (allInsurers.length > 0 && Array.isArray(row.insurable_by)) {
       const rowSet = new Set(row.insurable_by.map((c) => c.toUpperCase()))
       for (const ins of allInsurers) {
         const code = insurerCode(ins).toUpperCase()
-        if (code && !rowSet.has(code)) {
-          warnings.push(`${insurerName(ins)} plans will be view-only for Traveler ${rowIdx + 1}.`)
-        }
+        if (!code || rowSet.has(code)) continue
+
+        // Find this insurer's per-row detail from row.insurers
+        const detail =
+          row.insurers?.find((ri) => insurerCode(ri).toUpperCase() === code) ??
+          (ins as AgeGroupValidateInsurerResult)
+
+        const ownMessage =
+          detail.insurable_age?.status === 'invalid' ? detail.insurable_age.message : null
+
+        warnings.push(
+          ownMessage ?? `${insurerName(ins)} plans will be view-only for Traveler ${rowIdx + 1}.`
+        )
       }
     }
 
     // Also warn (don't block) when per-insurer is_valid is false (e.g. insurer age band mismatch)
+    // but age_group_is_valid is not false (that case is already handled above as a block).
+    // Step 12: same insurable_age.message preference, skip not_checked.
     if (row.age_group_is_valid !== false && Array.isArray(row.insurers)) {
       for (const ins of row.insurers) {
-        if (ins.is_valid === false) {
-          warnings.push(`${insurerName(ins)} plans will be view-only for Traveler ${rowIdx + 1}.`)
-        }
+        if (ins.is_valid !== false) continue
+        // Skip if already warned via the insurable_by path
+        const code = insurerCode(ins).toUpperCase()
+        const alreadyWarned =
+          allInsurers.length > 0 &&
+          Array.isArray(row.insurable_by) &&
+          !row.insurable_by.map((c) => c.toUpperCase()).includes(code)
+        if (alreadyWarned) continue
+
+        const ownMessage =
+          ins.insurable_age?.status === 'invalid' ? ins.insurable_age.message : null
+
+        warnings.push(
+          ownMessage ?? `${insurerName(ins)} plans will be view-only for Traveler ${rowIdx + 1}.`
+        )
       }
     }
   })

@@ -1,9 +1,9 @@
 'use client'
 
 import { useState } from 'react'
-import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react'
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
 import { DayPicker } from 'react-day-picker'
-import { addYears, format, isValid, parse, parseISO } from 'date-fns'
+import { addYears, format, isValid, parse, parseISO, startOfMonth } from 'date-fns'
 import * as Popover from '@radix-ui/react-popover'
 import { cn } from '@/lib/utils'
 
@@ -80,9 +80,11 @@ export function TripDateRangeField({
 
   const minDateObj = minDate ? parseIso(minDate) : undefined
 
+  // Bound month navigation: earliest allowed month → 3 years out (covers annual +1yr returns)
+  const navStartMonth = startOfMonth(minDateObj ?? new Date())
+  const navEndMonth = startOfMonth(addYears(new Date(), 3))
+
   // Trigger display: show split "Departure → Return" or placeholder
-  const hasRange = Boolean(value.departure && value.returnDate)
-  const hasDep = Boolean(value.departure)
   const hasError = Boolean(departureError || returnError)
 
   const handleSelect = (range: { from?: Date; to?: Date } | undefined) => {
@@ -116,6 +118,8 @@ export function TripDateRangeField({
     ? { from: depDate, to: depDate }
     : undefined
 
+  const daysLabel = tripDaysLabel(value.departure, value.returnDate)
+
   return (
     <div>
       <Popover.Root open={open} onOpenChange={annual ? undefined : setOpen}>
@@ -128,47 +132,48 @@ export function TripDateRangeField({
             aria-invalid={hasError || undefined}
             onClick={() => setOpen((v) => !v)}
             className={cn(
-              'ui-form-field mt-2 flex h-11 w-full items-center gap-0 overflow-hidden px-0 text-sm',
+              'ui-form-field mt-2 flex h-11 w-full items-center gap-2 px-3 text-sm',
               hasError && 'border-red-600 outline-red-600',
             )}
           >
-            {/* Departure slot */}
+            {/* Departure */}
             <span
               className={cn(
-                'flex flex-1 items-center gap-1.5 px-3',
+                'flex min-w-0 shrink items-center gap-1.5',
                 !value.departure && 'text-[var(--text-muted)]',
               )}
             >
               <CalendarDays className="size-4 shrink-0 text-[var(--text-muted)]" aria-hidden />
-              <span className="min-w-0 truncate">
-                {value.departure ? fmtDisplay(value.departure) : 'Departure'}
-              </span>
+              <span className="truncate">{value.departure ? fmtDisplay(value.departure) : 'Departure'}</span>
             </span>
 
-            {/* Separator arrow — small inline SVG */}
-            <span className="flex shrink-0 items-center self-center px-1" aria-hidden>
-              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-[var(--text-muted)]">
-                <path d="M5 12h14"/>
-                <path d="m12 5 7 7-7 7"/>
+            {/* Arrow */}
+            <span className="shrink-0 text-[var(--text-muted)]" aria-hidden>
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>
               </svg>
             </span>
 
-            {/* Return slot */}
+            {/* Return */}
             <span
               className={cn(
-                'flex flex-1 items-center justify-end gap-1.5 px-3 text-right',
+                'flex min-w-0 shrink items-center gap-1.5',
                 !value.returnDate && 'text-[var(--text-muted)]',
               )}
             >
               <CalendarDays className="size-4 shrink-0 text-[var(--text-muted)]" aria-hidden />
-              <span className="min-w-0 truncate">
-                {value.returnDate
-                  ? annual
-                    ? `${fmtDisplay(value.returnDate)} (auto)`
-                    : fmtDisplay(value.returnDate)
-                  : 'Return'}
-              </span>
+              <span className="truncate">{value.returnDate ? fmtDisplay(value.returnDate) : 'Return'}</span>
             </span>
+
+            {/* Spacer — pushes badge to the right */}
+            <span className="flex-1" aria-hidden />
+
+            {/* Badge */}
+            {(daysLabel || (annual && value.departure)) && (
+              <span className="shrink-0 rounded-full bg-[#d0e3c8] px-2.5 py-0.5 text-xs font-semibold text-[#006838] dark:bg-[#1a3d28] dark:text-[#d0e3c8]">
+                {annual ? '+1 yr' : daysLabel}
+              </span>
+            )}
           </button>
         </Popover.Trigger>
 
@@ -191,17 +196,20 @@ export function TripDateRangeField({
               onSelect={handleSelect as (range: { from?: Date; to?: Date } | undefined) => void}
               disabled={minDateObj ? { before: minDateObj } : undefined}
               numberOfMonths={1}
+              captionLayout="dropdown"
+              startMonth={navStartMonth}
+              endMonth={navEndMonth}
               showOutsideDays
               classNames={{
-                root: 'rdp-root p-3',
+                root: 'rdp-root relative p-3',
                 months: 'rdp-months',
                 month: 'rdp-month',
-                month_caption: 'rdp-caption relative flex items-center justify-center mb-3 px-1 h-8',
+                month_caption: 'rdp-caption relative flex items-center justify-center mb-3 px-9 h-8',
                 caption_label: 'rdp-caption_label text-sm font-semibold text-[var(--text-main)]',
-                nav: 'rdp-nav absolute inset-x-0 flex items-center justify-between pointer-events-none',
+                nav: 'rdp-nav absolute inset-x-0 top-0 flex items-center justify-between pointer-events-none',
                 button_previous: 'rdp-nav_button rdp-nav_button_previous rdp-nav-btn pointer-events-auto',
                 button_next: 'rdp-nav_button rdp-nav_button_next rdp-nav-btn pointer-events-auto',
-                month_grid: 'rdp-table w-full border-collapse',
+                month_grid: 'rdp-table border-collapse',
                 weekdays: 'rdp-head_row',
                 weekday: 'rdp-head_cell w-9 text-center text-xs font-medium text-[var(--text-muted)] pb-2',
                 weeks: 'rdp-tbody',
@@ -221,6 +229,8 @@ export function TripDateRangeField({
                 Chevron: ({ orientation }) =>
                   orientation === 'left' ? (
                     <ChevronLeft className="size-4" aria-hidden="true" />
+                  ) : orientation === 'down' ? (
+                    <ChevronDown className="size-4" aria-hidden="true" />
                   ) : (
                     <ChevronRight className="size-4" aria-hidden="true" />
                   ),
@@ -247,26 +257,14 @@ export function TripDateRangeField({
         </Popover.Portal>
       </Popover.Root>
 
-      {/* Sub-row: errors or trip-length summary */}
-      <div className="mt-1 min-h-[1.25rem]">
-        {departureError || returnError ? (
+      {/* Error text only — no trip-length helper text */}
+      {hasError && (
+        <div className="mt-1 min-h-[1.25rem]">
           <p className="text-xs text-red-600 dark:text-red-400" role="alert">
             {departureError || returnError}
           </p>
-        ) : annual && value.departure ? (
-          <p className="text-xs font-semibold text-[#006838] dark:text-[#d0e3c8]">
-            Return auto-set to one year after departure.
-          </p>
-        ) : hasRange ? (
-          <p className="text-xs font-semibold text-[#006838] dark:text-[#d0e3c8]">
-            {fmtDisplay(value.departure)} – {fmtDisplay(value.returnDate)}
-            {' · '}
-            {tripDaysLabel(value.departure, value.returnDate)}
-          </p>
-        ) : hasDep ? (
-          <p className="text-xs text-[var(--text-muted)]">Select a return date</p>
-        ) : null}
-      </div>
+        </div>
+      )}
     </div>
   )
 }

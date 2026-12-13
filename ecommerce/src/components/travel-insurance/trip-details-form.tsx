@@ -3,8 +3,9 @@
 import { useState, useRef, useEffect, useMemo, useSyncExternalStore, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { addDays, parseISO } from 'date-fns'
-import { ArrowRight, ChevronDown, ChevronUp, Minus, Plus } from 'lucide-react'
+import { ArrowRight, Minus, Plus } from 'lucide-react'
 import { TripDateRangeField } from '@/components/travel-insurance/trip-date-range-field'
+import { BirthDateField } from '@/components/travel-insurance/birth-date-field'
 import { TermsAndConditionsModal } from '@/components/travel-insurance/terms-and-conditions-modal'
 import { TripSummaryModal } from '@/components/travel-insurance/trip-summary-modal'
 import { QuoteCoverPanel } from '@/components/travel-insurance/quote-cover-panel'
@@ -388,7 +389,11 @@ function TripDetailsFormInner({
       return
     }
     const dob = travellers[0]?.dateOfBirth
-    if (!dob || !departure || !returnDate || countryCodes.length === 0) return
+    if (!dob || !departure || !returnDate || countryCodes.length === 0) {
+      // Required fields missing — clear any stale warnings so they don't linger
+      setAgeWarnings([])
+      return
+    }
 
     const controller = new AbortController()
     const timer = window.setTimeout(async () => {
@@ -415,6 +420,15 @@ function TripDetailsFormInner({
           setAgeWarnings(outcome.warnings)
           if (!outcome.canProceed) {
             setFieldErrors((prev) => ({ ...prev, ...outcome.rowErrors }))
+          } else {
+            // Re-check passed — clear any stale age-group errors from a previous failed check
+            setFieldErrors((prev) => {
+              const next = { ...prev }
+              for (const k of Object.keys(next)) {
+                if (k.endsWith('.ageGroup')) delete next[k]
+              }
+              return next
+            })
           }
         }
       } catch {
@@ -642,7 +656,7 @@ function TripDetailsFormInner({
       className={
         variant === 'modal'
           ? 'min-w-0'
-          : 'min-w-0 rounded-b-xl bg-white p-5 sm:p-8 dark:bg-[#262828] lg:rounded-r-xl lg:rounded-bl-none'
+          : 'min-w-0 flex flex-col rounded-b-xl bg-white p-5 sm:p-8 dark:bg-[#262828] lg:rounded-r-xl lg:rounded-bl-none'
       }
     >
       {!hydrated ? (
@@ -664,67 +678,61 @@ function TripDetailsFormInner({
         </div>
       ) : (
         <>
-          <div>
-            <h3 className="text-xl sm:text-2xl font-bold tracking-tight leading-tight text-[var(--text-main)] dark:text-[var(--text-main)]">
-              Your trip details
-            </h3>
-            <p className="mt-1 text-base leading-normal text-[var(--text-sub)] dark:text-[var(--text-sub)]">
-              Compare plans and rates with a few trip details.
-            </p>
-          </div>
-
-          <form onSubmit={handleSubmit} className="mt-5" aria-label="Travel insurance trip details" noValidate>
-            {/* Row 0: Trip type */}
-            <div className="max-w-sm">
-              {/* Trip Type */}
-              <fieldset>
-                <legend className="text-sm font-medium text-[var(--text-main)] dark:text-[var(--text-main)]">
-                  Trip type
-                </legend>
-                <div
-                  role="radiogroup"
-                  aria-label="Trip type"
-                  className="mt-1.5 grid grid-cols-2 rounded-lg bg-[#f1f2f0] p-1 dark:bg-[#171919]"
-                  onKeyDown={(e) => {
-                    const radios = ['single', 'annual'] as const
-                    const idx = radios.indexOf(tripType)
-                    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-                      e.preventDefault()
-                      handleTripTypeChange(radios[(idx + 1) % radios.length])
-                    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
-                      e.preventDefault()
-                      handleTripTypeChange(radios[(idx + radios.length - 1) % radios.length])
-                    }
-                  }}
-                >
-                  {(
-                    [
-                      { value: 'single', label: 'Single trip', ariaLabel: 'Single trip' },
-                      { value: 'annual', label: 'Annual', ariaLabel: 'Annual multi-trip' },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      role="radio"
-                      aria-checked={tripType === opt.value}
-                      aria-label={opt.ariaLabel}
-                      tabIndex={tripType === opt.value ? 0 : -1}
-                      onClick={() => handleTripTypeChange(opt.value)}
-                      className={cn(
-                        'min-h-11 rounded-md px-2 py-2 text-sm font-semibold transition whitespace-nowrap text-center',
-                        tripType === opt.value
-                          ? 'bg-[#006838] text-white shadow-xs'
-                          : 'text-[var(--text-sub)] hover:text-[#006838] dark:text-[var(--text-sub)] dark:hover:text-white'
-                      )}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </fieldset>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-xl sm:text-2xl font-bold tracking-tight leading-tight text-[var(--text-main)] dark:text-[var(--text-main)]">
+                Your trip details
+              </h3>
+              <p className="mt-1 text-base leading-normal text-[var(--text-sub)] dark:text-[var(--text-sub)]">
+                Compare plans and rates with a few trip details.
+              </p>
             </div>
 
+            {/* Trip type toggle — compact pill, inline with the heading */}
+            <div
+              role="radiogroup"
+              aria-label="Trip type"
+              className="ml-auto inline-flex shrink-0 rounded-lg bg-[#f1f2f0] p-0.5 dark:bg-[#171919]"
+              onKeyDown={(e) => {
+                const radios = ['single', 'annual'] as const
+                const idx = radios.indexOf(tripType)
+                if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+                  e.preventDefault()
+                  handleTripTypeChange(radios[(idx + 1) % radios.length])
+                } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+                  e.preventDefault()
+                  handleTripTypeChange(radios[(idx + radios.length - 1) % radios.length])
+                }
+              }}
+            >
+              {(
+                [
+                  { value: 'single', label: 'Single trip', ariaLabel: 'Single trip' },
+                  { value: 'annual', label: 'Annual trip', ariaLabel: 'Annual multi-trip' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={tripType === opt.value}
+                  aria-label={opt.ariaLabel}
+                  tabIndex={tripType === opt.value ? 0 : -1}
+                  onClick={() => handleTripTypeChange(opt.value)}
+                  className={cn(
+                    'min-h-7 rounded-md px-2.5 py-1 text-xs font-semibold transition whitespace-nowrap',
+                    tripType === opt.value
+                      ? 'bg-[#006838] text-white shadow-xs'
+                      : 'text-[var(--text-sub)] hover:text-[#006838] dark:text-[var(--text-sub)] dark:hover:text-white'
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <form onSubmit={handleSubmit} className="mt-5 flex flex-1 flex-col" aria-label="Travel insurance trip details" noValidate>
             {/*
               ── Row 1: Travelling from · Destination · [Return destination] ──
               flex-wrap so it stacks on mobile.
@@ -896,8 +904,8 @@ function TripDetailsFormInner({
             */}
             <div className="mt-5 flex flex-wrap items-start gap-4 sm:gap-5">
 
-              {/* Date range — wider fixed width */}
-              <div className="w-full min-w-0 sm:w-96 sm:flex-none">
+              {/* Date range — sized to fit both dates + badge */}
+              <div className="w-full min-w-0 lg:w-96 lg:flex-none">
                 <label className="block text-sm font-medium text-[var(--text-main)]">
                   {tripType === 'annual' ? 'First departure & return' : 'Departure & return'}{' '}
                   <span aria-hidden className="text-red-600">*</span>
@@ -913,7 +921,7 @@ function TripDetailsFormInner({
                 />
               </div>
 
-              {/* Travelers — stepper on mobile/tablet, plain number input on lg+ */}
+              {/* Travelers — unified slim stepper across all breakpoints */}
               <div className="flex-none">
                 <label
                   htmlFor="trip-travellers-count"
@@ -921,43 +929,16 @@ function TripDetailsFormInner({
                 >
                   Travelers
                 </label>
-                {/* Mobile/tablet: stepper with − + buttons */}
-                <div className="mt-2 flex items-center gap-2 lg:hidden">
+                <div className="mt-2 flex items-center rounded-md border border-[var(--field-border)] bg-[var(--card)] overflow-hidden h-11">
                   <button
                     type="button"
                     onClick={() => updateCount(travellers.length - 1)}
                     disabled={travellers.length <= 1}
                     aria-label="Decrease travelers"
-                    className="inline-flex size-11 shrink-0 items-center justify-center rounded-md border border-[var(--field-border)] bg-[var(--card)] text-[var(--text-main)] hover:bg-[var(--subtle)] focus-visible:outline-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-40"
+                    className="flex h-full w-8 shrink-0 items-center justify-center border-r border-[var(--field-border)] text-[var(--text-muted)] hover:bg-[var(--subtle)] hover:text-[var(--text-main)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-40 transition"
                   >
-                    <Minus className="size-4" aria-hidden="true" />
+                    <Minus className="size-3.5" aria-hidden="true" />
                   </button>
-                  <input
-                    type="number"
-                    min={1}
-                    max={MAX_TRAVELLERS}
-                    value={travellers.length}
-                    onChange={(e) => {
-                      const val = Number(e.target.value)
-                      if (Number.isFinite(val) && val >= 1) updateCount(val)
-                    }}
-                    aria-label="Number of travelers"
-                    aria-hidden="true"
-                    tabIndex={-1}
-                    className="ui-form-field ui-number-field block h-11 w-16 text-center text-base font-medium sm:text-sm"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => updateCount(travellers.length + 1)}
-                    disabled={travellers.length >= MAX_TRAVELLERS}
-                    aria-label="Increase travelers"
-                    className="inline-flex size-11 shrink-0 items-center justify-center rounded-md border border-[var(--field-border)] bg-[var(--card)] text-[var(--text-main)] hover:bg-[var(--subtle)] focus-visible:outline-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    <Plus className="size-4" aria-hidden="true" />
-                  </button>
-                </div>
-                {/* Desktop: number input with custom chevron stepper */}
-                <div className="relative mt-2 hidden lg:block">
                   <input
                     id="trip-travellers-count"
                     type="number"
@@ -969,28 +950,17 @@ function TripDetailsFormInner({
                       if (Number.isFinite(val) && val >= 1) updateCount(val)
                     }}
                     aria-label="Number of travelers"
-                    className="ui-form-field ui-number-field block h-11 w-28 pr-10 text-center text-base font-medium sm:text-sm"
+                    className="ui-form-field ui-number-field h-full w-10 border-0 rounded-none bg-transparent text-center text-sm font-medium focus:outline-none focus:ring-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                   />
-                  <div className="absolute inset-y-0 right-0 flex w-8 flex-col overflow-hidden rounded-r-md border border-[var(--field-border)] bg-[var(--card)]">
-                    <button
-                      type="button"
-                      onClick={() => updateCount(travellers.length + 1)}
-                      disabled={travellers.length >= MAX_TRAVELLERS}
-                      aria-label="Increase travelers"
-                      className="flex flex-1 items-center justify-center text-[var(--text-muted)] hover:bg-[var(--subtle)] hover:text-[var(--text-main)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      <ChevronUp className="size-4" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => updateCount(travellers.length - 1)}
-                      disabled={travellers.length <= 1}
-                      aria-label="Decrease travelers"
-                      className="flex flex-1 items-center justify-center border-t border-[var(--field-border)] text-[var(--text-muted)] hover:bg-[var(--subtle)] hover:text-[var(--text-main)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      <ChevronDown className="size-4" aria-hidden="true" />
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => updateCount(travellers.length + 1)}
+                    disabled={travellers.length >= MAX_TRAVELLERS}
+                    aria-label="Increase travelers"
+                    className="flex h-full w-8 shrink-0 items-center justify-center border-l border-[var(--field-border)] text-[var(--text-muted)] hover:bg-[var(--subtle)] hover:text-[var(--text-main)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-40 transition"
+                  >
+                    <Plus className="size-3.5" aria-hidden="true" />
+                  </button>
                 </div>
                 {fieldErrors['travellers.count'] && (
                   <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
@@ -1008,32 +978,18 @@ function TripDetailsFormInner({
                   >
                     Birth date <span aria-hidden className="text-red-600">*</span>
                   </label>
-                  <input
+                  <BirthDateField
                     id="trip-birth"
-                    name="date_of_birth"
-                    type="date"
                     value={travellers[0]?.dateOfBirth ?? ''}
-                    max={yesterdayStr}
+                    onChange={(iso) => handleTravellerDobChange(0, iso)}
+                    error={Boolean(fieldErrors['travellers.0.dateOfBirth'])}
+                    describedBy={fieldErrors['travellers.0.dateOfBirth'] ? 'trip-birth-error' : undefined}
                     required
-                    aria-invalid={Boolean(fieldErrors['travellers.0.dateOfBirth'])}
-                    aria-describedby={fieldErrors['travellers.0.dateOfBirth'] ? 'trip-birth-error' : undefined}
-                    onChange={(e) => handleTravellerDobChange(0, e.target.value)}
-                    className={cn(
-                      'ui-form-field mt-2 block h-11 w-full text-base sm:text-sm',
-                      fieldErrors['travellers.0.dateOfBirth'] && 'border-red-600 outline-red-600'
-                    )}
                   />
-                  <div className="mt-1 min-h-[1.25rem]">
-                    {fieldErrors['travellers.0.dateOfBirth'] && (
-                      <p id="trip-birth-error" className="text-xs text-red-600 dark:text-red-400" role="alert">
-                        {fieldErrors['travellers.0.dateOfBirth']}
-                      </p>
-                    )}
-                  </div>
-                  {ageWarnings.length > 0 && (
-                    <div role="status" className="mt-2 rounded-md border border-[var(--warn-border)] bg-[var(--warn-surface)] px-3 py-2 text-xs text-[var(--warn-text)]">
-                      {ageWarnings.map((w) => <p key={w}>{w}</p>)}
-                    </div>
+                  {fieldErrors['travellers.0.dateOfBirth'] && (
+                    <p id="trip-birth-error" className="mt-1 text-xs text-red-600 dark:text-red-400" role="alert">
+                      {fieldErrors['travellers.0.dateOfBirth']}
+                    </p>
                   )}
                 </div>
               ) : TRAVEL_MULTI_TRAVELLER ? (
@@ -1057,6 +1013,13 @@ function TripDetailsFormInner({
                 </div>
               ) : null}
             </div>
+
+            {/* Age warnings — outside the row so they never affect row height */}
+            {ageWarnings.length > 0 && (
+              <div role="status" className="mt-3 rounded-md border border-[var(--warn-border)] bg-[var(--warn-surface)] px-3 py-2 text-xs text-[var(--warn-text)]">
+                {ageWarnings.map((w) => <p key={w}>{w}</p>)}
+              </div>
+            )}
 
             {partyNotice && (
               <p role="status" aria-live="polite" className="mt-3 rounded-md border border-[#dfe7df] bg-[var(--subtle)] px-3 py-2 text-xs font-medium text-[var(--text-main)] dark:border-[#3d4140]">
@@ -1083,79 +1046,81 @@ function TripDetailsFormInner({
 
 
 
-            {/* Checkbox & Submit */}
-            <div className="mt-6 border-t border-[#dfe7df] pt-5 dark:border-[#3d4140]">
-              <label
-                className={cn(
-                  'flex items-start gap-3 text-sm leading-snug cursor-pointer',
-                  fieldErrors.agreedToTerms && 'text-red-600'
-                )}
-              >
-                <input
-                  id="trip-terms"
-                  type="checkbox"
-                  checked={reviewed}
-                  onChange={(e) => setReviewed(e.target.checked)}
-                  required
-                  aria-invalid={Boolean(fieldErrors.agreedToTerms)}
-                  aria-describedby={fieldErrors.agreedToTerms ? 'trip-terms-error' : undefined}
-                  className="mt-0.5 size-5 shrink-0 rounded border-[#c7d4c9] accent-[#006838] focus:ring-[#006838]"
-                />
-                <span className="text-[var(--text-main)] dark:text-[var(--text-main)]">
-                  I agree to the{' '}
-                  <button
-                    type="button"
-                    onClick={(e) => { e.stopPropagation(); setTcOpen(true) }}
-                    className="font-semibold underline underline-offset-2 text-[#006838] hover:text-[#00552e] dark:text-[#d0e3c8] dark:hover:text-white"
-                  >
-                    Terms &amp; Conditions
-                  </button>{' '}
-                  and confirm the trip details are correct.{' '}
-                  <span aria-hidden className="text-red-600">*</span>
-                </span>
-              </label>
-              {fieldErrors.agreedToTerms && (
-                <p id="trip-terms-error" className="mt-1.5 text-xs text-red-600 dark:text-red-400" role="alert">
-                  {fieldErrors.agreedToTerms}
-                </p>
-              )}
-
-              {/* Form Error Banner — hidden when the error is already shown inline (e.g. agreedToTerms) */}
+            {/* Checkbox & Submit — pinned to bottom of card */}
+            <div className="mt-auto pt-10">
+              {/* Error banner */}
               {formError && formError !== fieldErrors.agreedToTerms && (
                 <p
                   role="alert"
                   tabIndex={-1}
-                  className="mt-4 rounded-md border border-red-200 bg-red-50 p-4 text-sm font-medium text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
+                  className="mb-4 rounded-md border border-red-200 bg-red-50 p-4 text-sm font-medium text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
                 >
                   {formError}
                 </p>
               )}
 
-              <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
-                {variant !== 'modal' ? (
-                  <p className="text-sm text-[var(--text-sub)]">
-                    Already started?{' '}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (onOpenRetrieve) onOpenRetrieve()
-                        else {
-                          const m = document.getElementById('retrieve-modal') as HTMLDialogElement | null
-                          m?.showModal()
-                        }
-                      }}
-                      className="font-semibold text-[#006838] underline underline-offset-4 hover:text-[#00552e] dark:text-[#d0e3c8] dark:hover:text-white"
-                    >
-                      Retrieve a proposal or policy
-                    </button>
-                  </p>
-                ) : (
-                  <span />
-                )}
+              <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
+                {/* Left: checkbox + "Already started?" stacked */}
+                <div className="flex min-w-0 flex-col gap-1.5">
+                  <label
+                    className={cn(
+                      'flex items-center gap-2.5 text-sm leading-snug cursor-pointer',
+                      fieldErrors.agreedToTerms && 'text-red-600'
+                    )}
+                  >
+                    <input
+                      id="trip-terms"
+                      type="checkbox"
+                      checked={reviewed}
+                      onChange={(e) => setReviewed(e.target.checked)}
+                      required
+                      aria-invalid={Boolean(fieldErrors.agreedToTerms)}
+                      aria-describedby={fieldErrors.agreedToTerms ? 'trip-terms-error' : undefined}
+                      className="size-4 shrink-0 rounded border-[#c7d4c9] accent-[#006838] focus:ring-[#006838]"
+                    />
+                    <span className="text-[var(--text-main)] dark:text-[var(--text-main)]">
+                      I agree to the{' '}
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); setTcOpen(true) }}
+                        className="font-semibold underline underline-offset-2 text-[#006838] hover:text-[#00552e] dark:text-[#d0e3c8] dark:hover:text-white"
+                      >
+                        Terms &amp; Conditions
+                      </button>{' '}
+                      and confirm the trip details are correct.{' '}
+                      <span aria-hidden className="text-red-600">*</span>
+                    </span>
+                  </label>
+                  {fieldErrors.agreedToTerms && (
+                    <p id="trip-terms-error" className="pl-6 text-xs text-red-600 dark:text-red-400" role="alert">
+                      {fieldErrors.agreedToTerms}
+                    </p>
+                  )}
+                  {variant !== 'modal' && (
+                    <p className="pl-6 text-xs text-[var(--text-sub)]">
+                      Already started?{' '}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (onOpenRetrieve) onOpenRetrieve()
+                          else {
+                            const m = document.getElementById('retrieve-modal') as HTMLDialogElement | null
+                            m?.showModal()
+                          }
+                        }}
+                        className="font-semibold text-[#006838] underline underline-offset-4 hover:text-[#00552e] dark:text-[#d0e3c8] dark:hover:text-white"
+                      >
+                        Retrieve a proposal or policy
+                      </button>
+                    </p>
+                  )}
+                </div>
+
+                {/* Right: CTA */}
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="btn-primary w-full sm:w-auto px-8 py-2.5 text-base font-semibold disabled:opacity-50"
+                  className="btn-primary shrink-0 w-full sm:w-auto px-8 py-2.5 text-base font-semibold disabled:opacity-50"
                 >
                   <span>
                     {isSubmitting
@@ -1163,7 +1128,7 @@ function TripDetailsFormInner({
                       : variant === 'modal'
                       ? 'Update search'
                       : travellers.length >= 2
-                      ? 'Set up travelers'
+                      ? 'Continue'
                       : 'Find plans'}
                   </span>
                   {variant !== 'modal' && <ArrowRight className="size-4" aria-hidden="true" />}
@@ -1188,9 +1153,9 @@ function TripDetailsFormInner({
       <section
         id="trip-search"
         aria-label="Get a travel insurance quote"
-        className="scroll-mt-20 bg-[#006838] px-5 py-8 sm:px-8 sm:py-12 lg:py-16"
+        className="scroll-mt-20 bg-[#006838] px-5 py-8 sm:px-8 sm:py-12 lg:py-16 min-h-[calc(100dvh-5rem)] flex items-center"
       >
-        <div className="mx-auto flex max-w-7xl flex-col overflow-hidden rounded-xl bg-[var(--card)] shadow-xl lg:flex-row">
+        <div className="mx-auto w-full flex max-w-7xl flex-col overflow-hidden rounded-xl bg-[var(--card)] shadow-xl lg:flex-row">
           <QuoteCoverPanel />
           <div className="min-w-0 flex-1">{formBody}</div>
         </div>

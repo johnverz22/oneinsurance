@@ -7,7 +7,7 @@ import { useTravelInsuranceStore } from '@/store/travel-insurance-store'
 import { selectCounts, selectTravellerViews } from '@/store/travel-selectors'
 import { useTravelCompare } from '@/hooks/use-travel-compare'
 import { travelInsuranceSchemaToInitCompareQuote } from '@/utils/mappers/travel-insurance/init-compare-quote'
-import { InsurancePlan } from '@/types/plan'
+import { InsurancePlan, UninsurableEntry } from '@/types/plan'
 import { COMPANIES } from '@/constants/companies'
 import { toPHP } from '@/utils/fx'
 import { formatAmount as money } from '@/utils/currency'
@@ -49,6 +49,7 @@ import {
   getKeyBenefits,
 } from '@/utils/travel-benefits'
 import { resolveAgentCode } from '@/lib/agent-code'
+import { HIDE_PLAN_PRICES } from '@/lib/feature-flags'
 
 const BENEFIT_ICONS: [RegExp, LucideIcon][] = [
   [/evacuat|repatriat|ambulance/i, Ambulance],
@@ -173,6 +174,15 @@ export default function Step2ChoosePlanPage() {
           : [...prev, id]
     )
 
+  const resolvedSortOptions = HIDE_PLAN_PRICES
+    ? PLAN_SORT_OPTIONS.filter((o) => o.value !== 'lowest')
+    : PLAN_SORT_OPTIONS
+
+  // Reset to 'match' if the active sort is 'lowest' and prices are now hidden
+  useEffect(() => {
+    if (HIDE_PLAN_PRICES && sortBy === 'lowest') setSortBy('match')
+  }, [sortBy])
+
   const isLoading = status === 'idle' || status === 'loading'
 
   const travellerViews = useMemo(
@@ -214,6 +224,13 @@ export default function Step2ChoosePlanPage() {
       }
     })
   }, [status, insurancePlans, travellerViews, travelDetails.partyType])
+
+  // Insurers that produced zero plans — present once compare is done.
+  // Treat a missing field as [] per Step 11 contract.
+  const uninsurableEntries = useMemo<UninsurableEntry[]>(
+    () => (status === 'ready' ? (insurancePlans?.uninsurable ?? []) : []),
+    [status, insurancePlans]
+  )
 
   const providers = useMemo(() => {
     const seen = new Set<string>()
@@ -382,6 +399,7 @@ export default function Step2ChoosePlanPage() {
             <PlanFilterSidebar
               sortBy={sortBy}
               onSortChange={setSortBy}
+              sortOptions={resolvedSortOptions}
               providers={providers}
               selectedProviders={selectedProviders}
               onToggleProvider={toggleIn(setSelectedProviders)}
@@ -425,7 +443,7 @@ export default function Step2ChoosePlanPage() {
                   onChange={(e) => setSortBy(e.target.value as PlanSortKey)}
                   className="min-h-11 w-full appearance-none truncate rounded-md border border-[#c7d4c9] bg-white pl-9 pr-9 text-sm font-semibold text-[var(--text-main)] focus-visible:outline-2 focus-visible:outline-[#006838] dark:border-[#565c58] dark:bg-[#262828] dark:text-[var(--text-main)]"
                 >
-                  {PLAN_SORT_OPTIONS.map((o) => (
+                  {resolvedSortOptions.map((o) => (
                     <option key={o.value} value={o.value}>
                       {o.label}
                     </option>
@@ -505,22 +523,72 @@ export default function Step2ChoosePlanPage() {
 
             {/* Empty State */}
             {!isLoading && !hasError && !hasPlans && (
-              <div className="rounded-lg border border-[#dfe7df] bg-white p-12 text-center dark:border-[#3d4140] dark:bg-[#262828]">
-                <AlertCircle className="mx-auto size-8 text-[var(--text-muted)]" />
-                <h3 className="mt-3 text-base font-semibold text-[var(--text-main)] dark:text-[var(--text-main)]">
-                  No matching plans found
-                </h3>
-                <p className="mt-1 text-xs text-[var(--text-muted)] dark:text-[var(--text-muted)]">
-                  Try adjusting your filters or modify your trip details.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setModifyOpen(true)}
-                  className="btn-primary mt-4 inline-flex"
-                >
-                  Modify Search
-                </button>
-              </div>
+              uninsurableEntries.length > 0 ? (
+                // Some insurers returned no plans — show why instead of the generic "no plans" message
+                <div className="space-y-3">
+                  <p className="text-sm text-[var(--text-sub)]">
+                    No plans are available for your trip. Here&apos;s what each insurer reported:
+                  </p>
+                  {uninsurableEntries.map((entry, i) => {
+                    const logo = resolveInsurerLogo(entry.insurer.code, entry.insurer.logo_url)
+                    const affectedIndexes = entry.travellers?.map((t) => t.index) ?? []
+                    return (
+                      <div
+                        key={i}
+                        className="rounded-lg border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-3"
+                      >
+                        <div className="flex items-center gap-3">
+                          {logo && (
+                            <InsurerLogo
+                              variant="plan-card"
+                              logo={logo}
+                              alt={entry.insurer.name}
+                            />
+                          )}
+                          {!logo && (
+                            <span className="text-sm font-semibold text-[var(--text-main)]">
+                              {entry.insurer.name}
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-2 text-sm text-[var(--warn-text)]">{entry.message}</p>
+                        {affectedIndexes.length > 0 && (
+                          <p className="mt-1 text-xs text-[var(--text-muted)]">
+                            Affects{' '}
+                            {affectedIndexes
+                              .map((idx) => `Traveler ${idx + 1}`)
+                              .join(', ')}
+                          </p>
+                        )}
+                      </div>
+                    )
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => setModifyOpen(true)}
+                    className="btn-primary mt-2 inline-flex"
+                  >
+                    Modify Search
+                  </button>
+                </div>
+              ) : (
+                <div className="rounded-lg border border-[#dfe7df] bg-white p-12 text-center dark:border-[#3d4140] dark:bg-[#262828]">
+                  <AlertCircle className="mx-auto size-8 text-[var(--text-muted)]" />
+                  <h3 className="mt-3 text-base font-semibold text-[var(--text-main)] dark:text-[var(--text-main)]">
+                    No matching plans found
+                  </h3>
+                  <p className="mt-1 text-xs text-[var(--text-muted)] dark:text-[var(--text-muted)]">
+                    Try adjusting your filters or modify your trip details.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setModifyOpen(true)}
+                    className="btn-primary mt-4 inline-flex"
+                  >
+                    Modify Search
+                  </button>
+                </div>
+              )
             )}
 
             {/* All View-Only Banner */}
@@ -540,6 +608,45 @@ export default function Step2ChoosePlanPage() {
                 >
                   Edit trip
                 </button>
+              </div>
+            )}
+
+            {/* Uninsurable insurer notices — shown alongside purchasable plans */}
+            {!isLoading && !hasError && hasPlans && uninsurableEntries.length > 0 && (
+              <div className="space-y-2" aria-label="Insurers with no plans for this trip">
+                {uninsurableEntries.map((entry, i) => {
+                  const logo = resolveInsurerLogo(entry.insurer.code, entry.insurer.logo_url)
+                  const affectedIndexes = entry.travellers?.map((t) => t.index) ?? []
+                  return (
+                    <div
+                      key={i}
+                      className="flex flex-wrap items-start gap-3 rounded-lg border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-3 text-sm"
+                    >
+                      {logo ? (
+                        <InsurerLogo
+                          variant="plan-card"
+                          logo={logo}
+                          alt={entry.insurer.name}
+                        />
+                      ) : (
+                        <span className="font-semibold text-[var(--text-main)]">
+                          {entry.insurer.name}
+                        </span>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[var(--warn-text)]">{entry.message}</p>
+                        {affectedIndexes.length > 0 && (
+                          <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                            Affects{' '}
+                            {affectedIndexes
+                              .map((idx) => `Traveler ${idx + 1}`)
+                              .join(', ')}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
               </div>
             )}
 
@@ -606,18 +713,22 @@ export default function Step2ChoosePlanPage() {
                               alt={plan.carrierName}
                             />
                           )}
-                          {vm.showBreakdown && (
+                          {vm.showBreakdown && !HIDE_PLAN_PRICES && (
                             <TravellerPriceList
                               rows={vm.rows}
                               currency={plan.currency}
                               hasMoreThanFour={vm.hasMoreThanFour}
                             />
                           )}
-                          <p className={`self-start${!vm.purchasable ? ' text-[var(--text-muted)]' : ''}`}>
-                            <span className="travel-plan-price__currency">{plan.currency}</span>{' '}
-                            <strong>{money(plan.duePremium)}</strong>
-                          </p>
-                          <span className="travel-plan-total self-start">{vm.totalCaption}</span>
+                          {!HIDE_PLAN_PRICES && (
+                            <p className={`self-start${!vm.purchasable ? ' text-[var(--text-muted)]' : ''}`}>
+                              <span className="travel-plan-price__currency">{plan.currency}</span>{' '}
+                              <strong>{money(plan.duePremium)}</strong>
+                            </p>
+                          )}
+                          {!HIDE_PLAN_PRICES && (
+                            <span className="travel-plan-total self-start">{vm.totalCaption}</span>
+                          )}
                           {vm.purchasable ? (
                             <button
                               type="button"
@@ -723,6 +834,7 @@ export default function Step2ChoosePlanPage() {
         resultCount={filteredPlans.length}
         sortBy={sortBy}
         onSortChange={setSortBy}
+        sortOptions={resolvedSortOptions}
         providers={providers}
         selectedProviders={selectedProviders}
         onToggleProvider={toggleIn(setSelectedProviders)}
