@@ -732,7 +732,7 @@ function TripDetailsFormInner({
             </div>
           </div>
 
-          <form onSubmit={handleSubmit} className="mt-5 flex flex-1 flex-col" aria-label="Travel insurance trip details" noValidate>
+          <form onSubmit={handleSubmit} className="mt-4 flex flex-1 flex-col sm:mt-5" aria-label="Travel insurance trip details" noValidate>
             {/*
               ── Row 1: Travelling from · Destination · [Return destination] ──
               flex-wrap so it stacks on mobile.
@@ -740,7 +740,7 @@ function TripDetailsFormInner({
               destination appends inline only when returnsToPH is unchecked.
               All three use a min-h label row so the combobox inputs align.
             */}
-            <div className="mt-5 flex flex-wrap items-start gap-4 sm:gap-5">
+            <div className="mt-0 flex flex-wrap items-start gap-4 sm:mt-5 sm:gap-5">
 
               {/* Travelling from — fixed width */}
               <div className="w-full min-w-0 sm:w-52 sm:flex-none" id="travelling-from">
@@ -906,12 +906,14 @@ function TripDetailsFormInner({
 
               {/* Date range — sized to fit both dates + badge */}
               <div className="w-full min-w-0 lg:w-96 lg:flex-none">
-                <label className="block text-sm font-medium text-[var(--text-main)]">
-                  {tripType === 'annual' ? 'First departure & return' : 'Departure & return'}{' '}
-                  <span aria-hidden className="text-red-600">*</span>
-                </label>
                 <TripDateRangeField
                   id="trip-date-range"
+                  label={
+                    <>
+                      {tripType === 'annual' ? 'First departure & return' : 'Departure & return'}{' '}
+                      <span aria-hidden className="text-red-600">*</span>
+                    </>
+                  }
                   value={{ departure, returnDate: singleReturnDate }}
                   onChange={handleDateRangeChange}
                   minDate={todayStr}

@@ -1,11 +1,16 @@
 'use client'
 
-import { useState } from 'react'
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { CalendarDays } from 'lucide-react'
 import { DayPicker } from 'react-day-picker'
 import { addYears, format, isValid, parse, parseISO, startOfMonth } from 'date-fns'
 import * as Popover from '@radix-ui/react-popover'
 import { cn } from '@/lib/utils'
+import {
+  tripCalendarClassNames,
+  tripCalendarComponents,
+  tripCalendarProps,
+} from '@/components/travel-insurance/trip-calendar'
 
 export interface TripDateRange {
   departure: string // ISO yyyy-MM-dd
@@ -22,6 +27,11 @@ interface TripDateRangeFieldProps {
   annual?: boolean
   departureError?: string
   returnError?: string
+  /**
+   * Field label. Rendered here (not by the parent) so that on mobile the
+   * days/“+1 yr” badge can sit at the top-right of the field, on the label row.
+   */
+  label?: ReactNode
 }
 
 function parseIso(str: string): Date | undefined {
@@ -37,6 +47,24 @@ function toIso(d: Date): string {
 function fmtDisplay(isoStr: string): string {
   const d = parseIso(isoStr)
   return d ? format(d, 'MMM d, yyyy') : ''
+}
+
+/**
+ * Compact range text for narrow screens: the year is only stated once when
+ * departure and return share it (“Dec 20 → Dec 27, 2026”); otherwise each
+ * side keeps its own year.
+ */
+function fmtCompactRange(dep: string, ret: string): { text: string; empty: boolean } {
+  const a = parseIso(dep)
+  const b = parseIso(ret)
+  if (!a && !b) return { text: 'Departure → Return', empty: true }
+  if (a && b && a.getFullYear() === b.getFullYear()) {
+    return { text: `${format(a, 'MMM d')} → ${format(b, 'MMM d, yyyy')}`, empty: false }
+  }
+  return {
+    text: `${a ? format(a, 'MMM d, yyyy') : 'Departure'} → ${b ? format(b, 'MMM d, yyyy') : 'Return'}`,
+    empty: false,
+  }
 }
 
 function tripDaysLabel(dep: string, ret: string): string {
@@ -66,6 +94,7 @@ export function TripDateRangeField({
   annual = false,
   departureError,
   returnError,
+  label,
 }: TripDateRangeFieldProps) {
   const [open, setOpen] = useState(false)
 
@@ -119,9 +148,26 @@ export function TripDateRangeField({
     : undefined
 
   const daysLabel = tripDaysLabel(value.departure, value.returnDate)
+  const badgeText = annual ? (value.departure ? '+1 yr' : '') : daysLabel
+  const compact = fmtCompactRange(value.departure, value.returnDate)
+
+  const badge = badgeText ? (
+    <span className="shrink-0 rounded-full bg-[#d0e3c8] px-2.5 py-0.5 text-xs font-semibold text-[#006838] dark:bg-[#1a3d28] dark:text-[#d0e3c8]">
+      {badgeText}
+    </span>
+  ) : null
 
   return (
     <div>
+      {/* Label row — on mobile the badge lives here (top-right) so the trigger keeps all its width */}
+      {label !== undefined && (
+        <div className="flex min-h-6 items-center justify-between gap-2">
+          <label htmlFor={id} className="block text-sm font-medium text-[var(--text-main)]">
+            {label}
+          </label>
+          <span className="sm:hidden">{badge}</span>
+        </div>
+      )}
       <Popover.Root open={open} onOpenChange={annual ? undefined : setOpen}>
         <Popover.Trigger asChild>
           <button
@@ -136,10 +182,21 @@ export function TripDateRangeField({
               hasError && 'border-red-600 outline-red-600',
             )}
           >
-            {/* Departure */}
+            {/* Mobile (< sm): one calendar icon + compact range text */}
             <span
               className={cn(
-                'flex min-w-0 shrink items-center gap-1.5',
+                'flex min-w-0 flex-1 items-center gap-2 sm:hidden',
+                compact.empty && 'text-[var(--text-muted)]',
+              )}
+            >
+              <CalendarDays className="size-4 shrink-0 text-[var(--text-muted)]" aria-hidden />
+              <span className="truncate">{compact.text}</span>
+            </span>
+
+            {/* sm+: full departure → return with two icons */}
+            <span
+              className={cn(
+                'hidden min-w-0 shrink items-center gap-1.5 sm:flex',
                 !value.departure && 'text-[var(--text-muted)]',
               )}
             >
@@ -147,17 +204,15 @@ export function TripDateRangeField({
               <span className="truncate">{value.departure ? fmtDisplay(value.departure) : 'Departure'}</span>
             </span>
 
-            {/* Arrow */}
-            <span className="shrink-0 text-[var(--text-muted)]" aria-hidden>
+            <span className="hidden shrink-0 text-[var(--text-muted)] sm:block" aria-hidden>
               <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>
               </svg>
             </span>
 
-            {/* Return */}
             <span
               className={cn(
-                'flex min-w-0 shrink items-center gap-1.5',
+                'hidden min-w-0 shrink items-center gap-1.5 sm:flex',
                 !value.returnDate && 'text-[var(--text-muted)]',
               )}
             >
@@ -165,15 +220,9 @@ export function TripDateRangeField({
               <span className="truncate">{value.returnDate ? fmtDisplay(value.returnDate) : 'Return'}</span>
             </span>
 
-            {/* Spacer — pushes badge to the right */}
-            <span className="flex-1" aria-hidden />
-
-            {/* Badge */}
-            {(daysLabel || (annual && value.departure)) && (
-              <span className="shrink-0 rounded-full bg-[#d0e3c8] px-2.5 py-0.5 text-xs font-semibold text-[#006838] dark:bg-[#1a3d28] dark:text-[#d0e3c8]">
-                {annual ? '+1 yr' : daysLabel}
-              </span>
-            )}
+            {/* sm+: spacer + inline badge (on mobile the badge is in the label row) */}
+            <span className="hidden flex-1 sm:block" aria-hidden />
+            <span className="hidden sm:inline-flex">{badge}</span>
           </button>
         </Popover.Trigger>
 
@@ -181,6 +230,7 @@ export function TripDateRangeField({
           <Popover.Content
             align="start"
             sideOffset={4}
+            collisionPadding={8}
             className={cn(
               'rdp-popover z-50 rounded-lg border border-[var(--border)] bg-[var(--card)] shadow-lg',
               'data-[state=open]:animate-in data-[state=closed]:animate-out',
@@ -196,45 +246,11 @@ export function TripDateRangeField({
               onSelect={handleSelect as (range: { from?: Date; to?: Date } | undefined) => void}
               disabled={minDateObj ? { before: minDateObj } : undefined}
               numberOfMonths={1}
-              captionLayout="dropdown"
+              {...tripCalendarProps}
               startMonth={navStartMonth}
               endMonth={navEndMonth}
-              showOutsideDays
-              classNames={{
-                root: 'rdp-root relative p-3',
-                months: 'rdp-months',
-                month: 'rdp-month',
-                month_caption: 'rdp-caption relative flex items-center justify-center mb-3 px-9 h-8',
-                caption_label: 'rdp-caption_label text-sm font-semibold text-[var(--text-main)]',
-                nav: 'rdp-nav absolute inset-x-0 top-0 flex items-center justify-between pointer-events-none',
-                button_previous: 'rdp-nav_button rdp-nav_button_previous rdp-nav-btn pointer-events-auto',
-                button_next: 'rdp-nav_button rdp-nav_button_next rdp-nav-btn pointer-events-auto',
-                month_grid: 'rdp-table border-collapse',
-                weekdays: 'rdp-head_row',
-                weekday: 'rdp-head_cell w-9 text-center text-xs font-medium text-[var(--text-muted)] pb-2',
-                weeks: 'rdp-tbody',
-                week: 'rdp-row',
-                day: 'rdp-cell relative p-0',
-                day_button: 'rdp-day rdp-day-btn',
-                today: 'rdp-day_today',
-                selected: 'rdp-day_selected',
-                range_start: 'rdp-day_range_start',
-                range_end: 'rdp-day_range_end',
-                range_middle: 'rdp-day_range_middle',
-                outside: 'rdp-day_outside',
-                disabled: 'rdp-day_disabled',
-                hidden: 'invisible',
-              }}
-              components={{
-                Chevron: ({ orientation }) =>
-                  orientation === 'left' ? (
-                    <ChevronLeft className="size-4" aria-hidden="true" />
-                  ) : orientation === 'down' ? (
-                    <ChevronDown className="size-4" aria-hidden="true" />
-                  ) : (
-                    <ChevronRight className="size-4" aria-hidden="true" />
-                  ),
-              }}
+              classNames={tripCalendarClassNames}
+              components={tripCalendarComponents}
             />
 
             <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] px-3 pb-3 pt-2">

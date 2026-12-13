@@ -3347,9 +3347,9 @@ input.ui-number-field::-webkit-inner-spin-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
   color: var(--text-sub);
   cursor: pointer;
   border: 0;
@@ -3357,9 +3357,14 @@ input.ui-number-field::-webkit-inner-spin-button {
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 
-.rdp-nav-btn:hover {
+.rdp-nav-btn:hover:not([aria-disabled='true']) {
   background-color: var(--subtle);
   color: var(--text-main);
+}
+
+.rdp-nav-btn[aria-disabled='true'] {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .rdp-nav-btn:focus-visible {
@@ -3480,9 +3485,11 @@ input.ui-number-field::-webkit-inner-spin-button {
   animation: rdp-fade-out 0.1s ease;
 }
 
-/* ── rdp month/year dropdown caption (captionLayout="dropdown") ────────── */
-/* rdp renders a real <select> overlaid (invisible) on a label span — these
-   rules come from react-day-picker's own stylesheet, which we don't import. */
+/* ── rdp caption: [<] [month ▾ year ▾] [>] ─────────────────────────────────
+   Calendars use navLayout="around" + fixedWeeks (see trip-calendar.tsx), so the
+   month is a 3-column grid: prev button | caption | next button, then the day
+   grid below. Everything is in normal flow — nothing overlaps the nav buttons,
+   and the popover keeps a constant height (always 6 week rows). */
 
 .rdp-months {
   position: relative;
@@ -3493,48 +3500,92 @@ input.ui-number-field::-webkit-inner-spin-button {
 }
 
 .rdp-month {
-  position: relative;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 32px;
+  align-items: center;
+  column-gap: 4px;
+  row-gap: 12px;
+}
+
+.rdp-month > .rdp-nav-btn-prev { grid-column: 1; grid-row: 1; }
+.rdp-month > .rdp-nav-btn-next { grid-column: 3; grid-row: 1; }
+.rdp-month > .rdp-caption      { grid-column: 2; grid-row: 1; }
+.rdp-month > .rdp-table        { grid-column: 1 / -1; grid-row: 2; }
+
+.rdp-caption {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
 }
 
 .rdp-dropdowns {
-  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
+  justify-content: center;
+  gap: 2px;
 }
 
 .rdp-dropdown_root {
   position: relative;
   display: inline-flex;
   align-items: center;
+  border-radius: 8px;
+  transition: background-color 0.15s ease;
+}
+
+.rdp-dropdown_root:hover:not([data-disabled='true']) {
+  background-color: var(--subtle);
+}
+
+.rdp-dropdown_root:focus-within {
+  outline: 2px solid #006838;
+  outline-offset: 1px;
 }
 
 .rdp-dropdown {
-  z-index: 2;
-  opacity: 0;
   appearance: none;
-  position: absolute;
-  inset-block-start: 0;
-  inset-block-end: 0;
-  inset-inline-start: 0;
-  width: 100%;
+  -webkit-appearance: none;
+  height: 32px;
   margin: 0;
-  padding: 0;
+  padding: 0 22px 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-main);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 32px;
   cursor: pointer;
-  border: none;
+  outline: none;
 }
 
-.rdp-dropdown:focus-visible ~ .rdp-caption_label {
-  outline: 2px solid #006838;
-  outline-offset: 2px;
-  border-radius: 4px;
+.rdp-dropdown:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 
-.rdp-chevron {
-  display: inline-flex;
-  align-items: center;
+.rdp-dropdown option {
+  color: #1a1a1a;
+  background: #ffffff;
+  font-weight: 500;
 }
 
-.rdp-dropdown_root[data-disabled='true'] .rdp-chevron {
-  opacity: 0.5;
+.rdp-dropdown_chevron {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+/* Visually hidden live region rdp adds next to the dropdowns */
+.rdp-caption_label {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-main);
 }

@@ -1,11 +1,16 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
+import { CalendarDays } from 'lucide-react'
 import { DayPicker } from 'react-day-picker'
 import { addYears, format, isValid, parse, startOfMonth, subDays } from 'date-fns'
 import * as Popover from '@radix-ui/react-popover'
 import { cn } from '@/lib/utils'
+import {
+  tripCalendarClassNames,
+  tripCalendarComponents,
+  tripCalendarProps,
+} from '@/components/travel-insurance/trip-calendar'
 
 interface BirthDateFieldProps {
   id?: string
@@ -103,6 +108,7 @@ export function BirthDateField({
         <Popover.Content
           align="start"
           sideOffset={4}
+          collisionPadding={8}
           className={cn(
             'rdp-popover z-50 rounded-lg border border-[var(--border)] bg-[var(--card)] shadow-lg',
             'data-[state=open]:animate-in data-[state=closed]:animate-out',
@@ -117,43 +123,12 @@ export function BirthDateField({
             selected={selected}
             onSelect={handleSelect}
             defaultMonth={selected ? startOfMonth(selected) : defaultMonth}
-            captionLayout="dropdown"
+            {...tripCalendarProps}
             startMonth={startOfMonth(minDate)}
             endMonth={startOfMonth(new Date())}
             disabled={[{ before: minDate }, { after: yesterday }]}
-            showOutsideDays
-            classNames={{
-              root: 'rdp-root relative p-3',
-              months: 'rdp-months',
-              month: 'rdp-month',
-              month_caption: 'rdp-caption relative flex items-center justify-center mb-3 px-9 h-8',
-              caption_label: 'rdp-caption_label text-sm font-semibold text-[var(--text-main)]',
-              nav: 'rdp-nav absolute inset-x-0 top-0 flex items-center justify-between pointer-events-none',
-              button_previous: 'rdp-nav_button rdp-nav_button_previous rdp-nav-btn pointer-events-auto',
-              button_next: 'rdp-nav_button rdp-nav_button_next rdp-nav-btn pointer-events-auto',
-              month_grid: 'rdp-table border-collapse',
-              weekdays: 'rdp-head_row',
-              weekday: 'rdp-head_cell w-9 text-center text-xs font-medium text-[var(--text-muted)] pb-2',
-              weeks: 'rdp-tbody',
-              week: 'rdp-row',
-              day: 'rdp-cell relative p-0',
-              day_button: 'rdp-day rdp-day-btn',
-              today: 'rdp-day_today',
-              selected: 'rdp-day_selected',
-              outside: 'rdp-day_outside',
-              disabled: 'rdp-day_disabled',
-              hidden: 'invisible',
-            }}
-            components={{
-              Chevron: ({ orientation }) =>
-                orientation === 'left' ? (
-                  <ChevronLeft className="size-4" aria-hidden="true" />
-                ) : orientation === 'down' ? (
-                  <ChevronDown className="size-4" aria-hidden="true" />
-                ) : (
-                  <ChevronRight className="size-4" aria-hidden="true" />
-                ),
-            }}
+            classNames={tripCalendarClassNames}
+            components={tripCalendarComponents}
           />
 
           <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] px-3 pb-3 pt-2">
