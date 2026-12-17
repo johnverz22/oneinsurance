@@ -2,14 +2,17 @@ import { jsPDF } from 'jspdf'
 import {
   BAND_BG,
   BAND_BORDER,
-  BRAND,
+  RULE,
   CARD,
   CARD_BORDER,
+  CARD_TITLE_GAP,
   DIVIDER,
+  FOOTER_OFFSET,
+  FOOTER_SPACE,
   FS,
   GAP,
   INK,
-  INK_GREEN,
+  HEAD,
   MARGIN,
   MM,
   MUTED,
@@ -19,8 +22,10 @@ import {
   SUPPORT_WEB,
   WHITE,
   clean,
+  layoutBenefitColumns,
   lh,
   loadImage,
+  TOP,
   money,
   type PdfImage,
   type Rgb,
@@ -52,6 +57,8 @@ export interface PolicyGroupDoc {
 export interface PolicyDocData {
   policyNo: string
   proposalNo: string
+  /** All proposal numbers on a shared receipt (N travellers = N policies). Falls back to proposalNo. */
+  proposalNos?: string[]
   certificateNumbers?: string[]
   planName: string
   insurer: string
@@ -79,11 +86,12 @@ type Field = { label: string; value: string; full?: boolean }
 const PAGE_W = 210
 const PAGE_H = 297
 const W = PAGE_W - MARGIN * 2
-const LIMIT_Y = PAGE_H - 24
-const TOP = 14
+const LIMIT_Y = PAGE_H - FOOTER_SPACE
 const INNER_X = MARGIN + PAD
 const INNER_W = W - 2 * PAD
-const VALUE_FS = 11.5
+const VALUE_FS = 9
+const LABEL_FS = 7
+const ROW_GAP = 2
 
 class Writer {
   doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true })
@@ -125,17 +133,17 @@ class Writer {
 
   private header() {
     const d = this.doc
-    const logoH = 11
+    const logoH = 9
     if (this.logo) d.addImage(this.logo.data, 'PNG', MARGIN, this.y, logoH * this.logo.aspect, logoH, 'logo', 'FAST')
     else {
-      this.font(18, true, INK_GREEN)
+      this.font(18, true, HEAD)
       d.text('UnoSure', MARGIN, this.y + 8)
     }
-    const tagH = 6.4
-    const tagY = this.y + logoH + 3
-    this.font(FS.label, true, INK_GREEN)
+    const tagH = 5
+    const tagY = this.y + logoH + 2
+    this.font(FS.label, true, HEAD)
     const tagW = d.getTextWidth(this.tag.toUpperCase()) + 8
-    d.setDrawColor(...INK_GREEN)
+    d.setDrawColor(...HEAD)
     d.setLineWidth(0.35)
     d.roundedRect(MARGIN, tagY, tagW, tagH, 1, 1, 'S')
     d.text(this.tag.toUpperCase(), MARGIN + tagW / 2, this.base(tagY + (tagH - lh(FS.label)) / 2 + 0.3, FS.label), { align: 'center' })
@@ -145,40 +153,40 @@ class Writer {
     this.font(FS.label, true, MUTED)
     d.text(this.refLabel.toUpperCase(), rx, this.base(hy, FS.label), { align: 'right' })
     hy += lh(FS.label)
-    this.font(14, true, INK)
-    d.text(clean(this.refValue), rx, this.base(hy, 14), { align: 'right' })
-    hy += lh(14) + 1
+    this.font(FS.ref, true, INK)
+    d.text(clean(this.refValue), rx, this.base(hy, FS.ref), { align: 'right' })
+    hy += lh(FS.ref) + 1
     this.font(FS.body, false, INK)
     d.text(`Generated: ${clean(this.generated)}`, rx, this.base(hy, FS.body), { align: 'right' })
     hy += lh(FS.body)
 
-    this.y = Math.max(tagY + tagH, hy) + 3
-    d.setDrawColor(...BRAND)
-    d.setLineWidth(0.7)
+    this.y = Math.max(tagY + tagH, hy) + 2
+    d.setDrawColor(...RULE)
+    d.setLineWidth(0.5)
     d.line(MARGIN, this.y, MARGIN + W, this.y)
-    this.y += GAP * 0.75
+    this.y += GAP
   }
 
   band(plan: string, sub: string, totalLabel: string, total: string, totalNote: string, facts: { label: string; value: string }[]) {
     const d = this.doc
-    const bp = 5
+    const bp = 3.5
     const inner = W - 2 * bp
     const bx = MARGIN + bp
     const rxb = MARGIN + W - bp
 
     // ── Layout widths ────────────────────────────────────────────────────
-    const rightW = 68
-    const logoBoxW = this.providerLogo ? 30 : 0
-    const logoGap  = this.providerLogo ? 4 : 0
+    const rightW = 56
+    const logoBoxW = this.providerLogo ? 26 : 0
+    const logoGap  = this.providerLogo ? 3 : 0
     const leftW    = inner - rightW - 6 - logoBoxW - logoGap
     const x0       = bx + logoBoxW + logoGap
 
     // ── Plan name + sub-info ─────────────────────────────────────────────
-    const planLines = this.wrap(plan, leftW, 14, true).slice(0, 2)
+    const planLines = this.wrap(plan, leftW, FS.plan, true).slice(0, 2)
     const subLines  = sub ? this.wrap(sub, leftW, FS.min) : []
 
     // ── Height accounting ────────────────────────────────────────────────
-    const leftH  = lh(FS.label) + planLines.length * lh(14) + (subLines.length ? 1.5 + subLines.length * lh(FS.min) : 0)
+    const leftH  = lh(FS.label) + planLines.length * lh(FS.plan) + (subLines.length ? 1.5 + subLines.length * lh(FS.min) : 0)
     const rightH = lh(FS.label) + lh(FS.total) + 1 + lh(FS.min)
     const topH   = Math.max(leftH, rightH, this.providerLogo ? logoBoxW * 0.5 : 0)
 
@@ -191,9 +199,9 @@ class Writer {
       return this.wrap(text, cw - 3, FS.body, true).slice(0, 2)
     })
     const maxPrimaryLines = Math.max(...factPrimary.map((l) => l.length))
-    const factsH = lh(FS.label) + maxPrimaryLines * lh(FS.body) + lh(FS.body) + 1
+    const factsH = lh(FS.label) + maxPrimaryLines * lh(FS.body) + 0.6
 
-    const h = bp + topH + 3.5 + factsH + bp
+    const h = bp + topH + 2.5 + factsH + bp
     this.ensure(h)
     const y0 = this.y + bp
 
@@ -205,7 +213,7 @@ class Writer {
 
     // ── Logo box ─────────────────────────────────────────────────────────
     if (this.providerLogo) {
-      const boxH = Math.min(topH, 14)
+      const boxH = Math.min(topH, 11)
       d.setFillColor(...WHITE)
       d.setDrawColor(...BAND_BORDER)
       d.setLineWidth(0.3)
@@ -218,16 +226,16 @@ class Writer {
     // ── Plan label + plan name (each line drawn individually) ────────────
     this.font(FS.label, true, MUTED)
     d.text('PLAN', x0, this.base(y0, FS.label))
-    this.font(14, true, INK)
+    this.font(FS.plan, true, INK)
     planLines.forEach((line, li) => {
-      d.text(line, x0, this.base(y0 + lh(FS.label) + li * lh(14), 14))
+      d.text(line, x0, this.base(y0 + lh(FS.label) + li * lh(FS.plan), FS.plan))
     })
 
     // ── Sub-info (plain text, FS.min, regular, MUTED) ────────────────────
     if (subLines.length) {
       this.font(FS.min, false, MUTED)
       subLines.forEach((line, li) => {
-        d.text(line, x0, this.base(y0 + lh(FS.label) + planLines.length * lh(14) + 1.5 + li * lh(FS.min), FS.min))
+        d.text(line, x0, this.base(y0 + lh(FS.label) + planLines.length * lh(FS.plan) + 1.5 + li * lh(FS.min), FS.min))
       })
     }
 
@@ -241,13 +249,13 @@ class Writer {
     const amountY    = y0 + lh(FS.label)
     const amountBaseline = this.base(amountY, FS.total)
 
-    this.font(FS.total, true, INK_GREEN)
+    this.font(FS.total, true, HEAD)
     const amtNumW = d.getTextWidth(amountNum)
     this.font(FS.body, true, MUTED)
     const phpW   = d.getTextWidth('PHP')
     const phpGap = PAD / 3  // ~1.4 mm spacing-xs
 
-    this.font(FS.total, true, INK_GREEN)
+    this.font(FS.total, true, HEAD)
     d.text(amountNum, rxb, amountBaseline, { align: 'right' })
     this.font(FS.body, true, MUTED)
     d.text('PHP', rxb - amtNumW - phpGap - phpW, amountBaseline)
@@ -256,7 +264,7 @@ class Writer {
     d.text(clean(totalNote), rxb, this.base(amountY + lh(FS.total) + 0.6, FS.min), { align: 'right' })
 
     // ── Divider ───────────────────────────────────────────────────────────
-    const ly = y0 + topH + 1.75
+    const ly = y0 + topH + 1.25
     d.setDrawColor(...BAND_BORDER)
     d.setLineWidth(0.4)
     d.line(bx, ly, rxb, ly)
@@ -268,12 +276,12 @@ class Writer {
 
       // Label: overline, bold, uppercase
       this.font(FS.label, true, MUTED)
-      d.text(f.label.toUpperCase(), fx, this.base(ly + 1.75, FS.label))
+      d.text(f.label.toUpperCase(), fx, this.base(ly + 1.25, FS.label))
 
       // Primary lines: each drawn as a plain string to avoid jsPDF array letter-spacing
       this.font(FS.body, true, INK)
       factPrimary[i].forEach((line, li) => {
-        const baseY = this.base(ly + 1.75 + lh(FS.label) + li * lh(FS.body), FS.body)
+        const baseY = this.base(ly + 1.25 + lh(FS.label) + li * lh(FS.body), FS.body)
         if (isRoute && line.includes('->')) {
           // Draw vector arrow between route parts
           const parts  = line.split('->')
@@ -313,13 +321,13 @@ class Writer {
   }
 
   private title(text: string, cont: boolean) {
-    this.font(FS.title, true, INK_GREEN)
+    this.font(FS.title, true, HEAD)
     this.doc.text(cont ? `${text} (continued)` : text, INNER_X, this.base(this.y, FS.title))
-    this.y += lh(FS.title) + 2.1
+    this.y += lh(FS.title) + CARD_TITLE_GAP
   }
 
   private card(title: string, heights: number[], draw: (i: number) => void) {
-    const titleH = lh(FS.title) + 2.1
+    const titleH = lh(FS.title) + CARD_TITLE_GAP
     let i = 0
     let cont = false
     while (i < heights.length) {
@@ -359,13 +367,13 @@ class Writer {
     const prepared = rows.map((row) =>
       row.map((c, k) => ({ ...c, lines: this.wrap(c.f.value, c.full ? INNER_W : colW - 6, VALUE_FS), x: INNER_X + (c.full ? 0 : colW * k) })),
     )
-    const heights = prepared.map((r) => lh(FS.label) + 0.6 + Math.max(...r.map((p) => p.lines.length)) * lh(VALUE_FS) + 4.2)
+    const heights = prepared.map((r) => lh(LABEL_FS) + 0.3 + Math.max(...r.map((p) => p.lines.length)) * lh(VALUE_FS) + ROW_GAP)
     this.card(title, heights, (i) => {
       prepared[i].forEach((p) => {
-        this.font(9, false, MUTED)
-        this.doc.text(p.f.label, p.x, this.base(this.y, 9))
+        this.font(LABEL_FS, false, MUTED)
+        this.doc.text(p.f.label, p.x, this.base(this.y, LABEL_FS))
         this.font(VALUE_FS, false, INK)
-        this.doc.text(p.lines, p.x, this.base(this.y + lh(9) + 0.6, VALUE_FS))
+        this.doc.text(p.lines, p.x, this.base(this.y + lh(LABEL_FS) + 0.3, VALUE_FS))
       })
       this.y += heights[i]
     })
@@ -380,14 +388,14 @@ class Writer {
       left: this.wrap(r.label, labelW, FS.body, !!r.bold),
       right: this.wrap(r.value, valueW, FS.body, true),
     }))
-    const rowH = (p: (typeof prepared)[number]) => Math.max(p.left.length, p.right.length) * lh(FS.body) + 2.6
-    const heights = [lh(FS.label) + 2.6, ...prepared.map(rowH)]
+    const rowH = (p: (typeof prepared)[number]) => Math.max(p.left.length, p.right.length) * lh(FS.body) + 1.4
+    const heights = [lh(FS.label) + 1.4, ...prepared.map(rowH)]
     this.card(title, heights, (i) => {
       const d = this.doc
       if (i === 0) {
         this.font(FS.label, true, MUTED)
-        d.text(head[0].toUpperCase(), INNER_X + 1, this.base(this.y + 1.3, FS.label))
-        d.text(head[1].toUpperCase(), INNER_X + INNER_W - 1, this.base(this.y + 1.3, FS.label), { align: 'right' })
+        d.text(head[0].toUpperCase(), INNER_X + 1, this.base(this.y + 0.7, FS.label))
+        d.text(head[1].toUpperCase(), INNER_X + INNER_W - 1, this.base(this.y + 0.7, FS.label), { align: 'right' })
         this.y += heights[0]
         d.setDrawColor(...CARD_BORDER)
         d.setLineWidth(0.26)
@@ -396,9 +404,9 @@ class Writer {
       }
       const p = prepared[i - 1]
       this.font(FS.body, !!p.r.bold, INK)
-      d.text(p.left, INNER_X + 1, this.base(this.y + 1.3, FS.body))
+      d.text(p.left, INNER_X + 1, this.base(this.y + 0.7, FS.body))
       this.font(FS.body, true, INK)
-      d.text(p.right, INNER_X + INNER_W - 1, this.base(this.y + 1.3, FS.body), { align: 'right' })
+      d.text(p.right, INNER_X + INNER_W - 1, this.base(this.y + 0.7, FS.body), { align: 'right' })
       this.y += heights[i]
       d.setDrawColor(...DIVIDER)
       d.setLineWidth(0.26)
@@ -406,18 +414,32 @@ class Writer {
     })
   }
 
+  /** Benefit groups in one compact card (two columns when that is shorter). */
+  benefits(groups: { title: string; rows: { label: string; value: string }[] }[]) {
+    const blocks = groups
+      .filter((g) => g.rows.length)
+      .map((g) => ({ label: g.title, rows: g.rows.map((r) => ({ name: r.label, limit: r.value })) }))
+    if (!blocks.length) return
+    const h = layoutBenefitColumns(this.doc, blocks, { x: INNER_X, y: 0, w: INNER_W, draw: false })
+    this.card('Benefits and limits', [h], () => {
+      layoutBenefitColumns(this.doc, blocks, { x: INNER_X, y: this.y, w: INNER_W, draw: true })
+      this.y += h
+    })
+  }
+
+  /** One short "Important information" card: the note plus the support line. */
   note(text: string) {
     const lines = this.wrap(text, INNER_W, FS.body)
-    this.card('Important Information', [lines.length * lh(FS.body) + 1], () => {
+    const contact = this.wrap(`Emergency & support: ${SUPPORT_PHONE}  ·  ${SUPPORT_EMAIL}`, INNER_W, FS.body, true)
+    const h = (lines.length + contact.length) * lh(FS.body) + 1
+    this.card('Important Information', [h], () => {
       this.font(FS.body, false, INK)
       this.doc.text(lines, INNER_X, this.base(this.y, FS.body))
       this.y += lines.length * lh(FS.body) + 1
+      this.font(FS.body, true, HEAD)
+      this.doc.text(contact, INNER_X, this.base(this.y, FS.body))
+      this.y += contact.length * lh(FS.body)
     })
-    this.font(FS.body, true, INK_GREEN)
-    const contact = this.wrap(`Emergency & support: ${SUPPORT_PHONE}  ·  ${SUPPORT_EMAIL}`, W, FS.body, true)
-    this.ensure(contact.length * lh(FS.body))
-    this.doc.text(contact, MARGIN, this.base(this.y, FS.body))
-    this.y += contact.length * lh(FS.body)
   }
 
   /** Stamps the footer (divider, disclaimer, support contacts, page numbers) onto every page. */
@@ -426,9 +448,9 @@ class Writer {
     const total = d.getNumberOfPages()
     for (let i = 1; i <= total; i++) {
       d.setPage(i)
-      const top = PAGE_H - 24 + 6
-      d.setDrawColor(...BRAND)
-      d.setLineWidth(0.5)
+      const top = PAGE_H - FOOTER_SPACE + FOOTER_OFFSET
+      d.setDrawColor(...RULE)
+      d.setLineWidth(0.4)
       d.line(MARGIN, top, MARGIN + W, top)
       const lines = this.wrap(this.footerNote, W, FS.min)
       this.font(FS.min, false, MUTED)
@@ -467,6 +489,18 @@ function formatTravellersSummary(travellers: PolicyDocData['travellers']): strin
 export async function buildCoverageSummaryDoc(d: PolicyDocData): Promise<jsPDF> {
   const payment = resolvePayment(d)
   const policyPremium = d.premium ?? payment.total
+
+  // Resolve the eCOC number(s): prefer the explicit array, fall back to the
+  // single-traveller entry (covers individual 1-traveller MIC/OONA policies
+  // where the page passes travellers[] but not certificateNumbers[]).
+  const singleTraveller = Array.isArray(d.travellers) && d.travellers.length === 1 ? d.travellers[0] : null
+  const certNumbers =
+    d.certificateNumbers?.length
+      ? d.certificateNumbers
+      : singleTraveller?.certificateNumber
+        ? [singleTraveller.certificateNumber]
+        : []
+
   const travellersSummary = formatTravellersSummary(d.travellers)
   const logo = await loadImage('/images/logo-unosure-light.png')
   const insurerLogo = d.insurerLogoUrl ? await loadImage(d.insurerLogoUrl) : null
@@ -479,23 +513,34 @@ export async function buildCoverageSummaryDoc(d: PolicyDocData): Promise<jsPDF> 
     'This summary is for easy reference only. It is not the official eCOC. The insurer’s official eCOC and policy wording govern your cover.',
     insurerLogo,
   )
-  w.band(d.planName, `${d.insurer}  \u00b7  Policy issued`, 'Policy premium', money(policyPremium), 'Includes taxes and fees', [
+  w.band(d.planName, `${d.insurer}  ·  Policy issued`, 'Policy premium', money(policyPremium), 'Includes taxes and fees', [
     { label: 'Route', value: d.route.replace(/ - /g, ' -> ') },
     { label: 'Travel dates', value: `${d.dates} (${d.duration})` },
     { label: 'Travellers', value: travellersSummary },
   ])
-  const policyFields: Field[] = [
+
+  // ── Policy reference ───────────────────────────────────────────────────────────────────────────
+  w.fields('Policy', [
     { label: 'Policy number', value: d.policyNo },
     { label: 'Proposal number', value: d.proposalNo },
-    { label: 'Insured', value: d.recipient, full: true },
-    { label: 'Trip route', value: d.route, full: true },
-  ]
-  if (d.certificateNumbers?.length) {
-    policyFields.push({ label: 'eCOC number(s)', value: d.certificateNumbers.join(', '), full: true })
-  }
-  w.fields('Policy', policyFields)
+    { label: 'Insured', value: d.recipient },
+    { label: 'Plan', value: d.planName },
+    { label: 'Insurer', value: d.insurer },
+    ...(certNumbers.length
+      ? [{ label: certNumbers.length > 1 ? 'eCOC numbers' : 'eCOC number', value: certNumbers.join(', '), full: true }]
+      : []),
+  ])
 
-  if (Array.isArray(d.travellers) && d.travellers.length > 0) {
+  // ── Trip details ─────────────────────────────────────────────────────────────────────────────────────
+  w.fields('Trip details', [
+    { label: 'Route', value: d.route },
+    { label: 'Travel dates', value: d.dates },
+    { label: 'Duration', value: d.duration },
+    { label: 'Travellers', value: travellersSummary },
+  ])
+
+  // ── Covered travellers table (only when multiple names are available) ─────────────────────────
+  if (Array.isArray(d.travellers) && d.travellers.length > 1) {
     w.table(
       'Covered travellers',
       ['Traveller', 'eCOC'],
@@ -506,13 +551,36 @@ export async function buildCoverageSummaryDoc(d: PolicyDocData): Promise<jsPDF> 
     )
   }
 
-  d.groups.forEach((g) => w.table(g.title, ['Benefit', 'Coverage limit'], g.rows))
+  // ── Benefits and limits ──────────────────────────────────────────────────────────────────────────────
+  if (d.groups.length > 0) {
+    w.benefits(d.groups)
+  } else {
+    // No benefit data in store (e.g. page refresh after issuance, session recovered).
+    // Show a minimal card so the reader knows to check their official eCOC.
+    w.fields('Benefits and limits', [
+      {
+        label: 'Note',
+        value: 'Benefit details are not available in this session. Please refer to your official Certificate of Cover (eCOC) which was sent to your email.',
+        full: true,
+      },
+    ])
+  }
+
+  // ── Payment confirmation ──────────────────────────────────────────────────────────────────────────────────
+  w.fields('Payment', [
+    { label: 'Payment reference', value: payment.reference },
+    { label: 'Payment date', value: payment.paidAt },
+    { label: 'Payment method', value: payment.method },
+    { label: 'Premium paid', value: `PHP ${money(policyPremium)}` },
+  ])
+
   w.note(
     'This summary is for easy reference only. It is not the official eCOC, which is delivered by email. The insurer’s official eCOC and policy wording govern your cover. Amounts are in Philippine pesos unless stated otherwise; conditions and exclusions apply.',
   )
   w.stampFooter()
   return w.doc
 }
+
 
 export async function downloadCoverageSummary(d: PolicyDocData) {
   const doc = await buildCoverageSummaryDoc(d)
@@ -538,14 +606,21 @@ export async function buildReceiptDoc(d: PolicyDocData): Promise<jsPDF> {
     { label: 'Payment method', value: payment.method },
     { label: d.group?.policies?.length ? 'Policies' : 'Policy number', value: d.group?.policies?.length ? `${d.group.policies.length} policies` : d.policyNo },
   ])
+  // Received from / method / reference are already in the header and band.
+  const multi = !!d.proposalNos && d.proposalNos.length > 1
   w.fields('Payment', [
-    { label: 'Received from', value: d.recipient, full: true },
     { label: 'Payment date', value: payment.paidAt },
-    { label: 'Payment method', value: payment.method },
-    { label: 'Payment reference', value: payment.reference },
-    { label: 'Policy number', value: d.group?.policies?.length ? d.group.policies.map((p) => p.policyNo).join(', ') : d.policyNo },
-    { label: 'Proposal number', value: d.proposalNo },
     { label: 'Currency', value: 'PHP - Philippine peso' },
+    {
+      label: d.group?.policies?.length ? 'Policy numbers' : 'Policy number',
+      value: d.group?.policies?.length ? d.group.policies.map((p) => p.policyNo).join(', ') : d.policyNo,
+      full: true,
+    },
+    {
+      label: multi ? 'Proposal numbers' : 'Proposal number',
+      value: multi ? d.proposalNos!.join(', ') : d.proposalNo,
+      full: multi,
+    },
   ])
 
   const chargeRows: Row[] = d.group?.policies?.length

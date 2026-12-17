@@ -7,7 +7,6 @@ import { COMPANIES } from '@/constants/companies'
 import type { InsurancePlan } from '@/utils/travel/plan-view-model'
 import {
   buildPlanViewModel,
-  formatTravellerRowLabel,
   getLeftOutTravellerIndices,
 } from '@/utils/travel/plan-view-model'
 import { carrierCodeForInsurer } from '@/utils/insurer-codes'
@@ -131,6 +130,11 @@ export function PremiumSummary({
       ? 'Base premium'
       : 'Estimated total'
 
+  const coveredLeadIndex = useMemo(
+    () => displayTravellers.find((t) => t.isLead)?.index,
+    [displayTravellers]
+  )
+
   return (
     <div className={className}>
       <p className="text-xs font-semibold uppercase tracking-wider text-[var(--primary)] dark:text-[#d0e3c8]">
@@ -160,7 +164,7 @@ export function PremiumSummary({
 
       {/* Traveller rows */}
       <ul
-        className="mt-5 space-y-3 border-t border-[var(--border)] pt-4 text-sm"
+        className="mt-5 space-y-3.5 border-t border-[var(--border)] pt-4 text-sm"
         aria-label="Traveller premium breakdown"
       >
         {isMalayanIndividualGroup
@@ -168,38 +172,37 @@ export function PremiumSummary({
               const member = groupMembers?.find((m) => m.travellerIndex === row.index)
               const rowAmount =
                 isPostFullQuote && member?.premium ? member.premium : row.premium
-              const coveredLeadView = displayTravellers.find((t) => t.isLead)
-              const isRowLead = coveredLeadView ? row.index === coveredLeadView.index : row.isLead
+              const isRowLead =
+                coveredLeadIndex !== undefined ? row.index === coveredLeadIndex : row.isLead
+              const codes = travellerAddons[row.index] ?? []
               return (
-                <li
-                  key={row.index}
-                  className="flex items-start justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-medium text-[var(--text-main)]">
-                        {formatTravellerRowLabel(row)}
+                <li key={row.index} className="space-y-1">
+                  <div className="flex items-start justify-between gap-3">
+                    <TravellerRowHeading
+                      displayIndex={row.displayIndex}
+                      isLead={isRowLead}
+                      ageGroupLabel={row.ageGroupLabel}
+                    />
+                    {row.isInsurable && rowAmount !== null ? (
+                      <span className="shrink-0 font-semibold tabular-nums text-[var(--text-main)]">
+                        {formatPHP(rowAmount)}
                       </span>
-                      {isRowLead && (
-                        <span className="rounded-full bg-[#e2eddb] px-2 py-0.5 text-[11px] font-semibold text-[#006838] dark:bg-[#1c3020] dark:text-[#d0e3c8]">
-                          Lead
-                        </span>
-                      )}
-                    </div>
-                    {member?.proposalNo && (
-                      <p className="mt-0.5 break-all text-xs text-[var(--text-muted)]">
-                        Proposal {member.proposalNo}
-                      </p>
+                    ) : (
+                      <span className="shrink-0 text-xs font-semibold text-[var(--warn-text)]">
+                        Not covered
+                      </span>
                     )}
                   </div>
-                  {row.isInsurable && rowAmount !== null ? (
-                    <span className="shrink-0 font-semibold text-[var(--text-main)]">
-                      {formatPHP(rowAmount)}
-                    </span>
-                  ) : (
-                    <span className="shrink-0 text-xs font-semibold text-[var(--warn-text)]">
-                      Not covered
-                    </span>
+                  {member?.proposalNo && (
+                    <p className="text-xs text-[var(--text-muted)] [overflow-wrap:anywhere]">
+                      Proposal{' '}
+                      <span className="font-medium tabular-nums text-[var(--text-sub)]">
+                        {member.proposalNo}
+                      </span>
+                    </p>
+                  )}
+                  {codes.length > 0 && (
+                    <TravellerAddonChips codes={codes} addonNameMap={addonNameMap} />
                   )}
                 </li>
               )
@@ -210,36 +213,16 @@ export function PremiumSummary({
                 t.ageGroup === 'child' ? 'Child' : t.ageGroup === 'adult' ? 'Adult' : ''
               return (
                 <li key={t.id || t.index} className="space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-medium text-[var(--text-main)]">
-                      Traveller {t.displayIndex}
-                    </span>
-                    {t.isLead && (
-                      <span className="rounded-full bg-[#e2eddb] px-2 py-0.5 text-[11px] font-semibold text-[#006838] dark:bg-[#1c3020] dark:text-[#d0e3c8]">
-                        Lead
-                      </span>
-                    )}
-                    {ageGroupText && (
-                      <span className="text-xs text-[var(--text-muted)]">
-                        · {ageGroupText}
-                        {t.age !== null ? ` (${t.age} yrs)` : ''}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {codes.length > 0 ? (
-                      codes.map((code) => (
-                        <span
-                          key={code}
-                          className="inline-flex items-center rounded-md bg-[var(--subtle)] px-2 py-0.5 text-xs font-medium text-[var(--text-sub)]"
-                        >
-                          {addonNameMap[code] || code}
-                        </span>
-                      ))
-                    ) : (
-                      <span className="text-xs text-[var(--text-muted)]">No add-ons</span>
-                    )}
-                  </div>
+                  <TravellerRowHeading
+                    displayIndex={t.displayIndex}
+                    isLead={t.isLead}
+                    ageGroupLabel={ageGroupText}
+                  />
+                  {codes.length > 0 ? (
+                    <TravellerAddonChips codes={codes} addonNameMap={addonNameMap} />
+                  ) : (
+                    <p className="text-xs text-[var(--text-muted)]">No add-ons</p>
+                  )}
                 </li>
               )
             })}
@@ -259,7 +242,7 @@ export function PremiumSummary({
             </span>
           )}
         </div>
-        <p className="mt-1 text-3xl font-semibold text-[var(--text-main)]">
+        <p className="mt-1 text-3xl font-semibold tabular-nums text-[var(--text-main)]">
           {formatPHP(authoritativeTotal)}
         </p>
         <p className="mt-1 text-xs text-[var(--text-muted)]">
@@ -274,6 +257,55 @@ export function PremiumSummary({
       </div>
 
       {footerSlot && <div className="mt-5">{footerSlot}</div>}
+    </div>
+  )
+}
+
+function TravellerRowHeading({
+  displayIndex,
+  isLead,
+  ageGroupLabel,
+}: {
+  displayIndex: number
+  isLead: boolean
+  ageGroupLabel: string
+}) {
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+      <span className="font-medium text-[var(--text-main)]">
+        Traveller {displayIndex}
+      </span>
+      {ageGroupLabel && (
+        <span className="text-xs text-[var(--text-muted)]">
+          · {ageGroupLabel}
+        </span>
+      )}
+      {isLead && (
+        <span className="rounded-full bg-[#e2eddb] px-2 py-0.5 text-[11px] leading-4 font-semibold text-[#006838] dark:bg-[#1c3020] dark:text-[#d0e3c8]">
+          Lead
+        </span>
+      )}
+    </div>
+  )
+}
+
+function TravellerAddonChips({
+  codes,
+  addonNameMap,
+}: {
+  codes: readonly string[]
+  addonNameMap: Readonly<Record<string, string>>
+}) {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {codes.map((code) => (
+        <span
+          key={code}
+          className="inline-flex items-center rounded-md bg-[var(--subtle)] px-2 py-0.5 text-xs font-medium text-[var(--text-sub)]"
+        >
+          {addonNameMap[code] || code}
+        </span>
+      ))}
     </div>
   )
 }

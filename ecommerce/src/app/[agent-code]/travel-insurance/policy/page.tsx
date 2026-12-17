@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
-import { ArrowUpRight, ChevronDown, CircleHelp, Clock, CreditCard, FileCheck2, FileText, FileX, Mail, Receipt } from 'lucide-react'
+import { ArrowUpRight, ChevronDown, CircleHelp, Clock, CreditCard, Download, FileCheck2, FileText, FileX, Mail, Receipt } from 'lucide-react'
 import { Header } from '@/components/layout/header'
 import { idFilesStore, useFullQuoteResponseStore, useTravelInsuranceStore } from '@/store/travel-insurance-store'
 import { hydrateCompletedFromResume } from '@/utils/proposal-loader'
@@ -36,6 +36,26 @@ const fmtPaidAt = (iso?: string | null) => {
 }
 
 type Doc = 'coverage' | 'receipt'
+
+type BenefitGroup = { title: string; rows: { label: string; value: string; note?: string }[] }
+
+/**
+ * One issued policy. Individual party type with N travellers issues N policies
+ * (one quote / proposal / policy number / eCOC each) under ONE shared payment.
+ */
+type IssuedPolicy = {
+  key: string
+  policyNo: string
+  proposalNo: string
+  travellerName: string
+  ageGroup: string
+  isLead: boolean
+  certificateNumber: string | null
+  certificateUrl: string | null
+  premium: number
+  /** Add-on codes chosen for this traveller; null = unknown (use every chosen add-on). */
+  addonCodes: string[] | null
+}
 
 export default function PolicyIssuedPage() {
   const params = useParams()
@@ -76,18 +96,21 @@ function InsurerDocuments({
   insurer,
   policyNo,
   email,
+  hideCert = false,
 }: {
   certUrl: string | null
   invoiceUrl: string | null
   insurer: string
   policyNo: string
   email: string
+  /** Multi-policy issuance: each policy carries its own eCOC link, so the lead-only card is hidden. */
+  hideCert?: boolean
 }) {
   const certStatus = docStatus(certUrl)
   const invoiceStatus = docStatus(invoiceUrl)
 
   // If both are explicitly unavailable we can skip the entire block.
-  if (certStatus === 'unavailable' && invoiceStatus === 'unavailable') return null
+  if (hideCert ? invoiceStatus === 'unavailable' : certStatus === 'unavailable' && invoiceStatus === 'unavailable') return null
 
   return (
     <section className="issued-insurer-docs" aria-labelledby="insurer-docs-title">
@@ -102,17 +125,19 @@ function InsurerDocuments({
         </div>
       </div>
 
-      <div className="issued-insurer-docs__grid">
-        <DocCard
-          status={certStatus}
-          url={certUrl}
-          icon={FileCheck2}
-          label="Electronic Certificate of Cover"
-          hint="eCOC · PDF"
-          accessibleLabel={`Open electronic Certificate of Cover for policy ${policyNo}, opens in new tab`}
-          pendingNote="The eCOC will appear here once the insurer finalises the policy. It will also be emailed to you."
-          unavailableNote="The eCOC is not available via link. Check your email or contact the insurer."
-        />
+      <div className={cn('issued-insurer-docs__grid', hideCert && 'issued-insurer-docs__grid--single')}>
+        {!hideCert && (
+          <DocCard
+            status={certStatus}
+            url={certUrl}
+            icon={FileCheck2}
+            label="Electronic Certificate of Cover"
+            hint="eCOC · PDF"
+            accessibleLabel={`Open electronic Certificate of Cover for policy ${policyNo}, opens in new tab`}
+            pendingNote="The eCOC will appear here once the insurer finalises the policy. It will also be emailed to you."
+            unavailableNote="The eCOC is not available via link. Check your email or contact the insurer."
+          />
+        )}
         <DocCard
           status={invoiceStatus}
           url={invoiceUrl}
@@ -210,59 +235,117 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
   const proposalNo = apiData?.ProposalNo
 
   const [doc, setDoc] = useState<Doc>('coverage')
+  const [activeIdx, setActiveIdx] = useState(0)
   const [copyStatus, setCopyStatus] = useState('')
-  const [busy, setBusy] = useState<Doc | null>(null)
+  // 'receipt' | 'all' | `coverage-${index}`
+  const [busy, setBusy] = useState<string | null>(null)
   const [pdfError, setPdfError] = useState('')
 
-  const groups = useMemo(() => {
-    if (plan) {
-      const g = groupBenefits(plan)
-      const chosenCodes = new Set(travelersInfo.flatMap((t) => t.selectedAddons ?? []))
-      const addons = Object.entries(groupPlanBenefits(plan).groupedAddonBenefits)
-        .filter(([code, a]) => a.children.length > 0 && chosenCodes.has(code))
-        .flatMap(([, a]) => a.children)
-        .map((b) => ({ label: b.BenefitDesc, value: formatBenefitLimit(b), note: benefitNote(b) }))
-      if (g.length > 0 || addons.length > 0) {
-        return addons.length ? [...g, { title: 'Selected add-ons', rows: addons }] : g
-      }
+  // One entry per issued policy. N travellers (individual party type) = N
+  // policies, each with its own proposal number, policy number, eCOC and PDF.
+  const policies = useMemo<IssuedPolicy[]>(() => {
+    if (!issued) return []
+    const fullName = (t?: { first_name?: string; last_name?: string }) =>
+      t ? [t.first_name, t.last_name].filter(Boolean).join(' ') : ''
+
+    if (issued.quotes && issued.quotes.length > 0) {
+      const leadProposal = issued.lead_proposal_number ?? issued.proposal_number
+      return issued.quotes.map((q, i) => {
+        const t = q.travellers?.[0]
+        const name = fullName(t)
+        const info = travelersInfo.find(
+          (x) => `${x.firstName} ${x.lastName}`.trim().toLowerCase() === name.toLowerCase()
+        )
+        return {
+          key: q.proposal_number || q.policy_no || `policy-${i}`,
+          policyNo: q.policy_no || 'Pending',
+          proposalNo: q.proposal_number || '—',
+          travellerName: name || `Traveller ${i + 1}`,
+          ageGroup: t?.age_group ?? '—',
+          isLead: leadProposal ? q.proposal_number === leadProposal : !!t?.is_principal_applicant || i === 0,
+          certificateNumber: t?.certificate_number ?? null,
+          certificateUrl: q.certificate_url ?? null,
+          premium: Number(q.premium?.amount ?? 0),
+          addonCodes: t?.selected_addons ?? info?.selectedAddons ?? null,
+        }
+      })
     }
 
-    // Fallback: build benefit groups from issued.coverages[] when plan is absent (e.g. recovered session)
-    const rawCoverages = (issued as { coverages?: Array<Record<string, unknown>> } | undefined)?.coverages
-    if (!Array.isArray(rawCoverages) || rawCoverages.length === 0) return []
+    const t = issued.travellers?.find((x) => x.is_principal_applicant) || issued.travellers?.[0]
+    return [
+      {
+        key: 'policy-0',
+        policyNo: issued.policy_no || 'Pending',
+        proposalNo:
+          proposalNo || issued.proposal_number || issued.lead_proposal_number || '',
+        travellerName: fullName(t),
+        ageGroup: t?.age_group ?? '—',
+        isLead: true,
+        certificateNumber: t?.certificate_number ?? null,
+        certificateUrl: issued.certificate_url ?? null,
+        premium: Number(issued.premium?.amount) || Number(apiData?.DuePremium) || 0,
+        addonCodes: null,
+      },
+    ]
+  }, [issued, travelersInfo, proposalNo, apiData?.DuePremium])
 
-    const byCategory = new Map<string, { label: string; value: string; note?: string }[]>()
-    const addonRows: { label: string; value: string; note?: string }[] = []
+  const isMulti = policies.length > 1
 
-    for (const c of rawCoverages) {
-      if (c.is_included === false) continue
-      const label = typeof c.name === 'string' ? c.name.trim() : ''
-      if (!label) continue
-      const lim = c.limit as { notes?: unknown; amount?: unknown; sub_limit_amount?: unknown } | string | undefined
-      let value = 'Included'
-      if (lim && typeof lim === 'object') {
-        const notes = typeof lim.notes === 'string' && lim.notes.trim() && lim.notes.trim() !== '0' ? lim.notes.trim() : ''
-        const amt = lim.amount ?? lim.sub_limit_amount
-        const num = typeof amt === 'number' ? amt : typeof amt === 'string' ? Number(amt.replace(/,/g, '')) : NaN
-        value = notes || (Number.isFinite(num) && num > 0 ? `₱${num.toLocaleString('en-PH', { maximumFractionDigits: 2 })}` : 'Included')
-      } else if (typeof lim === 'string' && lim.trim()) {
-        value = lim.trim() === '0' ? '—' : lim.trim()
+  // Benefits can differ per traveller (add-ons), so build the groups per policy.
+  const groupsByPolicy = useMemo<BenefitGroup[][]>(() => {
+    const allCodes = new Set(travelersInfo.flatMap((t) => t.selectedAddons ?? []))
+    const build = (chosenCodes: Set<string>): BenefitGroup[] => {
+      if (plan) {
+        const g = groupBenefits(plan)
+        const addons = Object.entries(groupPlanBenefits(plan).groupedAddonBenefits)
+          .filter(([code, a]) => a.children.length > 0 && chosenCodes.has(code))
+          .flatMap(([, a]) => a.children)
+          .map((b) => ({ label: b.BenefitDesc, value: formatBenefitLimit(b), note: benefitNote(b) }))
+        if (g.length > 0 || addons.length > 0) {
+          return addons.length ? [...g, { title: 'Selected add-ons', rows: addons }] : g
+        }
       }
 
-      if (c.addon_code || c.insurer_addon_code) {
-        addonRows.push({ label, value })
-      } else {
-        const cat = (typeof c.category === 'string' && c.category.trim()) || 'Benefits'
-        const list = byCategory.get(cat) ?? []
-        list.push({ label, value })
-        byCategory.set(cat, list)
+      // Fallback: build benefit groups from issued.coverages[] when plan is absent (e.g. recovered session)
+      const rawCoverages = (issued as { coverages?: Array<Record<string, unknown>> } | undefined)?.coverages
+      if (!Array.isArray(rawCoverages) || rawCoverages.length === 0) return []
+
+      const byCategory = new Map<string, { label: string; value: string; note?: string }[]>()
+      const addonRows: { label: string; value: string; note?: string }[] = []
+
+      for (const c of rawCoverages) {
+        if (c.is_included === false) continue
+        const label = typeof c.name === 'string' ? c.name.trim() : ''
+        if (!label) continue
+        const lim = c.limit as { notes?: unknown; amount?: unknown; sub_limit_amount?: unknown } | string | undefined
+        let value = 'Included'
+        if (lim && typeof lim === 'object') {
+          const notes = typeof lim.notes === 'string' && lim.notes.trim() && lim.notes.trim() !== '0' ? lim.notes.trim() : ''
+          const amt = lim.amount ?? lim.sub_limit_amount
+          const num = typeof amt === 'number' ? amt : typeof amt === 'string' ? Number(amt.replace(/,/g, '')) : NaN
+          value = notes || (Number.isFinite(num) && num > 0 ? `₱${num.toLocaleString('en-PH', { maximumFractionDigits: 2 })}` : 'Included')
+        } else if (typeof lim === 'string' && lim.trim()) {
+          value = lim.trim() === '0' ? '—' : lim.trim()
+        }
+
+        if (c.addon_code || c.insurer_addon_code) {
+          addonRows.push({ label, value })
+        } else {
+          const cat = (typeof c.category === 'string' && c.category.trim()) || 'Benefits'
+          const list = byCategory.get(cat) ?? []
+          list.push({ label, value })
+          byCategory.set(cat, list)
+        }
       }
+
+      const result = Array.from(byCategory, ([title, rows]) => ({ title, rows }))
+      if (addonRows.length) result.push({ title: 'Selected add-ons', rows: addonRows })
+      return result
     }
 
-    const result = Array.from(byCategory, ([title, rows]) => ({ title, rows }))
-    if (addonRows.length) result.push({ title: 'Selected add-ons', rows: addonRows })
-    return result
-  }, [plan, travelersInfo, issued])
+    const list = policies.length ? policies : [null]
+    return list.map((p) => build(p?.addonCodes ? new Set(p.addonCodes) : allCodes))
+  }, [plan, travelersInfo, issued, policies])
 
   // The issue-quote response is the source of truth — a policy exists once
   // the IGW returns a policy_no. We deliberately do NOT cross-check against
@@ -383,39 +466,24 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
     [lead?.firstName, lead?.lastName].filter(Boolean).join(' ') ||
     [issuedLead?.first_name, issuedLead?.last_name].filter(Boolean).join(' ')
   const email = paymentBillingDetails?.email || customer?.Email || lead?.email || ''
-  const policyNo = issued.policy_no || issued.quotes?.[0]?.policy_no || 'Pending'
-  const proposalNumber =
-    proposalNo ||
-    issued.proposal_number ||
-    issued.lead_proposal_number ||
-    issued.quotes?.[0]?.proposal_number ||
-    ''
+  const active = policies[Math.min(activeIdx, policies.length - 1)]
+  const activeGroups = groupsByPolicy[Math.min(activeIdx, groupsByPolicy.length - 1)] ?? []
+  const policyNo = active.policyNo
+  const proposalNumber = active.proposalNo
+  // Shared across every policy in this purchase.
   const paymentRef = paymentSubmitResponse?.data?.merchant_transaction_id || issued.external_reference || ''
-  const total = Number(apiData?.DuePremium) || Number(issued.premium?.amount) || 0
+  const quotesTotal = policies.reduce((sum, p) => sum + p.premium, 0)
+  const total = isMulti
+    ? quotesTotal || Number(issued.premium?.amount) || Number(apiData?.DuePremium) || 0
+    : active.premium || Number(apiData?.DuePremium) || 0
   const method = selectedPaymentBrand?.value || '—'
   const paidAt = fmtPaidAt(issued.issued_at || paymentSubmitResponse?.data?.timestamp)
   const dates = formatTripRange(departure, returning)
 
-  // Build a structured traveller list for the PDF so the "Covered travellers"
-  // table shows each person's name, age group and eCOC number.
-  //
-  // Source priority:
-  //   1. Malayan Individual group → issued.quotes[], one traveller per member
-  //   2. Family / Group / single quote  → issued.travellers[]
-  //   3. Fallback: count-only string (session recovered without names)
-  const isGroup = Array.isArray(issued.quotes) && issued.quotes.length > 0
-  const structuredTravellers: PolicyTravellerDoc[] | null = isGroup
-    ? issued.quotes!.map((q) => {
-        const t = q.travellers?.[0]
-        const name = t ? [t.first_name, t.last_name].filter(Boolean).join(' ') : '—'
-        return {
-          name,
-          ageGroup: t?.age_group ?? '—',
-          certificateNumber: t?.certificate_number ?? null,
-          isLead: q.proposal_number === (issued.proposal_number ?? issued.lead_proposal_number),
-        }
-      })
-    : issued.travellers && issued.travellers.length > 0
+  // Single policy keeps the structured list from issued.travellers[]
+  // (family / group / one traveller); multi-policy PDFs name just their own traveller.
+  const singleTravellers: PolicyTravellerDoc[] | null =
+    !isMulti && issued.travellers && issued.travellers.length > 0
       ? issued.travellers.map((t) => ({
           name: [t.first_name, t.last_name].filter(Boolean).join(' '),
           ageGroup: t.age_group ?? '—',
@@ -428,12 +496,20 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
   const travellers = issuedTrip?.traveler_count
     ? formatTravelers(issuedTrip.traveler_count, 0)
     : formatTravelers(adults, children)
+  const travellersLabel = isMulti ? formatTravelers(policies.length, 0) : travellers
 
-  const refs = [
-    { label: 'Policy number', value: policyNo },
-    { label: 'Proposal number', value: proposalNumber },
-    ...(paymentRef ? [{ label: 'Payment reference', value: paymentRef }] : []),
-  ]
+  // Single policy: policy / proposal / payment. Multi: policy numbers live in
+  // the per-traveller list, so the strip shows the shared payment reference.
+  const refs = isMulti
+    ? [
+        { label: 'Policies issued', value: `${policies.length} policies`, copyable: false },
+        ...(paymentRef ? [{ label: 'Payment reference', value: paymentRef, copyable: true }] : []),
+      ]
+    : [
+        { label: 'Policy number', value: policyNo, copyable: true },
+        { label: 'Proposal number', value: proposalNumber, copyable: true },
+        ...(paymentRef ? [{ label: 'Payment reference', value: paymentRef, copyable: true }] : []),
+      ]
 
   const copy = async (value: string, label: string) => {
     try {
@@ -445,9 +521,8 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
     window.setTimeout(() => setCopyStatus(''), 3000)
   }
 
-  const docData: PolicyDocData = {
-    policyNo,
-    proposalNo: proposalNumber,
+  const payment = { reference: paymentRef || '—', total, paidAt, method }
+  const baseDoc = {
     paymentRef: paymentRef || '—',
     planName,
     insurer,
@@ -455,42 +530,55 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
     route: stops.map((s) => s.name).join(' - '),
     dates,
     duration: formatDays(days),
-    // Prefer structured array so the PDF renders a named per-traveller table.
-    // Fall back to the count string when names aren't available (e.g. old sessions).
-    travellers: structuredTravellers ?? travellers,
+    payment,
+  }
+
+  // One cover-notes PDF per policy (= per traveller).
+  const coverageDocFor = (i: number): PolicyDocData => {
+    const p = policies[i]
+    return {
+      ...baseDoc,
+      policyNo: p.policyNo,
+      proposalNo: p.proposalNo,
+      travellers: isMulti
+        ? [{ name: p.travellerName, ageGroup: p.ageGroup, certificateNumber: p.certificateNumber, isLead: p.isLead }]
+        : (singleTravellers ?? travellers),
+      recipient: isMulti ? p.travellerName : recipient,
+      groups: groupsByPolicy[i] ?? [],
+      premium: p.premium || total,
+      certificateNumbers: isMulti
+        ? p.certificateNumber
+          ? [p.certificateNumber]
+          : undefined
+        : singleTravellers?.map((t) => t.certificateNumber).filter((n): n is string => !!n),
+    }
+  }
+
+  // ONE acknowledgement receipt for the whole purchase (common payment reference).
+  const receiptDoc: PolicyDocData = {
+    ...baseDoc,
+    policyNo: policies[0].policyNo,
+    proposalNo: policies[0].proposalNo,
+    proposalNos: policies.map((p) => p.proposalNo),
+    travellers: travellersLabel,
     recipient,
-    groups,
+    groups: [],
     total,
-    paidAt,
-    method,
-    // eCOC numbers for the policy fields section
-    certificateNumbers: structuredTravellers
-      ?.map((t) => t.certificateNumber)
-      .filter((n): n is string => !!n),
-    // Per-policy breakdown for the receipt charges table (Malayan group)
-    ...(isGroup && issued.quotes?.length
+    ...(isMulti
       ? {
           group: {
-            policies: issued.quotes.map((q) => ({
-              policyNo: q.policy_no ?? '—',
-              premium: Number(q.premium?.amount ?? 0),
-              travellerName: (q.travellers?.[0]
-                ? [q.travellers[0].first_name, q.travellers[0].last_name].filter(Boolean).join(' ')
-                : '—'),
-            })),
+            policies: policies.map((p) => ({ policyNo: p.policyNo, premium: p.premium, travellerName: p.travellerName })),
             total,
           },
         }
       : {}),
   }
 
-  const download = async (kind: Doc) => {
-    setBusy(kind)
+  const runDownload = async (key: string, task: (m: typeof import('@/utils/generate-policy-pdfs')) => Promise<void>) => {
+    setBusy(key)
     setPdfError('')
     try {
-      const m = await import('@/utils/generate-policy-pdfs')
-      if (kind === 'coverage') await m.downloadCoverageSummary(docData)
-      else await m.downloadReceipt(docData)
+      await task(await import('@/utils/generate-policy-pdfs'))
     } catch (err) {
       console.error('Policy PDF failed:', err)
       setPdfError('We could not create the PDF. Please try again.')
@@ -498,6 +586,12 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
       setBusy(null)
     }
   }
+  const downloadCoverage = (i: number) => runDownload(`coverage-${i}`, (m) => m.downloadCoverageSummary(coverageDocFor(i)))
+  const downloadReceipt = () => runDownload('receipt', (m) => m.downloadReceipt(receiptDoc))
+  const downloadAll = () =>
+    runDownload('all', async (m) => {
+      for (let i = 0; i < policies.length; i++) await m.downloadCoverageSummary(coverageDocFor(i))
+    })
 
   const buyNew = () => {
     useTravelInsuranceStore.getState().resetForm()
@@ -536,27 +630,119 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
           </div>
         </section>
 
-        <div className="issued-references" aria-label="Policy and payment references">
+        <div className={cn('issued-references', refs.length === 2 && 'issued-references--two')} aria-label="Policy and payment references">
           {refs.map((r) => (
             <div key={r.label} className="issued-reference">
               <div className="min-w-0">
                 <p className="issued-muted text-xs">{r.label}</p>
                 <p className="mt-2 select-all break-all text-sm font-semibold">{r.value}</p>
               </div>
-              <button
-                type="button"
-                onClick={() => copy(r.value, r.label)}
-                aria-label={`Copy ${r.label.toLowerCase()}`}
-                className="issued-copy"
-              >
-                Copy
-              </button>
+              {r.copyable && (
+                <button
+                  type="button"
+                  onClick={() => copy(r.value, r.label)}
+                  aria-label={`Copy ${r.label.toLowerCase()}`}
+                  className="issued-copy"
+                >
+                  Copy
+                </button>
+              )}
             </div>
           ))}
         </div>
         <p role="status" aria-live="polite" className="issued-copy-status text-sm">
           {copyStatus}
         </p>
+
+        {/* ── One policy per traveller (individual party type, N travellers = N policies) ── */}
+        {isMulti && (
+          <section className="issued-policies" aria-labelledby="issued-policies-title">
+            <div className="issued-policies__header">
+              <div>
+                <h2 id="issued-policies-title" className="text-xl font-semibold">
+                  Your policies
+                </h2>
+                <p className="issued-muted mt-2 text-base leading-6">
+                  Each traveller has their own policy and cover notes. All {policies.length} policies share one payment
+                  and one acknowledgement receipt.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={downloadAll}
+                className="issued-policies__all"
+              >
+                <Download className="size-4" aria-hidden />
+                {busy === 'all' ? 'Preparing PDFs…' : `Download all ${policies.length} cover notes`}
+              </button>
+            </div>
+            <ul className="issued-policies__list">
+              {policies.map((p, i) => (
+                <li key={p.key} className="issued-policy">
+                  <div className="issued-policy__who">
+                    <p className="text-base font-semibold break-words">
+                      {p.travellerName}
+                      {p.isLead && <span className="issued-badge ml-2 align-middle">Lead</span>}
+                    </p>
+                    <p className="issued-muted mt-1 text-xs">
+                      Traveller {i + 1} · {p.ageGroup}
+                      {p.premium > 0 && <> · ₱{money(p.premium)}</>}
+                    </p>
+                  </div>
+                  <div className="issued-policy__ref">
+                    <p className="issued-muted text-xs">Policy number</p>
+                    <p className="mt-1 select-all break-all text-sm font-semibold">{p.policyNo}</p>
+                    <button
+                      type="button"
+                      onClick={() => copy(p.policyNo, `Policy number for ${p.travellerName}`)}
+                      aria-label={`Copy policy number for ${p.travellerName}`}
+                      className="issued-copy issued-copy--inline"
+                    >
+                      Copy
+                    </button>
+                  </div>
+                  <div className="issued-policy__ref">
+                    <p className="issued-muted text-xs">Proposal number</p>
+                    <p className="mt-1 select-all break-all text-sm font-semibold">{p.proposalNo}</p>
+                    <button
+                      type="button"
+                      onClick={() => copy(p.proposalNo, `Proposal number for ${p.travellerName}`)}
+                      aria-label={`Copy proposal number for ${p.travellerName}`}
+                      className="issued-copy issued-copy--inline"
+                    >
+                      Copy
+                    </button>
+                  </div>
+                  <div className="issued-policy__actions">
+                    <button
+                      type="button"
+                      disabled={busy !== null}
+                      onClick={() => downloadCoverage(i)}
+                      aria-label={`Download cover notes PDF for ${p.travellerName}`}
+                      className="issued-policy__pdf"
+                    >
+                      <FileCheck2 className="size-4" aria-hidden />
+                      {busy === `coverage-${i}` ? 'Preparing…' : 'Cover notes (PDF)'}
+                    </button>
+                    {p.certificateUrl && (
+                      <a
+                        href={p.certificateUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Open eCOC for ${p.travellerName}, opens in new tab`}
+                        className="issued-policy__ecoc"
+                      >
+                        eCOC
+                        <ArrowUpRight className="size-4" aria-hidden />
+                      </a>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         {/* ── Insurer documents ── */}
         <InsurerDocuments
@@ -565,6 +751,7 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
           insurer={insurer}
           policyNo={policyNo}
           email={email}
+          hideCert={isMulti}
         />
 
         <div className="issued-layout">
@@ -607,28 +794,55 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
                   <h3 id="coverage-title" className="mt-2 text-2xl font-semibold">
                     {planName}
                   </h3>
-                  <p className="issued-muted mt-2 text-sm">Travel insurance · {travellers}</p>
+                  <p className="issued-muted mt-2 text-sm">Travel insurance · {travellersLabel}</p>
                 </div>
+                {isMulti && (
+                  <div className="issued-policy-tabs" role="group" aria-label="Choose a policy">
+                    {policies.map((p, i) => (
+                      <button
+                        key={p.key}
+                        type="button"
+                        onClick={() => setActiveIdx(i)}
+                        aria-pressed={i === activeIdx}
+                        className={cn('issued-policy-tab', i === activeIdx && 'is-selected')}
+                      >
+                        {p.travellerName}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <dl className="issued-facts">
                   <div>
-                    <dt>Recipient</dt>
-                    <dd>{recipient || '—'}</dd>
+                    <dt>{isMulti ? 'Insured traveller' : 'Recipient'}</dt>
+                    <dd>{(isMulti ? active.travellerName : recipient) || '—'}</dd>
                   </div>
+                  {isMulti && (
+                    <>
+                      <div>
+                        <dt>Policy number</dt>
+                        <dd>{policyNo}</dd>
+                      </div>
+                      <div>
+                        <dt>Proposal number</dt>
+                        <dd>{proposalNumber}</dd>
+                      </div>
+                    </>
+                  )}
                   <div>
                     <dt>Coverage period</dt>
                     <dd>{dates}</dd>
                   </div>
                   <div>
                     <dt>Trip route</dt>
-                    <dd>{docData.route}</dd>
+                    <dd>{baseDoc.route}</dd>
                   </div>
                   <div>
                     <dt>Travellers</dt>
-                    <dd>{travellers}</dd>
+                    <dd>{isMulti ? '1 traveller (this policy)' : travellers}</dd>
                   </div>
                   <div>
-                    <dt>Total premium paid</dt>
-                    <dd>₱{money(total)}</dd>
+                    <dt>{isMulti ? 'Premium for this policy' : 'Total premium paid'}</dt>
+                    <dd>₱{money(isMulti ? active.premium : total)}</dd>
                   </div>
                 </dl>
 
@@ -636,7 +850,7 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
                   <h4 className="font-semibold">Benefits and limits</h4>
                   <span className="issued-muted text-xs">Amounts in PHP unless stated</span>
                 </div>
-                {groups.map((g) => (
+                {activeGroups.map((g) => (
                   <details key={g.title} open className="issued-benefit-group">
                     <summary>
                       <h5 className="font-semibold">{g.title}</h5>
@@ -657,8 +871,8 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
                     </div>
                   </details>
                 ))}
-                {groups.length > 0 && <KeyConditions />}
-                {!groups.length && (
+                {activeGroups.length > 0 && <KeyConditions />}
+                {!activeGroups.length && (
                   <p className="issued-muted text-sm">Benefit details are listed in your policy wording.</p>
                 )}
 
@@ -669,9 +883,18 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
                     cover. Conditions and exclusions apply.
                   </p>
                 </div>
-                <button type="button" disabled={busy !== null} onClick={() => download('coverage')} className={downloadCls}>
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => downloadCoverage(Math.min(activeIdx, policies.length - 1))}
+                  className={downloadCls}
+                >
                   <FileCheck2 className="size-5" aria-hidden />
-                  {busy === 'coverage' ? 'Preparing PDF…' : 'Download cover notes (PDF)'}
+                  {busy === `coverage-${activeIdx}`
+                    ? 'Preparing PDF…'
+                    : isMulti
+                      ? `Download cover notes for ${active.travellerName} (PDF)`
+                      : 'Download cover notes (PDF)'}
                 </button>
                 <p className="issued-muted mt-3 text-center text-xs leading-5">
                   The official eCOC is delivered by email and shown in the insurer documents section above.
@@ -707,25 +930,47 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
                     <dd>{paymentRef || '—'}</dd>
                   </div>
                   <div>
-                    <dt>Policy number</dt>
-                    <dd>{policyNo}</dd>
+                    <dt>{isMulti ? 'Policy numbers' : 'Policy number'}</dt>
+                    <dd>{isMulti ? policies.map((p) => p.policyNo).join(', ') : policyNo}</dd>
                   </div>
+                  {isMulti && (
+                    <div>
+                      <dt>Proposal numbers</dt>
+                      <dd>{policies.map((p) => p.proposalNo).join(', ')}</dd>
+                    </div>
+                  )}
                   <div>
                     <dt>Currency</dt>
                     <dd>PHP · Philippine peso</dd>
                   </div>
                 </dl>
-                <div className="issued-receipt-line">
-                  <div>
-                    <h4 className="font-semibold">Travel insurance premium</h4>
-                    <p className="issued-muted mt-2 text-base leading-6">
-                      {planName}
-                      <br />
-                      {dates} · {travellers}
-                    </p>
+                {isMulti ? (
+                  policies.map((p) => (
+                    <div key={p.key} className="issued-receipt-line">
+                      <div>
+                        <h4 className="font-semibold">{p.travellerName}</h4>
+                        <p className="issued-muted mt-2 text-base leading-6">
+                          {planName} · Policy {p.policyNo}
+                          <br />
+                          {dates}
+                        </p>
+                      </div>
+                      <span className="whitespace-nowrap font-semibold">₱{money(p.premium)}</span>
+                    </div>
+                  ))
+                ) : (
+                  <div className="issued-receipt-line">
+                    <div>
+                      <h4 className="font-semibold">Travel insurance premium</h4>
+                      <p className="issued-muted mt-2 text-base leading-6">
+                        {planName}
+                        <br />
+                        {dates} · {travellers}
+                      </p>
+                    </div>
+                    <span className="whitespace-nowrap font-semibold">₱{money(total)}</span>
                   </div>
-                  <span className="whitespace-nowrap font-semibold">₱{money(total)}</span>
-                </div>
+                )}
                 <div className="issued-receipt-total">
                   <span className="text-base font-semibold">Total amount received</span>
                   <strong className="text-3xl tracking-tight">₱{money(total)}</strong>
@@ -734,7 +979,7 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
                   <CircleHelp className="mt-0.5 size-5 shrink-0" aria-hidden />
                   <p>This acknowledgement records payment. It does not replace the insurer’s invoice or your eCOC.</p>
                 </div>
-                <button type="button" disabled={busy !== null} onClick={() => download('receipt')} className={downloadCls}>
+                <button type="button" disabled={busy !== null} onClick={downloadReceipt} className={downloadCls}>
                   <CreditCard className="size-5" aria-hidden />
                   {busy === 'receipt' ? 'Preparing PDF…' : 'Download acknowledgement receipt (PDF)'}
                 </button>
@@ -790,7 +1035,7 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
                 </div>
                 <div>
                   <dt>Travellers</dt>
-                  <dd>{travellers}</dd>
+                  <dd>{travellersLabel}</dd>
                 </div>
                 <div>
                   <dt>Insurer</dt>

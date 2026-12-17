@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { CalendarDays } from 'lucide-react'
 import { DayPicker } from 'react-day-picker'
 import { addYears, format, isValid, parse, startOfMonth, subDays } from 'date-fns'
@@ -23,6 +23,12 @@ interface BirthDateFieldProps {
   disabled?: boolean
   /** Extra classes for the trigger (e.g. `mt-0` when the field sits inside a row) */
   className?: string
+  /**
+   * Inline badge rendered inside the trigger, right-aligned after the date text
+   * — visible on large screens only (lg+), e.g. the traveller "Adult · 24 yrs"
+   * pill in TravellerList. Mirrors the days/+1yr badge inside TripDateRangeField.
+   */
+  badge?: ReactNode
 }
 
 function parseIso(str: string): Date | undefined {
@@ -57,6 +63,7 @@ export function BirthDateField({
   required,
   disabled,
   className,
+  badge,
 }: BirthDateFieldProps) {
   const [open, setOpen] = useState(false)
 
@@ -105,6 +112,13 @@ export function BirthDateField({
           <span className={cn('flex-1 text-left', !value && 'text-[var(--text-muted)]')}>
             {value ? fmtDisplay(value) : 'Select date'}
           </span>
+          {/* lg+: inline badge inside the field (the date text span is flex-1,
+              so the badge lands flush right) */}
+          {badge && (
+            <span className="hidden shrink-0 lg:inline-flex" aria-live="polite">
+              {badge}
+            </span>
+          )}
         </button>
       </Popover.Trigger>
 

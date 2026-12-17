@@ -38,35 +38,40 @@ export const SUPPORT_WEB = 'oneinsurance.shop'
 const DISCLAIMER =
   'This is a generated proposal only, not a policy or proof of coverage. Subject to payment, insurer underwriting and full policy terms.'
 
-// One Insurance design-system colours (docs/ui-theme-design.md)
+// Print-economic grayscale palette. No solid fills (all surfaces are white with
+// hairline borders) so documents print cleanly on mono/laser printers and use
+// minimal toner. Hierarchy comes from weight and size, never from colour.
 export type Rgb = [number, number, number]
 type Align = 'left' | 'right'
-export const BRAND: Rgb = [0, 104, 56]
-export const INK_GREEN: Rgb = [0, 104, 56]
-export const INK: Rgb = [24, 61, 44]
-export const MUTED: Rgb = [92, 99, 95]
-export const CARD: Rgb = [241, 242, 240]
-export const CARD_BORDER: Rgb = [223, 231, 223]
-export const DIVIDER: Rgb = [223, 231, 223]
-export const HEAD_RULE: Rgb = [199, 212, 201]
+export const RULE: Rgb = [51, 51, 51] // strong rules (header / footer)
+export const HEAD: Rgb = [0, 0, 0] // headings
+export const INK: Rgb = [20, 20, 20] // body text
+export const MUTED: Rgb = [90, 90, 90] // labels (>= 7:1 on white)
+export const CARD: Rgb = [255, 255, 255]
+export const CARD_BORDER: Rgb = [150, 150, 150]
+export const DIVIDER: Rgb = [205, 205, 205]
+export const HEAD_RULE: Rgb = [120, 120, 120]
 export const WHITE: Rgb = [255, 255, 255]
-// Summary band: pale green fill + green border (print-friendly, low ink)
-export const BAND_BG: Rgb = [226, 237, 219]   // #e2eddb  Pale Green token
-export const BAND_BORDER: Rgb = [170, 200, 160] // slightly deeper than card border
-export const WARN_BG: Rgb = [255, 244, 229]
-export const WARN_BORDER: Rgb = [180, 83, 9]
-export const WARN_TEXT: Rgb = [124, 45, 18]
+export const BAND_BG: Rgb = [255, 255, 255]
+export const BAND_BORDER: Rgb = [90, 90, 90]
+export const WARN_BG: Rgb = [255, 255, 255]
+export const WARN_BORDER: Rgb = [0, 0, 0]
+export const WARN_TEXT: Rgb = [0, 0, 0]
 
-// Type scale (pt) and metrics (mm). 8px spacing scale ~= 2.1mm.
-export const FS = { body: 10, label: 8.5, title: 12, total: 22, min: 8 }
+// Type scale (pt) and metrics (mm). Compact: minimise page count while keeping
+// body text >= 8.5pt for legibility.
+export const FS = { body: 8.5, label: 7, title: 10, total: 16, min: 7, plan: 11.5, ref: 12 }
 export const MM = 0.3528
-export const LINE = 1.3
-export const MARGIN = 14
-export const TOP = 14
-export const FOOTER_SPACE = 24
-export const PAD = 4.2
-export const GAP = 6.4
-export const CELL_PAD = 1.3
+export const LINE = 1.2
+export const MARGIN = 12
+export const TOP = 12
+export const FOOTER_SPACE = 20
+/** Footer rule sits this far below the bottom of the content area */
+export const FOOTER_OFFSET = 3
+export const PAD = 3
+export const GAP = 3.2
+export const CELL_PAD = 0.7
+export const CARD_TITLE_GAP = 1.4
 
 export const lh = (pt: number) => pt * MM * LINE
 export const PHT = 'Asia/Manila'
@@ -92,7 +97,22 @@ export async function loadImage(url: string): Promise<PdfImage | null> {
     const canvas = document.createElement('canvas')
     canvas.width = Math.round(w * scale)
     canvas.height = Math.round(h * scale)
-    canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height)
+    const ctx = canvas.getContext('2d')!
+    // Flatten onto white and convert to luminance so logos print as pure grayscale.
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+    try {
+      const frame = ctx.getImageData(0, 0, canvas.width, canvas.height)
+      const px = frame.data
+      for (let i = 0; i < px.length; i += 4) {
+        const g = Math.round(0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2])
+        px[i] = px[i + 1] = px[i + 2] = g
+      }
+      ctx.putImageData(frame, 0, 0)
+    } catch {
+      /* canvas not readable — keep the flattened colour image */
+    }
     return { data: canvas.toDataURL('image/png'), aspect: w / h }
   } catch {
     return null
@@ -255,6 +275,118 @@ function buildBenefitGroups(main: InsuranceBenefit[], addons: InsuranceBenefit[]
   return [...groups.values()].sort((a, b) => a.order - b.order || a.label.localeCompare(b.label))
 }
 
+export interface BenefitColumnBlock {
+  label: string
+  rows: { name: string; limit: string }[]
+}
+
+/**
+ * Lays benefit groups out in one or two columns (whichever is shorter) and
+ * returns the height used. With `draw: false` it only measures. Shared by the
+ * proposal and the policy cover notes so both stay compact.
+ */
+export function layoutBenefitColumns(
+  doc: jsPDF,
+  blocks: BenefitColumnBlock[],
+  o: { x: number; y: number; w: number; draw: boolean }
+): number {
+  const fs = FS.body
+  const cp = 0.6
+  const colGap = 6
+  const blockGap = 1.6
+  const headH = lh(fs) + cp * 2 + 0.6
+
+  type Row = { bi: number; name: string[]; limit: string[]; note: string[]; h: number }
+  const measureRows = (cw: number, limitW: number): Row[] => {
+    const nameW = cw - limitW - 5
+    return blocks.flatMap((b, bi) =>
+      b.rows.map((r) => {
+        // "PHP 1,000.00 · Per day, up to 7 days" -> amount stays on the right,
+        // the qualifier becomes a small muted note under the benefit name.
+        const [mainLimit, ...qual] = (clean(r.limit) || '-').split(' \u00b7 ')
+        doc.setFontSize(fs)
+        doc.setFont('helvetica', 'normal')
+        const name = doc.splitTextToSize(clean(r.name) || '-', nameW) as string[]
+        doc.setFont('helvetica', 'bold')
+        const limit = doc.splitTextToSize(mainLimit, limitW) as string[]
+        doc.setFontSize(FS.min)
+        doc.setFont('helvetica', 'normal')
+        const note = qual.length ? (doc.splitTextToSize(qual.join(' \u00b7 '), nameW) as string[]) : []
+        const left = name.length * lh(fs) + note.length * lh(FS.min)
+        return { bi, name, limit, note, h: Math.max(left, limit.length * lh(fs)) + cp * 2 }
+      })
+    )
+  }
+  // Height of a run of rows: one heading per block present (a block may be split across columns).
+  const runH = (rows: Row[]) => {
+    let h = 0
+    let last = -1
+    rows.forEach((r) => {
+      if (r.bi !== last) h += headH + blockGap
+      h += r.h
+      last = r.bi
+    })
+    return h
+  }
+  const plan = (cols: 1 | 2) => {
+    const cw = cols === 1 ? o.w : (o.w - colGap) / 2
+    const rows = measureRows(cw, cols === 1 ? 60 : 30)
+    if (cols === 1) return { cw, columns: [rows], h: runH(rows) }
+    // Split the flat row list where the two columns come out most even.
+    let best = { k: rows.length, h: Infinity }
+    for (let k = 1; k < rows.length; k++) {
+      const h = Math.max(runH(rows.slice(0, k)), runH(rows.slice(k)))
+      if (h < best.h) best = { k, h }
+    }
+    return { cw, columns: [rows.slice(0, best.k), rows.slice(best.k)], h: best.h }
+  }
+  const one = plan(1)
+  const two = blocks.length ? plan(2) : one
+  // Two columns only when they save real space; short lists stay single-column.
+  const chosen = two.h < one.h - 15 ? two : one
+  if (o.draw) {
+    chosen.columns.forEach((col, ci) => {
+      const cx = o.x + ci * (chosen.cw + colGap)
+      let cy = o.y
+      let last = -1
+      col.forEach((r, ri) => {
+        if (r.bi !== last) {
+          if (ri > 0) cy += blockGap
+          const cont = ci > 0 && ri === 0 && col[0].bi === chosen.columns[0][chosen.columns[0].length - 1]?.bi
+          doc.setFont('helvetica', 'bold')
+          doc.setFontSize(fs)
+          doc.setTextColor(...HEAD)
+          doc.text(clean(blocks[r.bi].label) + (cont ? ' (cont.)' : ''), cx, cy + cp + fs * MM * 0.9)
+          cy += headH
+          doc.setDrawColor(...HEAD_RULE)
+          doc.setLineWidth(0.26)
+          doc.line(cx, cy, cx + chosen.cw, cy)
+        } else {
+          doc.setDrawColor(...DIVIDER)
+          doc.setLineWidth(0.2)
+          doc.line(cx + 3, cy, cx + chosen.cw, cy)
+        }
+        last = r.bi
+        doc.setFontSize(fs)
+        doc.setFont('helvetica', 'normal')
+        doc.setTextColor(...INK)
+        doc.text(r.name, cx + 3, cy + cp + fs * MM * 0.9)
+        if (r.note.length) {
+          doc.setFontSize(FS.min)
+          doc.setTextColor(...MUTED)
+          doc.text(r.note, cx + 3, cy + cp + r.name.length * lh(fs) + FS.min * MM * 0.9)
+          doc.setFontSize(fs)
+          doc.setTextColor(...INK)
+        }
+        doc.setFont('helvetica', 'bold')
+        doc.text(r.limit, cx + chosen.cw, cy + cp + fs * MM * 0.9, { align: 'right' })
+        cy += r.h
+      })
+    })
+  }
+  return chosen.h
+}
+
 export interface QuotePDFApiResponse {
   doc: jsPDF
   heights: number[]
@@ -323,7 +455,7 @@ export async function createQuotePDF(
     margin: 0,
     width: 256,
     errorCorrectionLevel: 'M',
-    color: { dark: '#183d2c', light: '#ffffff' },
+    color: { dark: '#000000', light: '#ffffff' },
   })
 
   const members = [...(data.apiResponse?.data?.GroupMembers ?? [])].sort(
@@ -497,16 +629,16 @@ function renderQuote(
     if (!measuring && contentH !== undefined) {
       const total = contentH + pad * 2
       if (total <= limitY - TOP) ensure(total)
-      else ensure(pad + lh(FS.title) + 3.1) // tall card: at least its header must fit
+      else ensure(pad + lh(FS.title) + CARD_TITLE_GAP + 3) // tall card: at least its header must fit
       fill(CARD)
       stroke(CARD_BORDER, 0.26)
       doc.roundedRect(MARGIN, y, W, Math.min(total, limitY - y), 2, 2, 'FD')
-    } else ensure(24)
+    } else ensure(20)
     cardStart = y
     y += pad
-    font(FS.title, 'bold', INK_GREEN)
+    font(FS.title, 'bold', HEAD)
     doc.text(title, MARGIN + pad, base(y, FS.title))
-    y += lh(FS.title) + 2.1
+    y += lh(FS.title) + CARD_TITLE_GAP
     body()
     heights[cardIndex] = y - cardStart - pad
     y += pad + GAP
@@ -528,51 +660,58 @@ function renderQuote(
   }
 
   type Field = { label: string; value: string | string[]; full?: boolean }
-  const GFS = { label: 9, value: 11.5, group: 8.25 }
-  const ROW_GAP = 4.2
-  const HPAD = 6.35
+  const GFS = { label: 7, value: 9, group: 7 }
+  const ROW_GAP = 2
+  const HPAD = 4
 
   const fieldGroup = (title: string, items: Field[], first: boolean, ix: number, iw: number) => {
     const items2 = items.filter((f) => (Array.isArray(f.value) ? f.value.length : f.value))
     if (!items2.length) return
     if (!first) {
-      y += 3.2
+      y += 1.6
       stroke(DIVIDER, 0.26)
       doc.line(ix, y, ix + iw, y)
-      y += 3.2
+      y += 1.6
     }
-    ensure(lh(GFS.group) + 2.1 + lh(GFS.label) + lh(GFS.value))
-    font(GFS.group, 'bold', INK_GREEN)
-    doc.text(title.toUpperCase(), ix, base(y, GFS.group), { charSpace: 0.4 })
-    y += lh(GFS.group) + 2.4
+    ensure(lh(GFS.group) + 1.6 + lh(GFS.label) + lh(GFS.value))
+    font(GFS.group, 'bold', HEAD)
+    doc.text(title.toUpperCase(), ix, base(y, GFS.group), { charSpace: 0.3 })
+    y += lh(GFS.group) + 1.4
 
-    const colW = iw / 2
-    const textW = (f: Field, full: boolean) => (full ? iw : colW - 6)
+    const colW = iw / 3
+    const textW = (f: Field, full: boolean) => (full ? iw : colW - 4)
     const linesOf = (f: Field, full: boolean) =>
       (Array.isArray(f.value) ? f.value : [f.value]).flatMap((v) => wrapHard(v, textW(f, full), GFS.value))
     // Promote any half-width field that would not fit on one line to full width
     const sized = items2.map((f) => {
       doc.setFont('helvetica', 'normal')
       doc.setFontSize(GFS.value)
-      const single = !Array.isArray(f.value) && doc.getTextWidth(f.value) <= colW - 6
+      const single = !Array.isArray(f.value) && doc.getTextWidth(f.value) <= colW - 4
       return { f, full: !!f.full || !(single || Array.isArray(f.value)) }
     })
+    // Up to three short fields per row; long ones take a full-width row.
     const rows: { f: Field; full: boolean }[][] = []
-    for (let i = 0; i < sized.length; i++) {
-      const cur = sized[i]
-      const nxt = sized[i + 1]
-      if (!cur.full && nxt && !nxt.full) rows.push([cur, nxt]), i++
-      else rows.push([{ f: cur.f, full: true }])
+    let cur: { f: Field; full: boolean }[] = []
+    for (const c of sized) {
+      if (c.full) {
+        if (cur.length) rows.push(cur)
+        cur = []
+        rows.push([{ f: c.f, full: true }])
+      } else {
+        cur.push(c)
+        if (cur.length === 3) rows.push(cur), (cur = [])
+      }
     }
+    if (cur.length) rows.push(cur)
     rows.forEach((row, ri) => {
       const prepared = row.map((c, k) => ({ ...c, lines: linesOf(c.f, c.full), x: ix + (c.full ? 0 : colW * k) }))
-      const h = lh(GFS.label) + 0.6 + Math.max(...prepared.map((p) => p.lines.length)) * lh(GFS.value)
+      const h = lh(GFS.label) + 0.3 + Math.max(...prepared.map((p) => p.lines.length)) * lh(GFS.value)
       ensure(h + (ri < rows.length - 1 ? ROW_GAP : 0))
       prepared.forEach((p) => {
         font(GFS.label, 'normal', MUTED)
         doc.text(p.f.label, p.x, base(y, GFS.label))
         font(GFS.value, 'normal', INK)
-        doc.text(p.lines, p.x, base(y + lh(GFS.label) + 0.6, GFS.value))
+        doc.text(p.lines, p.x, base(y + lh(GFS.label) + 0.3, GFS.value))
       })
       y += h + (ri < rows.length - 1 ? ROW_GAP : 0)
     })
@@ -617,18 +756,18 @@ function renderQuote(
   }
 
   // ---------- HEADER ----------
-  const logoH = 11
+  const logoH = 9
   if (logo) doc.addImage(logo.data, 'PNG', MARGIN, y, logoH * logo.aspect, logoH, 'logo', 'FAST')
   else {
-    font(18, 'bold', INK_GREEN)
+    font(18, 'bold', HEAD)
     doc.text('UnoSure', MARGIN, y + 8)
   }
-  const tagW = 25
-  const tagH = 6.4
-  const tagY = y + logoH + 3
-  stroke(INK_GREEN, 0.35)
+  const tagW = 22
+  const tagH = 5
+  const tagY = y + logoH + 2
+  stroke(HEAD, 0.35)
   doc.roundedRect(MARGIN, tagY, tagW, tagH, 1, 1, 'S')
-  font(FS.label, 'bold', INK_GREEN)
+  font(FS.label, 'bold', HEAD)
   doc.text('PROPOSAL', MARGIN + tagW / 2, base(tagY + (tagH - lh(FS.label)) / 2 + 0.3, FS.label), { align: 'center' })
 
   const rx = MARGIN + W
@@ -636,9 +775,9 @@ function renderQuote(
   font(FS.label, 'bold', MUTED)
   doc.text('PROPOSAL NO.', rx, base(hy, FS.label), { align: 'right' })
   hy += lh(FS.label)
-  font(14, 'bold', INK)
-  doc.text(proposalNo, rx, base(hy, 14), { align: 'right' })
-  hy += lh(14) + 1
+  font(FS.ref, 'bold', INK)
+  doc.text(proposalNo, rx, base(hy, FS.ref), { align: 'right' })
+  hy += lh(FS.ref) + 1
   font(FS.body, 'normal', INK)
   doc.text(`Generated: ${fmtDateTimePHT(now)}`, rx, base(hy, FS.body), { align: 'right' })
   hy += lh(FS.body)
@@ -649,28 +788,28 @@ function renderQuote(
     hy += lh(FS.body)
   }
 
-  y = Math.max(tagY + tagH, hy) + 3
-  stroke(BRAND, 0.7)
+  y = Math.max(tagY + tagH, hy) + 2
+  stroke(RULE, 0.5)
   doc.line(MARGIN, y, MARGIN + W, y)
-  y += GAP * 0.75
+  y += GAP
 
   // ---------- WARNING ----------
   if (departsOnOrBeforeIssue) {
     const msg = `Check your travel dates: departure (${fmtDate(departure)}) is on or before today (${fmtDate(new Date())}). Coverage may not be available for a trip that has already started.`
     const lines = wrap(msg, W - 2 * PAD - 6, FS.body, 'bold')
-    const h = lines.length * lh(FS.body) + 2 * 3
+    const h = lines.length * lh(FS.body) + 2 * 2
     fill(WARN_BG)
     stroke(WARN_BORDER, 0.35)
     doc.roundedRect(MARGIN, y, W, h, 2, 2, 'FD')
     font(FS.body, 'bold', WARN_TEXT)
-    doc.text('!', MARGIN + PAD, base(y + 3, FS.body))
-    doc.text(lines, MARGIN + PAD + 4, base(y + 3, FS.body))
-    y += h + GAP * 0.75
+    doc.text('!', MARGIN + PAD, base(y + 2, FS.body))
+    doc.text(lines, MARGIN + PAD + 4, base(y + 2, FS.body))
+    y += h + GAP
   }
 
   // ---------- SUMMARY BAND ----------
   {
-    const bp = 5
+    const bp = 3.5
     const bandInner = W - 2 * bp
     const bx = MARGIN + bp
     const rxb = MARGIN + W - bp
@@ -684,19 +823,19 @@ function renderQuote(
     const subLine   = subParts.join(' \u00b7 ')   // middle dot with single space each side
 
     // ── Logo box ──────────────────────────────────────────────────────────
-    const logoBoxW = providerLogo ? 30 : 0
-    const logoGap  = providerLogo ? 4 : 0
+    const logoBoxW = providerLogo ? 26 : 0
+    const logoGap  = providerLogo ? 3 : 0
 
     // ── Zone widths ───────────────────────────────────────────────────────
-    const rightW = 68
+    const rightW = 56
     const leftW  = bandInner - rightW - 6 - logoBoxW - logoGap
     const x0     = bx + logoBoxW + logoGap
 
-    const planLines = wrap(planTitle, leftW, 14, 'bold').slice(0, 2)
+    const planLines = wrap(planTitle, leftW, FS.plan, 'bold').slice(0, 2)
     const subLines  = subLine ? wrap(subLine, leftW, FS.min) : []
 
     // ── Height accounting ─────────────────────────────────────────────────
-    const leftH  = lh(FS.label) + planLines.length * lh(14) + (subLines.length ? 1.5 + subLines.length * lh(FS.min) : 0)
+    const leftH  = lh(FS.label) + planLines.length * lh(FS.plan) + (subLines.length ? 1.5 + subLines.length * lh(FS.min) : 0)
     // Right: label + (PHP gap + amount) + caption
     // "PHP" sits on same baseline as amount; total height is label + amount line + caption
     const rightH = lh(FS.label) + lh(FS.total) + 1 + lh(FS.min)
@@ -732,9 +871,9 @@ function renderQuote(
       },
     ]
     const maxPrimaryLines = Math.max(...facts.map((f) => f.primary.length))
-    const factsH = lh(FS.label) + maxPrimaryLines * lh(FS.body) + lh(FS.body) + 1
+    const factsH = lh(FS.label) + maxPrimaryLines * lh(FS.body) + lh(FS.body) + 0.6
 
-    const h = bp + topH + 3.5 + factsH + bp
+    const h = bp + topH + 2.5 + factsH + bp
 
     // ── Draw band background ──────────────────────────────────────────────
     fill(BAND_BG)
@@ -745,7 +884,7 @@ function renderQuote(
 
     // ── Logo box ──────────────────────────────────────────────────────────
     if (providerLogo) {
-      const boxH = Math.min(topH, 14)
+      const boxH = Math.min(topH, 11)
       fill(WHITE)
       stroke(BAND_BORDER, 0.3)
       doc.roundedRect(bx, y0, logoBoxW, boxH, 1.5, 1.5, 'FD')
@@ -759,17 +898,17 @@ function renderQuote(
     // ── Plan label + plan name ────────────────────────────────────────────
     font(FS.label, 'bold', MUTED)
     doc.text('PLAN', x0, base(y0, FS.label))
-    font(14, 'bold', INK)
+    font(FS.ref, 'bold', INK)
     // Draw plan name lines individually (avoids jsPDF array mode letter-spacing)
     planLines.forEach((line, li) => {
-      doc.text(line, x0, base(y0 + lh(FS.label) + li * lh(14), 14))
+      doc.text(line, x0, base(y0 + lh(FS.label) + li * lh(FS.plan), FS.plan))
     })
 
     // ── Sub-info (plain text, FS.min, regular, MUTED) ─────────────────────
     if (subLines.length) {
       font(FS.min, 'normal', MUTED)
       subLines.forEach((line, li) => {
-        doc.text(line, x0, base(y0 + lh(FS.label) + planLines.length * lh(14) + 1.5 + li * lh(FS.min), FS.min))
+        doc.text(line, x0, base(y0 + lh(FS.label) + planLines.length * lh(FS.plan) + 1.5 + li * lh(FS.min), FS.min))
       })
     }
 
@@ -788,14 +927,14 @@ function renderQuote(
     const amountBaseline = base(amountY, FS.total)
 
     // Measure both pieces at their respective sizes before drawing
-    font(FS.total, 'bold', INK_GREEN)
+    font(FS.total, 'bold', HEAD)
     const amtNumW = doc.getTextWidth(amountNum)
     font(FS.body, 'bold', MUTED)
     const phpW = doc.getTextWidth('PHP')
     const phpGap = PAD / 3  // spacing-xs token equivalent: ~1.4 mm
 
     // Draw: amount right-edge at rxb; "PHP" immediately left with phpGap
-    font(FS.total, 'bold', INK_GREEN)
+    font(FS.total, 'bold', HEAD)
     doc.text(amountNum, rxb, amountBaseline, { align: 'right' })
     font(FS.body, 'bold', MUTED)
     doc.text('PHP', rxb - amtNumW - phpGap - phpW, amountBaseline)
@@ -804,7 +943,7 @@ function renderQuote(
     doc.text('Includes taxes and fees', rxb, base(amountY + lh(FS.total) + 0.6, FS.min), { align: 'right' })
 
     // ── Divider ───────────────────────────────────────────────────────────
-    const ly = y0 + topH + 1.75
+    const ly = y0 + topH + 1.25
     stroke(BAND_BORDER, 0.4)
     doc.line(bx, ly, rxb, ly)
 
@@ -815,7 +954,7 @@ function renderQuote(
 
       // Label: overline, bold, uppercase, tracked — these styles belong to LABEL ONLY
       font(FS.label, 'bold', MUTED)
-      doc.text(f.label.toUpperCase(), fx, base(ly + 1.75, FS.label))
+      doc.text(f.label.toUpperCase(), fx, base(ly + 1.25, FS.label))
 
       // Primary value: body, bold, high-contrast — normal letter-spacing (draw as plain strings)
       font(FS.body, 'bold', INK)
@@ -826,7 +965,7 @@ function renderQuote(
           const parts = line.split('\u2192')
           const part1 = parts[0].trimEnd()
           const part2 = (parts[1] || '').trimStart()
-          const baseY = base(ly + 1.75 + lh(FS.label) + li * lh(FS.body), FS.body)
+          const baseY = base(ly + 1.25 + lh(FS.label) + li * lh(FS.body), FS.body)
           const p1w   = doc.getTextWidth(part1)
           // Arrow geometry: a short horizontal line + a small arrowhead, vertically centered on text cap-height
           const arrowGap  = 1.2       // gap between text and arrow shaft
@@ -844,12 +983,12 @@ function renderQuote(
           doc.text(part1, fx, baseY)
           if (part2) doc.text(part2, ax + arrowLen + arrowGap, baseY)
         } else {
-          doc.text(line, fx, base(ly + 1.75 + lh(FS.label) + li * lh(FS.body), FS.body))
+          doc.text(line, fx, base(ly + 1.25 + lh(FS.label) + li * lh(FS.body), FS.body))
         }
       })
 
       // Secondary line: regular, MUTED — slot always reserved (empty string still occupies height)
-      const secY = ly + 1.75 + lh(FS.label) + maxPrimaryLines * lh(FS.body)
+      const secY = ly + 1.25 + lh(FS.label) + maxPrimaryLines * lh(FS.body)
       font(FS.body, 'normal', MUTED)
       if (f.secondary) doc.text(f.secondary, fx, base(secY, FS.body))
     })
@@ -869,7 +1008,7 @@ function renderQuote(
         fieldGroup(
           'Personal',
           [
-            { label: 'Full name', value: holderName, full: true },
+            { label: 'Full name', value: holderName },
             { label: 'Date of birth', value: fmtDate(holder.dateOfBirth) },
             { label: 'Gender', value: holder.gender === 'M' ? 'Male' : holder.gender === 'F' ? 'Female' : '' },
           ],
@@ -882,7 +1021,7 @@ function renderQuote(
           [
             { label: 'Mobile', value: formatPhone(holder.mobileNumber) },
             { label: 'Email', value: clean(holder.email || '') },
-            { label: 'Address', value: formatAddress(holder.address), full: true },
+            { label: 'Address', value: formatAddress(holder.address).join(', '), full: true },
           ],
           false,
           ix,
@@ -1047,55 +1186,21 @@ function renderQuote(
     )
   })
 
-  // ---------- PAGE 2: benefits, information, resume ----------
+  // ---------- Benefits, information, resume (flows straight on — no forced page break) ----------
   const groups = buildBenefitGroups(mainBenefits ?? [], addonBenefits ?? [], limitsUnavailable)
-
-  if (!measuring && doc.getNumberOfPages() === 1 && y > TOP + 1) {
-    doc.addPage()
-    y = TOP
-  }
 
   if (groups.length > 0) {
     card('Benefits Summary', () => {
-      const limitW = 72
-      const w = [innerW - limitW, limitW]
-      const hh = lh(FS.label) + CELL_PAD * 2
-      ensure(hh + 2 * (lh(FS.body) + CELL_PAD * 2))
-      font(FS.label, 'bold', MUTED)
-      doc.text('BENEFIT', innerX + 1, base(y + CELL_PAD, FS.label))
-      doc.text('COVERAGE LIMIT', innerX + innerW - 1, base(y + CELL_PAD, FS.label), { align: 'right' })
-      y += hh
-      stroke(HEAD_RULE, 0.26)
-      doc.line(innerX, y, innerX + innerW, y)
-      groups.forEach((g) => {
-        const headH = lh(FS.body) + CELL_PAD * 2 + 0.8
-        ensure(headH + lh(FS.body) + CELL_PAD * 2)
-        font(FS.body, 'bold', INK_GREEN)
-        doc.text(g.label, innerX + 1, base(y + CELL_PAD + 0.8, FS.body))
-        y += headH
-        g.rows.forEach((r, i) => {
-          const nameLines = wrap(r.name, w[0] - 6, FS.body)
-          const limitLines = wrap(r.limit, w[1] - 2, FS.body, 'bold')
-          const h = Math.max(nameLines.length, limitLines.length) * lh(FS.body) + CELL_PAD * 2
-          ensure(h)
-          font(FS.body, 'normal', INK)
-          doc.text(nameLines, innerX + 5, base(y + CELL_PAD, FS.body))
-          font(FS.body, 'bold', INK)
-          doc.text(limitLines, innerX + innerW - 1, base(y + CELL_PAD, FS.body), { align: 'right' })
-          y += h
-          if (i < g.rows.length - 1) {
-            stroke(DIVIDER, 0.26)
-            doc.line(innerX + 5, y, innerX + innerW, y)
-          }
-        })
-        stroke(HEAD_RULE, 0.26)
-        doc.line(innerX, y, innerX + innerW, y)
-      })
+      const blocks = groups.map((g) => ({ label: g.label, rows: g.rows.map((r) => ({ name: r.name, limit: r.limit })) }))
+      const h = layoutBenefitColumns(doc, blocks, { x: innerX, y, w: innerW, draw: false })
+      ensure(h)
+      layoutBenefitColumns(doc, blocks, { x: innerX, y, w: innerW, draw: true })
+      y += h
     })
   } else logError('No benefits available for this plan; Benefits Summary omitted')
 
   card('Important Information', () => {
-    const gutter = 8
+    const gutter = 6
     const colW = (innerW - gutter) / 2
     const exclusions = [
       'Pre-existing medical conditions, unless expressly covered by the plan.',
@@ -1111,50 +1216,50 @@ function renderQuote(
     const colLines = (items: string[]) => items.map((t) => wrap(t, colW - 4, FS.body))
     const ex = colLines(exclusions)
     const cl = colLines(claims)
-    const count = (l: string[][]) => l.reduce((s, a) => s + a.length, 0) * lh(FS.body) + l.length * 1
-    const colsH = lh(FS.label) + 1 + Math.max(count(ex), count(cl))
+    const count = (l: string[][]) => l.reduce((s, a) => s + a.length, 0) * lh(FS.body) + l.length * 0.6
+    const colsH = lh(FS.label) + 0.8 + Math.max(count(ex), count(cl))
 
-    const qrSize = 24
-    const textW = innerW - qrSize - 8
+    const qrSize = 20
+    const textW = innerW - qrSize - 6
     const contactLines = wrap(`Emergency & support: ${SUPPORT_PHONE}  \u00b7  ${SUPPORT_EMAIL}`, textW, FS.body, 'bold')
     const lead = wrap('Scan the QR code or open the link to review this proposal and pay online:', textW, FS.body)
     const linkLines = wrap(resumeUrl, textW, FS.body)
     const refLines = wrap(`Proposal number: ${proposalNo}`, textW, FS.body, 'bold')
-    const textH = [contactLines, lead, linkLines, refLines].reduce((s, l) => s + l.length * lh(FS.body), 0) + 3
+    const textH = [contactLines, lead, linkLines, refLines].reduce((s, l) => s + l.length * lh(FS.body), 0) + 2
     const ctaH = Math.max(qrSize, textH)
     const noteLines = wrap(
       'Exclusions shown are a summary. The insurer\u2019s policy wording lists all exclusions and prevails. The insurer\u2019s own assistance line is printed on your policy documents once issued.',
       innerW,
       FS.min
     )
-    const h = colsH + 3 + 3 + ctaH + 2 + noteLines.length * lh(FS.min)
+    const h = colsH + 2 + 2 + ctaH + 1.5 + noteLines.length * lh(FS.min)
     ensure(h)
 
     const drawCol = (label: string, lines: string[][], x: number) => {
       font(FS.label, 'bold', MUTED)
       doc.text(label, x, base(y, FS.label))
-      let cy = y + lh(FS.label) + 1
+      let cy = y + lh(FS.label) + 0.8
       lines.forEach((l) => {
         font(FS.body, 'normal', INK)
         doc.text('\u2022', x, base(cy, FS.body))
         doc.text(l, x + 4, base(cy, FS.body))
-        cy += l.length * lh(FS.body) + 1
+        cy += l.length * lh(FS.body) + 0.6
       })
     }
     drawCol('KEY EXCLUSIONS (SUMMARY)', ex, innerX)
     drawCol('HOW TO CLAIM', cl, innerX + colW + gutter)
 
-    let cy = y + colsH + 3
+    let cy = y + colsH + 2
     stroke(DIVIDER, 0.26)
     doc.line(innerX, cy, innerX + innerW, cy)
-    cy += 3
-    font(FS.body, 'bold', INK_GREEN)
+    cy += 2
+    font(FS.body, 'bold', HEAD)
     doc.text(contactLines, innerX, base(cy, FS.body))
     let ty = cy + contactLines.length * lh(FS.body) + 1
     font(FS.body, 'normal', INK)
     doc.text(lead, innerX, base(ty, FS.body))
     ty += lead.length * lh(FS.body)
-    font(FS.body, 'normal', INK_GREEN)
+    font(FS.body, 'normal', INK)
     linkLines.forEach((l, i) => {
       if (!measuring) doc.textWithLink(l, innerX, base(ty + i * lh(FS.body), FS.body), { url: resumeUrl })
     })
@@ -1162,7 +1267,7 @@ function renderQuote(
     font(FS.body, 'bold', INK)
     doc.text(refLines, innerX, base(ty, FS.body))
     doc.addImage(qr, 'PNG', innerX + innerW - qrSize, cy, qrSize, qrSize, 'qr')
-    cy += ctaH + 2
+    cy += ctaH + 1.5
     font(FS.min, 'normal', MUTED)
     doc.text(noteLines, innerX, base(cy, FS.min))
     y += h
@@ -1173,8 +1278,8 @@ function renderQuote(
   const setSize = total - firstPage + 1
   for (let i = firstPage; i <= total; i++) {
     doc.setPage(i)
-    const top = pageHeight - FOOTER_SPACE + 6
-    stroke(BRAND, 0.5)
+    const top = pageHeight - FOOTER_SPACE + FOOTER_OFFSET
+    stroke(RULE, 0.4)
     doc.line(MARGIN, top, MARGIN + W, top)
     const lines = wrap(DISCLAIMER, W, FS.min)
     font(FS.min, 'normal', MUTED)

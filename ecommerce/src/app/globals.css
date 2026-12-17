@@ -3058,6 +3058,31 @@ input.ui-number-field::-webkit-inner-spin-button {
 @media (width>=1024px){.travel-results{padding-inline:32px}}
 .issued-confirmation .issued-eyebrow{margin:0}
 
+/* ── One policy per traveller (N travellers = N policies) ── */
+@media (width>=768px){.issued-references--two{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.issued-insurer-docs__grid--single{grid-template-columns:1fr}
+.issued-policies{border:1px solid var(--plan-border);background:var(--plan-surface);border-radius:8px;padding:24px;margin-bottom:24px}
+.issued-policies__header{justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:16px;display:flex}
+.issued-policies__all,.issued-policy__pdf,.issued-policy__ecoc{color:#006838;border:1px solid #006838;border-radius:6px;justify-content:center;align-items:center;gap:8px;min-height:44px;padding:8px 14px;font-size:.875rem;font-weight:600;display:inline-flex;white-space:nowrap;text-decoration:none}
+.issued-policies__all:hover:not(:disabled),.issued-policy__pdf:hover:not(:disabled),.issued-policy__ecoc:hover{background:var(--plan-subtle)}
+.issued-policies__all:disabled,.issued-policy__pdf:disabled{opacity:.6}
+.issued-policies__all:focus-visible,.issued-policy__pdf:focus-visible,.issued-policy__ecoc:focus-visible,.issued-policy-tab:focus-visible{outline:2px solid #006838;outline-offset:0}
+.issued-policies__list{margin:0;padding:0;list-style:none}
+.issued-policy{border-top:1px solid var(--plan-border);grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1.2fr) 270px;align-items:center;gap:20px;padding:18px 0;display:grid}
+.issued-policy__ref{min-width:0}
+.issued-policy__actions{flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;display:flex}
+.issued-copy--inline{min-height:32px;padding:2px 0;font-size:.875rem}
+.issued-policy-tabs{flex-wrap:wrap;gap:8px;margin-bottom:20px;display:flex}
+.issued-policy-tab{color:#59645d;border:1px solid var(--plan-border);background:var(--plan-surface);border-radius:999px;min-height:44px;padding:8px 16px;font-size:.875rem;font-weight:600}
+.issued-policy-tab:hover{background:var(--plan-subtle)}
+.issued-policy-tab.is-selected{color:#fff;background:#006838;border-color:#006838}
+.dark .issued-policies__all,.dark .issued-policy__pdf,.dark .issued-policy__ecoc{color:#d0e3c8;border-color:#d0e3c8}
+.dark .issued-policies__all:focus-visible,.dark .issued-policy__pdf:focus-visible,.dark .issued-policy__ecoc:focus-visible,.dark .issued-policy-tab:focus-visible{outline-color:#d0e3c8}
+.dark .issued-policy-tab{color:#c4c7c5}
+.dark .issued-policy-tab.is-selected{color:#fff;background:#006838;border-color:#006838}
+@media (width<=900px){.issued-policy{grid-template-columns:1fr 1fr}.issued-policy__who,.issued-policy__actions{grid-column:1/-1}.issued-policy__actions{justify-content:flex-start}}
+@media (width<=640px){.issued-policies{padding:16px}.issued-policies__header{flex-direction:column}.issued-policies__all{width:100%}.issued-policy{grid-template-columns:1fr}.issued-policy__pdf{flex:1}}
+
 /* ── Insurer documents ── */
 .issued-insurer-docs{border:1px solid var(--plan-border);background:var(--plan-surface);border-radius:8px;padding:20px 24px;margin-block:0 0}
 .issued-insurer-docs__header{margin-bottom:16px}

@@ -85,10 +85,15 @@ export function TravellerList({
                  *   Row 2 (order 3–4): date field (flex-1)           |  Lead/Make lead (w-[96px])
                  *   Row 3 (order 5):   full-width notice
                  *
-                 * Desktop (sm+): 5-column grid unchanged
+                 * sm–lg: 5-column grid
                  *   [76px | date | age-group pill | lead button | X]
+                 *
+                 * lg+:    4-column grid — the age-group pill moves inside the date
+                 *   field (BirthDateField `badge`, same treatment as the trip-days
+                 *   badge inside the travel dates field)
+                 *   [76px | date + age badge | lead button | X]
                  */}
-                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 py-3 sm:grid-cols-[76px_minmax(0,1fr)_128px_104px_44px] sm:gap-x-3 sm:gap-y-2">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 py-3 sm:grid-cols-[76px_minmax(0,1fr)_128px_104px_44px] sm:gap-x-3 sm:gap-y-2 lg:grid-cols-[76px_minmax(0,1fr)_104px_44px]">
 
                   {/* ── Row 1 mobile: label (full width) ── */}
                   <div className="order-1 col-span-2 flex min-w-0 items-baseline gap-x-3 sm:col-span-1">
@@ -106,7 +111,7 @@ export function TravellerList({
                   </div>
 
                   {/* ── Row 2 mobile: date field | Lead | X ── */}
-                  {/* Birth date */}
+                  {/* Birth date — lg+ carries the Adult/Child age badge inline */}
                   <div className="order-2 min-w-0 sm:order-2 sm:col-span-1">
                     <label htmlFor={dobInputId} className="sr-only">
                       Traveller {displayNo} birth date
@@ -118,6 +123,17 @@ export function TravellerList({
                       error={Boolean(dobError)}
                       describedBy={dobError ? dobErrorId : undefined}
                       className="mt-0"
+                      badge={
+                        traveller.dateOfBirth ? (
+                          <span
+                            aria-label={`Traveller ${displayNo} age group: ${derivedGroup}${age !== null ? `, ${age} years old` : ''}`}
+                            className="rounded-full bg-[#d0e3c8] px-2.5 py-0.5 text-xs font-semibold text-[#006838] dark:bg-[#1a3d28] dark:text-[#d0e3c8]"
+                          >
+                            {derivedGroup === 'adult' ? 'Adult' : 'Child'}
+                            {age !== null && <span className="ml-1 font-normal opacity-75">{age} yrs</span>}
+                          </span>
+                        ) : undefined
+                      }
                     />
                   </div>
 
@@ -161,9 +177,11 @@ export function TravellerList({
                     </button>
                   </div>
 
-                  {/* Age group — desktop only (col 3, before lead+remove) */}
+                  {/* Age group — sm to lg only (col 3, before lead+remove).
+                      lg+ the pill moves into the date field badge, so the
+                      column drops out of the grid entirely. */}
                   <div
-                    className="order-4 hidden min-w-0 sm:order-3 sm:col-span-1 sm:block"
+                    className="order-4 hidden min-w-0 sm:order-3 sm:col-span-1 sm:block lg:hidden"
                     aria-live="polite"
                   >
                     {traveller.dateOfBirth ? (
@@ -186,7 +204,7 @@ export function TravellerList({
 
                   {/* Row notice: error wins over the view-only hint */}
                   {(dobError || ageGroupError || isViewOnly) && (
-                    <div className="order-6 col-span-2 sm:col-span-4 sm:col-start-2">
+                    <div className="order-6 col-span-2 sm:col-span-4 sm:col-start-2 lg:col-span-3">
                       {dobError ? (
                         <p id={dobErrorId} role="alert" className="text-xs text-red-600 dark:text-red-400">
                           {dobError}

@@ -187,4 +187,48 @@ describe('PDF generators (T7.1 & T7.2)', () => {
     })
     expect(recDoc.getNumberOfPages()).toBeGreaterThanOrEqual(1)
   })
+  it('issues one cover-notes PDF per traveller and one shared receipt (N travellers = N policies)', async () => {
+    const base = {
+      planName: 'TM CSL ASIAN',
+      insurer: 'Malayan Insurance',
+      route: 'Philippines - Japan - Philippines',
+      dates: '24 Dec - 31 Dec 2026',
+      duration: '8 days',
+      groups: [],
+      payment: { reference: 'NUXKMD1', total: 816, paidAt: '17 Dec 2026', method: 'GCash' },
+    }
+    const policies = [
+      { policyNo: 'P001', proposalNo: 'MIC-1', name: 'Steve Dela Cruz', premium: 408 },
+      { policyNo: 'P002', proposalNo: 'MIC-2', name: 'Ana Dela Cruz', premium: 408 },
+    ]
+
+    const covDocs = await Promise.all(
+      policies.map((p) =>
+        buildCoverageSummaryDoc({
+          ...base,
+          policyNo: p.policyNo,
+          proposalNo: p.proposalNo,
+          travellers: [{ name: p.name, ageGroup: 'Adult', certificateNumber: null }],
+          recipient: p.name,
+          premium: p.premium,
+        })
+      )
+    )
+    expect(covDocs).toHaveLength(2)
+    covDocs.forEach((d) => expect(d.getNumberOfPages()).toBeGreaterThanOrEqual(1))
+
+    const receipt = await buildReceiptDoc({
+      ...base,
+      policyNo: 'P001',
+      proposalNo: 'MIC-1',
+      proposalNos: ['MIC-1', 'MIC-2'],
+      travellers: '2 travellers',
+      recipient: 'Steve Dela Cruz',
+      group: {
+        policies: policies.map((p) => ({ policyNo: p.policyNo, premium: p.premium, travellerName: p.name })),
+        total: 816,
+      },
+    })
+    expect(receipt.getNumberOfPages()).toBeGreaterThanOrEqual(1)
+  })
 })
