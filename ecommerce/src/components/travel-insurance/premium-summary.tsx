@@ -70,14 +70,16 @@ export function PremiumSummary({
   const leftOutIndices = useMemo(() => getLeftOutTravellerIndices(plan), [plan])
 
   const displayTravellers = useMemo(() => {
-    if (!isPostFullQuote || leftOutIndices.size === 0) return travellers
+    if (leftOutIndices.size === 0) return travellers
     const covered = travellers.filter((t) => !leftOutIndices.has(t.index))
-    return covered.length > 0 ? covered : travellers
-  }, [isPostFullQuote, leftOutIndices, travellers])
+    if (covered.length === 0) return travellers
+    const hasCoveredLead = covered.some((t) => t.isLead)
+    return hasCoveredLead ? covered : covered.map((t, idx) => ({ ...t, isLead: idx === 0 }))
+  }, [leftOutIndices, travellers])
 
   const displayRows = useMemo(
-    () => (isPostFullQuote ? vm.rows.filter((r) => r.isInsurable) : vm.rows),
-    [isPostFullQuote, vm.rows]
+    () => vm.rows.filter((r) => r.isInsurable),
+    [vm.rows]
   )
 
   const carrierCode = carrierCodeForInsurer({ code: plan.InsurerCode || '' })
@@ -114,7 +116,7 @@ export function PremiumSummary({
   }, [isPostFullQuote, fullQuoteTotal, cardTotal])
 
   const policyPill =
-    isPostFullQuote && coveredCount === 1
+    coveredCount === 1
       ? '1 policy'
       : vm.policyPill ??
         (isOona && coveredCount >= 2

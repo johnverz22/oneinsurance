@@ -3,13 +3,13 @@
 import { useState, useRef, useEffect, useMemo, useSyncExternalStore, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { addDays, parseISO } from 'date-fns'
-import { ArrowRight, Minus, Plus } from 'lucide-react'
+import { ArrowRight, Info, Minus, Plus } from 'lucide-react'
 import { TripDateRangeField } from '@/components/travel-insurance/trip-date-range-field'
 import { BirthDateField } from '@/components/travel-insurance/birth-date-field'
 import { TermsAndConditionsModal } from '@/components/travel-insurance/terms-and-conditions-modal'
 import { TripSummaryModal } from '@/components/travel-insurance/trip-summary-modal'
 import { QuoteCoverPanel } from '@/components/travel-insurance/quote-cover-panel'
-import { TravellerTable } from '@/components/travel-insurance/traveller-table'
+import { TravellerList } from '@/components/travel-insurance/traveller-list'
 import { idFilesStore, useFullQuoteResponseStore, useTravelInsuranceStore } from '@/store/travel-insurance-store'
 import { TravelCoverageMap } from '@/constants/travel-coverage'
 import { getNormalizedTravelCoverages } from '@/utils/travel-coverages-helpers'
@@ -20,7 +20,7 @@ import {
 import { travelInsuranceSchema } from '@/types/travel-insurance/travel-insurance-request'
 import type { AgeGroup, PartyType, TravellerEntry } from '@/types/travel-insurance/travellers'
 import { TRAVEL_MULTI_TRAVELLER } from '@/lib/feature-flags'
-import { deriveAgeGroup, toLocalIsoDate } from '@/utils/travel/age'
+import { ageOn, deriveAgeGroup, toLocalIsoDate } from '@/utils/travel/age'
 import { validateTravellerAgeGroups } from '@/utils/travel/age-group-check'
 import { travelInsuranceSchemaToInitCompareQuote } from '@/utils/mappers/travel-insurance/init-compare-quote'
 import {
@@ -63,7 +63,7 @@ function AgeWarningPanel({ warnings }: { warnings: string[] }) {
     <div
       role="status"
       aria-live="polite"
-      className="mt-3 tt-mount rounded-lg border border-[var(--warn-border)] bg-[var(--warn-surface)]"
+      className="mt-3 tt-mount rounded-lg border border-[var(--warn-border)] bg-[var(--warn-bg)]"
     >
       <ul className="divide-y divide-[var(--warn-border)]">
         {warnings.map((w) => {
@@ -268,7 +268,6 @@ function TripDetailsFormInner({
   )
 
   const todayStr = useMemo(() => toLocalIsoDate(new Date()), [])
-  const yesterdayStr = useMemo(() => toLocalIsoDate(addDays(new Date(), -1)), [])
 
   const defaultDepartureStr = useMemo(() => {
     if (
@@ -448,13 +447,13 @@ function TripDetailsFormInner({
   }
 
   const [ageWarnings, setAgeWarnings] = useState<string[]>([])
+  // Backend age check result. null = not checked (yet), so the client age band is used meanwhile.
+  const [viewOnlyRows, setViewOnlyRows] = useState<number[] | null>(null)
 
-  // Step 7: debounced age-group check for all travellers on the landing page
+  // Step 7: debounced age-group check for all travellers (landing page and modify-search modal)
   useEffect(() => {
-    if (variant === 'modal') {
-      setAgeWarnings([])
-      return
-    }
+    // Stale results must not label the wrong row while the next check is pending
+    setViewOnlyRows(null)
     // Wait until every traveller has a DOB and the core trip fields are set
     const allDobsFilled = travellers.every((t) => Boolean(t.dateOfBirth))
     if (!allDobsFilled || !departure || !returnDate || countryCodes.length === 0) {
@@ -485,6 +484,7 @@ function TripDetailsFormInner({
         const outcome = await validateTravellerAgeGroups(compareReq, controller.signal)
         if (!controller.signal.aborted) {
           setAgeWarnings(outcome.warnings)
+          setViewOnlyRows(outcome.checked ? (outcome.viewOnlyRows ?? []) : null)
           if (!outcome.canProceed) {
             setFieldErrors((prev) => ({ ...prev, ...outcome.rowErrors }))
           } else {
@@ -508,7 +508,6 @@ function TripDetailsFormInner({
       controller.abort()
     }
   }, [
-    variant,
     travellers,
     partyType,
     tripType,
@@ -521,6 +520,25 @@ function TripDetailsFormInner({
     reviewed,
     agentCode,
   ])
+
+  // Backend rows follow the request order (lead first); map them back to the on-screen rows.
+  const viewOnlyIds = useMemo(() => {
+    if (viewOnlyRows === null) {
+      // Not checked yet (or the check was skipped): fall back to the insured age band
+      return new Set(
+        travellers
+          .filter((t) => {
+            const age = ageOn(t.dateOfBirth, departure)
+            return age !== null && (age < 1 || age > 75)
+          })
+          .map((t) => t.id)
+      )
+    }
+    const requestOrder = normalizeTravellerOrder(travellers)
+    return new Set(
+      viewOnlyRows.map((i) => requestOrder[i]?.id).filter((id): id is string => Boolean(id))
+    )
+  }, [viewOnlyRows, travellers, departure])
 
   const handleLeadChange = (index: number) => {
     setPartyNotice('')
@@ -644,6 +662,7 @@ function TripDetailsFormInner({
     const compareReq = travelInsuranceSchemaToInitCompareQuote(result.data, agentCode)
     const ageOutcome = await validateTravellerAgeGroups(compareReq)
     setAgeWarnings(ageOutcome.warnings)
+    setViewOnlyRows(ageOutcome.checked ? (ageOutcome.viewOnlyRows ?? []) : null)
     if (!ageOutcome.canProceed) {
       setIsSubmitting(false)
       setFieldErrors(ageOutcome.rowErrors)
@@ -1031,11 +1050,16 @@ function TripDetailsFormInner({
                     describedBy={fieldErrors['travellers.0.dateOfBirth'] ? 'trip-birth-error' : undefined}
                     required
                   />
-                  {fieldErrors['travellers.0.dateOfBirth'] && (
+                  {fieldErrors['travellers.0.dateOfBirth'] ? (
                     <p id="trip-birth-error" className="mt-1 text-xs text-red-600 dark:text-red-400" role="alert">
                       {fieldErrors['travellers.0.dateOfBirth']}
                     </p>
-                  )}
+                  ) : travellers[0] && viewOnlyIds.has(travellers[0].id) ? (
+                    <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-[var(--warn-text)]">
+                      <Info className="size-3.5 shrink-0" aria-hidden="true" />
+                      Some plans may be view only
+                    </p>
+                  ) : null}
                 </div>
               ) : TRAVEL_MULTI_TRAVELLER ? (
                 <div className="min-w-0 flex-1">
@@ -1065,24 +1089,22 @@ function TripDetailsFormInner({
               </p>
             )}
 
-            {/* Multi-traveller table — modal and landing page variants */}
+            {/* Traveller birth dates — continues the trip fields above (landing page and modal) */}
             {travellers.length > 1 && (
-              <div className="mt-4">
-                <TravellerTable
-                  travellers={travellers}
-                  partyType={partyType}
-                  departureIso={departure}
-                  yesterdayIso={yesterdayStr}
-                  fieldErrors={fieldErrors}
-                  onChangeDob={handleTravellerDobChange}
-                  onChangeLead={handleLeadChange}
-                  onAdd={handleAddTraveller}
-                  onRemove={handleRemoveTraveller}
-                />
-              </div>
+              <TravellerList
+                travellers={travellers}
+                partyType={partyType}
+                departureIso={departure}
+                fieldErrors={fieldErrors}
+                viewOnlyIds={viewOnlyIds}
+                onChangeDob={handleTravellerDobChange}
+                onChangeLead={handleLeadChange}
+                onAdd={handleAddTraveller}
+                onRemove={handleRemoveTraveller}
+              />
             )}
 
-            {/* Age warnings — rendered below the table so they don't push it down */}
+            {/* Age warnings — rendered below the traveller list */}
             {ageWarnings.length > 0 && (
               <AgeWarningPanel warnings={ageWarnings} />
             )}
@@ -1196,7 +1218,7 @@ function TripDetailsFormInner({
         aria-label="Get a travel insurance quote"
         className="scroll-mt-20 bg-[#006838] px-5 py-8 sm:px-8 sm:py-12 lg:py-16 min-h-[calc(100dvh-5rem)] flex items-center"
       >
-        <div className="mx-auto w-full flex max-w-7xl flex-col overflow-hidden rounded-xl bg-[var(--card)] shadow-xl lg:flex-row">
+        <div className="mx-auto w-full flex max-w-7xl flex-col overflow-clip rounded-xl bg-[var(--card)] shadow-xl lg:flex-row">
           <QuoteCoverPanel />
           <div className="min-w-0 flex-1">{formBody}</div>
         </div>

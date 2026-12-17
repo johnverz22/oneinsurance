@@ -346,3 +346,40 @@ describe('interpretAgeGroupValidation (Step 7)', () => {
     expect(res.warnings).toEqual([])
   })
 })
+
+describe('interpretAgeGroupValidation viewOnlyRows', () => {
+  it('flags only the rows an insurer will not cover', () => {
+    const res = interpretAgeGroupValidation(
+      200,
+      {
+        success: true,
+        data: {
+          insurers: ['MIC', 'OONA'],
+          insurable_by: ['OONA'],
+          travellers: [
+            { index: 0, age: 30, insurable_by: ['MIC', 'OONA'] },
+            { index: 1, age: 80, insurable_by: ['OONA'] },
+          ],
+        },
+      },
+      'individual'
+    )
+
+    expect(res.checked).toBe(true)
+    expect(res.canProceed).toBe(true)
+    expect(res.viewOnlyRows).toEqual([1])
+  })
+
+  it('returns no view-only rows when every insurer covers every traveller', () => {
+    const res = interpretAgeGroupValidation(200, {
+      success: true,
+      data: {
+        insurers: ['MIC', 'OONA'],
+        insurable_by: ['MIC', 'OONA'],
+        travellers: [{ index: 0, age: 30, insurable_by: ['MIC', 'OONA'] }],
+      },
+    })
+
+    expect(res.viewOnlyRows).toEqual([])
+  })
+})

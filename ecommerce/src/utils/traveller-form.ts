@@ -82,7 +82,8 @@ export function validateTravellers(
   rules: TravellerFieldRules = DEFAULT_TRAVELLER_FIELD_RULES,
   canonicalDobs?: readonly string[],
   departureIso?: string,
-  leftOutIndices?: ReadonlySet<number>
+  leftOutIndices?: ReadonlySet<number>,
+  requiredEmailIndex = 0
 ): Record<string, string> {
   const errors: Record<string, string> = {}
   const add = (key: string, message: string) => {
@@ -94,13 +95,12 @@ export function validateTravellers(
     for (const issue of result.error.issues) {
       const path = issue.path.map(String)
       const idx = Number(path[0])
-      // Left-out travellers need only date_of_birth, is_principal_applicant,
-      // and (for the lead at index 0) email.
-      if (leftOutIndices?.has(idx) && !(idx === 0 && path[1] === 'email')) {
+      // Left-out travellers are excluded on /quote and sent in short form.
+      if (leftOutIndices?.has(idx)) {
         continue
       }
-      // Non-lead travellers (index > 0) may omit email; lead email is required.
-      if (path[1] === 'email' && idx > 0 && !travellers[idx]?.email?.trim()) {
+      // Only the effective lead requires an email; other covered travellers may omit it.
+      if (path[1] === 'email' && idx !== requiredEmailIndex && !travellers[idx]?.email?.trim()) {
         continue
       }
       const isBeneficiaryGroup = path[1] === 'beneficiary' && (path.length === 2 || path[2] === 'name')
@@ -111,14 +111,14 @@ export function validateTravellers(
   const isSingleTraveller = travellers.length === 1
 
   travellers.forEach((t, i) => {
-    const isLeftOut = leftOutIndices?.has(i) ?? false
+    if (leftOutIndices?.has(i)) return
 
     // Date of birth: must be set, valid, and match canonical search DOB if provided
     if (!(t.dateOfBirth instanceof Date) || isNaN(t.dateOfBirth.getTime())) {
       add(`${i}.dateOfBirth`, 'Date of birth is required')
     } else if (canonicalDobs?.[i] && toLocalIsoDate(t.dateOfBirth) !== canonicalDobs[i]) {
       add(`${i}.dateOfBirth`, 'Birth date does not match your search')
-    } else if (isSingleTraveller && departureIso && !isLeftOut) {
+    } else if (isSingleTraveller && departureIso) {
       // A single-traveller policy must be for an adult (≥ 18 on departure).
       // Step 1 normally prevents this, but guard here as a fallback.
       const age = ageOn(toLocalIsoDate(t.dateOfBirth), departureIso)
@@ -129,8 +129,6 @@ export function validateTravellers(
         )
       }
     }
-
-    if (isLeftOut) return
 
     // Gender must be explicitly selected
     if (!t.gender) add(`${i}.gender`, 'Gender is required')

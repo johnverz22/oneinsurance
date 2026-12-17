@@ -6,24 +6,26 @@ const HIGHLIGHTS = [
   { icon: Users, label: 'Who’s traveling' },
 ] as const
 
+/**
+ * The cover image lives in its own layer that never changes size: on desktop it is
+ * pinned (sticky) at viewport height inside the panel, so when the form grows
+ * (extra travellers) the panel just reveals more of the same image instead of
+ * rescaling it. The parent wrapper must use overflow-clip (not overflow-hidden),
+ * otherwise sticky has no effect.
+ */
 export function QuoteCoverPanel() {
   return (
     <aside
       aria-label="Get a travel insurance quote"
-      className="relative flex h-[140px] w-full shrink-0 flex-col justify-between overflow-hidden bg-[#0a2618] text-white transition-[height] duration-300 ease-out sm:h-[200px] lg:h-auto lg:w-[420px]"
-      style={{
-        backgroundImage: 'url(/images/travel-insurance/quote-cover.webp)',
-        backgroundSize: 'cover',
-        backgroundPosition: '50% 30%',
-        backgroundRepeat: 'no-repeat',
-      }}
+      className="relative isolate flex h-[140px] w-full shrink-0 flex-col overflow-clip bg-[#0a2618] text-white sm:h-[200px] lg:h-auto lg:w-[420px]"
     >
-      <div
-        aria-hidden="true"
-        className="absolute inset-0 bg-gradient-to-b from-[#0a2618]/80 via-[#0a2618]/55 to-[#0a2618]/85"
-      />
+      <div aria-hidden="true" className="absolute inset-0">
+        <div className="h-full bg-[url('/images/travel-insurance/quote-cover.webp')] bg-cover bg-[position:50%_30%] bg-no-repeat lg:sticky lg:top-0 lg:h-dvh">
+          <div className="size-full bg-gradient-to-b from-[#0a2618]/80 via-[#0a2618]/55 to-[#0a2618]/85" />
+        </div>
+      </div>
 
-      <div className="relative z-10 flex h-full flex-col justify-between p-5 sm:p-7 lg:p-9">
+      <div className="relative z-10 flex flex-1 flex-col justify-between p-5 sm:p-7 lg:p-9">
         <div>
           <h2 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
             Get a quote

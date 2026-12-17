@@ -15,7 +15,7 @@ import {
   useFullQuoteResponseStore,
   useTravelInsuranceStore,
 } from '@/store/travel-insurance-store'
-import { selectCoveredCounts, selectTravellerViews } from '@/store/travel-selectors'
+import { selectCoveredCounts, selectCoveredTravellerViews, selectTravellerViews } from '@/store/travel-selectors'
 import { sortByDisplayIndex } from '@/utils/travel/travellers'
 import { getLeftOutTravellerIndices } from '@/utils/travel/plan-view-model'
 import { useFullQuoteRequest } from '@/app/data/mutations/full-quote-request'
@@ -131,19 +131,29 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
     () => selectTravellerViews({ travelDetails }),
     [travelDetails]
   )
-  const displayTravellerViews = useMemo(
-    () => sortByDisplayIndex(travellerViews),
-    [travellerViews]
-  )
   const leftOutIndices = useMemo(
     () => getLeftOutTravellerIndices(plan),
     [plan]
   )
+  const coveredTravellerViews = useMemo(
+    () => selectCoveredTravellerViews({ travelDetails, coverageOption }),
+    [travelDetails, coverageOption]
+  )
+  const displayCoveredViews = useMemo(
+    () => sortByDisplayIndex(coveredTravellerViews),
+    [coveredTravellerViews]
+  )
+  const coveredLeadView = useMemo(
+    () => coveredTravellerViews.find((tv) => tv.isLead) ?? coveredTravellerViews[0],
+    [coveredTravellerViews]
+  )
+  const coveredLeadIdx = coveredLeadView?.index ?? 0
   const counts = useMemo(
     () => selectCoveredCounts({ travelDetails, coverageOption }),
     [travelDetails, coverageOption]
   )
   const total = travellerViews.length
+  const coveredTotal = coveredTravellerViews.length
   const canonicalDobs = useMemo(
     () => travellerViews.map((tv) => tv.dateOfBirth),
     [travellerViews]
@@ -161,18 +171,14 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
         isPrincipalApplicant: i === 0,
         displayIndex: tv.displayIndex,
         selectedAddons: Array.isArray(base.selectedAddons) ? base.selectedAddons : [],
-        idFrontUploaded: matchesCanonical ? !!idFilesStore.get(i)?.frontId : false,
-        idBackUploaded: matchesCanonical ? !!idFilesStore.get(i)?.backId : false,
+        idFrontUploaded: matchesCanonical && !leftOutIndices.has(i) ? !!idFilesStore.get(i)?.frontId : false,
+        idBackUploaded: matchesCanonical && !leftOutIndices.has(i) ? !!idFilesStore.get(i)?.backId : false,
       }
     })
   )
-  const [openIdx, setOpenIdx] = useState<Set<number>>(() => {
-    const first = displayTravellerViews[0]?.index ?? 0
-    const firstCovered = displayTravellerViews.find((tv) => !leftOutIndices.has(tv.index))?.index
-    const initial = new Set<number>([firstCovered ?? first])
-    if (leftOutIndices.has(0)) initial.add(0)
-    return initial
-  })
+  const [openIdx, setOpenIdx] = useState<Set<number>>(
+    () => new Set([displayCoveredViews[0]?.index ?? coveredLeadIdx])
+  )
   const [attempted, setAttempted] = useState(false)
   const [agreementOpen, setAgreementOpen] = useState(false)
   const [editTravellersOpen, setEditTravellersOpen] = useState(false)
@@ -219,8 +225,8 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
 
   /* Auto-expand next traveller when current completes */
   const clientErrors = useMemo(
-    () => validateTravellers(travellers, fieldRules, canonicalDobs, departureIso, leftOutIndices),
-    [travellers, fieldRules, canonicalDobs, departureIso, leftOutIndices]
+    () => validateTravellers(travellers, fieldRules, canonicalDobs, departureIso, leftOutIndices, coveredLeadIdx),
+    [travellers, fieldRules, canonicalDobs, departureIso, leftOutIndices, coveredLeadIdx]
   )
   const errors = useMemo(
     () => ({ ...serverErrors, ...clientErrors }),
@@ -239,25 +245,21 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
       })
       setTravellers((prev) => {
         const next = prev.map((p, j) => (j === i ? update(p) : p))
-        // Auto-expand next traveller if this one just became error-free
+        // Auto-expand next covered traveller if this one just became error-free
         const wasComplete =
-          !Object.keys(validateTravellers(prev, fieldRules, canonicalDobs, departureIso, leftOutIndices)).some((k) => k.startsWith(`${i}.`))
+          !Object.keys(validateTravellers(prev, fieldRules, canonicalDobs, departureIso, leftOutIndices, coveredLeadIdx)).some((k) => k.startsWith(`${i}.`))
         const isNowComplete =
-          !Object.keys(validateTravellers(next, fieldRules, canonicalDobs, departureIso, leftOutIndices)).some((k) => k.startsWith(`${i}.`))
-        const displayPos = displayTravellerViews.findIndex((tv) => tv.index === i)
+          !Object.keys(validateTravellers(next, fieldRules, canonicalDobs, departureIso, leftOutIndices, coveredLeadIdx)).some((k) => k.startsWith(`${i}.`))
+        const displayPos = displayCoveredViews.findIndex((tv) => tv.index === i)
         const nextIdx =
-          displayPos >= 0
-            ? displayTravellerViews
-                .slice(displayPos + 1)
-                .find((tv) => !leftOutIndices.has(tv.index) || tv.index === 0)?.index
-            : undefined
+          displayPos >= 0 ? displayCoveredViews[displayPos + 1]?.index : undefined
         if (!wasComplete && isNowComplete && nextIdx !== undefined) {
           setOpenIdx((s) => new Set([...s, nextIdx]))
         }
         return next
       })
     },
-    [displayTravellerViews, fieldRules, canonicalDobs, departureIso, leftOutIndices]
+    [displayCoveredViews, fieldRules, canonicalDobs, departureIso, leftOutIndices, coveredLeadIdx]
   )
 
   const provider = COMPANIES.find((c) => c.carrierCode === carrierCode)
@@ -456,7 +458,7 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
 
         {/* Desktop: show TripSummary inline (it manages its own floating state).
             Mobile: trip summary is shown inline as compact chip row — see below. */}
-        <TripSummary onEdit={onEditTrip} premium={formatPHP(basePremiumStr)} />
+        <TripSummary onEdit={onEditTrip} premium={formatPHP(basePremiumStr)} coveredOnly />
 
         {/* ── Mobile compact trip chip (spec E) ── */}
         <div className="sm:hidden mt-4">
@@ -466,7 +468,7 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
             className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--subtle)] px-3 py-2.5 text-left text-sm"
           >
             <span className="min-w-0 truncate text-[var(--text-sub)]">
-              {countryLabel(detail?.PlaceOfOrgin) || 'PH'} → {travelDetails.travelDetailList.map((d) => countryLabel(d.TravelCountry)).join(', ')} · {formatTripRange(departure, returning)} · {plural(total, 'traveller')}
+              {countryLabel(detail?.PlaceOfOrgin) || 'PH'} → {travelDetails.travelDetailList.map((d) => countryLabel(d.TravelCountry)).join(', ')} · {formatTripRange(departure, returning)} · {plural(coveredTotal, 'traveller')}
             </span>
             <span className="shrink-0 text-xs font-semibold text-[var(--primary)] dark:text-[#d0e3c8]">Modify</span>
           </button>
@@ -599,9 +601,9 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
                   <p className="mt-1.5 text-base leading-6 text-[var(--text-muted)]">
                     Enter details as shown on each traveller&apos;s ID.
                   </p>
-                  {total > 1 && (
+                  {coveredTotal > 1 && coveredLeadView && (
                     <p className="mt-1.5 text-base leading-6 text-[var(--text-muted)]">
-                      Traveller {travellerViews[0]?.displayIndex ?? 1} is the <strong className="font-semibold text-[var(--text-sub)]">Lead</strong> and policyholder for payment and policy correspondence.
+                      Traveller {coveredLeadView.displayIndex} is the <strong className="font-semibold text-[var(--text-sub)]">Lead</strong> and policyholder for payment and policy correspondence.
                     </p>
                   )}
                 </div>
@@ -614,7 +616,7 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
                 </button>
               </div>
 
-              {displayTravellerViews.map((tv) => {
+              {displayCoveredViews.map((tv) => {
                 const i = tv.index
                 const t = travellers[i]
                 if (!t) return null
@@ -623,6 +625,7 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
                     key={tv.id || i}
                     index={i}
                     displayIndex={t.displayIndex ?? tv.displayIndex}
+                    isLead={tv.isLead}
                     ageGroup={tv.ageGroup ?? 'adult'}
                     data={t}
                     errors={errors}
@@ -639,7 +642,7 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
                     }
                     onChange={(update) => handleTravellerChange(i, update)}
                     onOpenAgreement={() => setAgreementOpen(true)}
-                    principalTraveller={i > 0 && !leftOutIndices.has(0) ? travellers[0] : undefined}
+                    principalTraveller={!tv.isLead ? travellers[coveredLeadIdx] : undefined}
                     rules={fieldRules}
                     addonGroups={addonGroups}
                     onEditTravellers={handleEditTravellers}
@@ -653,7 +656,6 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
                     }
                     isSingleTraveller={total === 1}
                     departureIso={departureIso}
-                    isLeftOut={leftOutIndices.has(i)}
                   />
                 )
               })}
@@ -793,13 +795,12 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
           tripType: travelDetails.isAnnualMultiTrip ? 'Annual multi-trip' : 'Single trip',
           planType: formatPartyType(travelDetails.partyType),
         }}
-        travellers={travellers}
+        travellers={coveredTravellerViews.map((tv) => travellers[tv.index]).filter((t): t is PersonalInfoFormData => Boolean(t))}
         adults={counts.adults}
         insurer={insurer}
         planName={planName}
         addons={chosenAddonNames}
-        leftOutIndices={leftOutIndices}
-        travellerViews={travellerViews}
+        travellerViews={coveredTravellerViews}
       />
     </>
   )

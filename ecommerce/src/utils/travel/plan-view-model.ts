@@ -52,11 +52,13 @@ export interface PlanViewModel {
   addonHint: string | null
 }
 
-/** Single-line row label, e.g. "Traveller 1 · Adult". Ages and age bands are intentionally omitted. */
+/** Single-line row label, e.g. "Traveller 1 · Adult · 25 yrs". Age bands are intentionally omitted. */
 export function formatTravellerRowLabel(
-  row: Pick<PlanBreakdownRow, 'label' | 'ageGroupLabel'>
+  row: Pick<PlanBreakdownRow, 'label' | 'ageGroupLabel' | 'age'>
 ): string {
-  return `${row.label} · ${row.ageGroupLabel}`
+  return Number.isFinite(row.age)
+    ? `${row.label} · ${row.ageGroupLabel} · ${row.age} yrs`
+    : `${row.label} · ${row.ageGroupLabel}`
 }
 
 
@@ -88,7 +90,7 @@ export function buildPlanViewModel(
   // Dev-time age drift check
   if (process.env.NODE_ENV !== 'production' && Array.isArray(plan.TravellerPremiums)) {
     for (const tp of plan.TravellerPremiums) {
-      const localAge = travellers[tp.index]?.age
+      const localAge = travellers.find((t) => t.index === tp.index)?.age
       if (localAge !== null && localAge !== undefined && localAge !== tp.age) {
         console.warn(
           `[travel] Age drift for traveller ${tp.index + 1}: FE=${localAge}, BE=${tp.age}`
@@ -103,7 +105,7 @@ export function buildPlanViewModel(
   if (hasPerTravellerBreakdown && plan.TravellerPremiums) {
     const candidateRows: PlanBreakdownRow[] = [...plan.TravellerPremiums]
       .map((tp) => {
-        const view = travellers.find((t) => t.index === tp.index) ?? travellers[tp.index]
+        const view = travellers.find((t) => t.index === tp.index)
         const displayIndex = view?.displayIndex ?? tp.index + 1
         return {
           index: tp.index,

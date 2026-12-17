@@ -101,7 +101,6 @@ interface ReviewDialogProps {
   insurer: string
   planName: string
   addons: string[]
-  leftOutIndices?: ReadonlySet<number>
   travellerViews?: readonly TravellerView[]
 }
 
@@ -203,7 +202,6 @@ export function ReviewDialog({
   insurer,
   planName,
   addons,
-  leftOutIndices,
   travellerViews,
 }: ReviewDialogProps) {
   // Prevent backdrop-click dismissal while a submission is in flight
@@ -237,9 +235,12 @@ export function ReviewDialog({
         <section aria-labelledby="review-kyc-title" className="border-t border-[#dfe7df] pt-6 dark:border-[#3d4140]">
           <h3 id="review-kyc-title" className={sectionTitle}>Traveller KYC details</h3>
           <div className="mt-4 space-y-4">
-            {sortByDisplayIndex(travellers.map((t, i) => ({ t, i, displayIndex: t.displayIndex ?? i + 1 }))).map(({ t, i, displayIndex }) => {
-              const isLeftOut = leftOutIndices?.has(i) ?? false
-              const view = travellerViews?.find((tv) => tv.index === i)
+            {sortByDisplayIndex(
+              travellers.map((t, pos) => {
+                const view = travellerViews?.[pos]
+                return { t, i: view?.index ?? pos, displayIndex: t.displayIndex ?? view?.displayIndex ?? pos + 1, view }
+              })
+            ).map(({ t, i, displayIndex, view }) => {
               const ageLabel = view?.ageGroup
                 ? view.ageGroup === 'child'
                   ? 'Child'
@@ -247,22 +248,6 @@ export function ReviewDialog({
                 : i < adults
                   ? 'Adult'
                   : 'Child'
-              if (isLeftOut) {
-                return (
-                  <div key={i} className="rounded-md border border-[#dfe7df] bg-[#f1f2f0] p-4 dark:border-[#3d4140] dark:bg-[#303232]">
-                    <h4 className="font-semibold">
-                      Traveller {displayIndex} · {ageLabel} · Not covered
-                    </h4>
-                    <p className="mt-1 text-sm text-[var(--text-muted)]">
-                      Not covered by this plan — not included in the quote.
-                    </p>
-                    <dl className="mt-3 grid gap-4 text-sm sm:grid-cols-2">
-                      <Row label="Date of birth" value={t.dateOfBirth ? format(t.dateOfBirth, 'MMM d, yyyy') : ''} />
-                      {i === 0 && <Row label="Lead contact email" value={t.email} />}
-                    </dl>
-                  </div>
-                )
-              }
               const name = [t.firstName, t.middleName, t.lastName, t.suffix && t.suffix !== 'No Suffix' ? t.suffix : '']
                 .filter(Boolean)
                 .join(' ')

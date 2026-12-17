@@ -186,9 +186,9 @@ describe('full-quote mapper', () => {
         ...emptyTraveller(),
         dateOfBirth: new Date(1950, 11, 23),
         isPrincipalApplicant: true,
-        email: 'lead76@example.com',
+        email: '',
       },
-      baseTravelersInfo[0],
+      { ...baseTravelersInfo[0], email: 'covered-lead@example.com' },
       { ...baseTravelersInfo[1], dateOfBirth: new Date(1996, 1, 2) },
     ]
 
@@ -206,7 +206,7 @@ describe('full-quote mapper', () => {
     expect(req.travellers[0]).toEqual({
       is_principal_applicant: true,
       date_of_birth: '1950-12-23',
-      email: 'lead76@example.com',
+      email: 'covered-lead@example.com',
     })
     expect((req.travellers[1] as { first_name: string }).first_name).toBe('Maria')
     expect(req.travellers[1].is_principal_applicant).toBe(false)

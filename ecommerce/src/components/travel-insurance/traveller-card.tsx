@@ -75,11 +75,8 @@ interface TravellerCardProps {
   isSingleTraveller?: boolean
   /** Departure date as YYYY-MM-DD — required for child-DOB max calculation. */
   departureIso?: string
-  /**
-   * True when the selected partial Individual card excludes this traveller
-   * (`is_insurable: false`). Renders only DOB (plus email if lead).
-   */
-  isLeftOut?: boolean
+  /** Whether this traveller is the effective Lead for the quote (defaults to index === 0). */
+  isLead?: boolean
 }
 
 /* ── Small helpers ── */
@@ -112,10 +109,10 @@ export function TravellerCard({
   onScanningChange,
   isSingleTraveller = false,
   departureIso,
-  isLeftOut = false,
+  isLead: isLeadProp,
 }: TravellerCardProps) {
   const prefix = `traveller-${index}`
-  const isLead = index === 0
+  const isLead = isLeadProp ?? index === 0
   const displayNumber = displayIndex ?? index + 1
 
   const err = (path: string) => (showErrors ? errors[`${index}.${path}`] : undefined)
@@ -243,8 +240,6 @@ export function TravellerCard({
   const chipLabel =
     !showErrors
       ? null
-      : isLeftOut && !isLead
-      ? null
       : missingCount > 0
       ? `${missingCount} field${missingCount === 1 ? '' : 's'} incomplete`
       : 'Complete'
@@ -267,11 +262,6 @@ export function TravellerCard({
           {isLead && (
             <span className="rounded-full bg-[#e2eddb] px-2 py-0.5 text-xs font-semibold text-[#006838] dark:bg-[#1c3020] dark:text-[#d0e3c8]">
               Lead
-            </span>
-          )}
-          {isLeftOut && (
-            <span className="rounded-full bg-[var(--warn-surface)] px-2 py-0.5 text-xs font-semibold text-[var(--warn-text)]">
-              Not covered
             </span>
           )}
           <span className="font-normal text-[var(--text-muted)]">· {type}</span>
@@ -308,69 +298,6 @@ export function TravellerCard({
             Details for Traveller {displayNumber} ({type})
           </legend>
 
-          {isLeftOut ? (
-            <div className="space-y-5">
-              <div
-                role="note"
-                className="flex items-start gap-2.5 rounded-md border border-[var(--warn-border)] bg-[var(--warn-surface)] px-4 py-3 text-sm text-[var(--warn-text)]"
-              >
-                <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
-                <p className="leading-5">
-                  {isLead
-                    ? 'Not covered by this plan — you won’t be included in the policy, so no personal details or ID upload are needed. As the lead contact, please enter your email address for policy updates and retrieval codes.'
-                    : 'Not covered by this plan — this traveller won’t be included in the policy, so no personal details or ID upload are needed.'}
-                </p>
-              </div>
-
-              <div className={`grid gap-4 ${isLead ? 'sm:grid-cols-2' : 'sm:max-w-xs'}`}>
-                <div>
-                  {lbl('dateOfBirth', 'Date of birth')}
-                  <input
-                    {...field('dateOfBirth')}
-                    type="date"
-                    readOnly
-                    aria-readonly="true"
-                    aria-describedby={`${prefix}-dateOfBirth-hint${err('dateOfBirth') ? ` ${prefix}-dateOfBirth-error` : ''}`}
-                    value={toInput(data.dateOfBirth)}
-                    className={`ui-form-field mt-1.5 block min-h-11 w-full cursor-not-allowed bg-[var(--subtle)] text-base text-[var(--text-sub)] sm:text-sm${err('dateOfBirth') ? ' border-red-600 outline-red-600' : ''}`}
-                  />
-                  <p id={`${prefix}-dateOfBirth-hint`} className="mt-1 text-xs leading-5">
-                    {onEditTravellers ? (
-                      <button
-                        type="button"
-                        onClick={onEditTravellers}
-                        className="font-semibold text-[var(--primary)] underline underline-offset-4 hover:no-underline dark:text-[#d0e3c8]"
-                      >
-                        Edit
-                      </button>
-                    ) : (
-                      <span className="text-[var(--text-muted)]">From your search</span>
-                    )}
-                  </p>
-                  {errText('dateOfBirth')}
-                </div>
-
-                {isLead && (
-                  <div>
-                    {lbl('email', 'Email')}
-                    <input
-                      {...field('email')}
-                      type="email"
-                      autoComplete="off"
-                      placeholder="traveller@example.com"
-                      value={data.email}
-                      onChange={(e) => set('email', e.target.value)}
-                    />
-                    <p className="mt-1 text-xs text-[var(--text-muted)]">
-                      Used for covered travellers without an email and for quote retrieval.
-                    </p>
-                    {errText('email')}
-                  </div>
-                )}
-              </div>
-            </div>
-          ) : (
-            <>
           {/* ──────────────────── Section 1: ID ──────────────────── */}
           <SectionHeading>1 &middot; ID</SectionHeading>
 
@@ -512,7 +439,7 @@ export function TravellerCard({
             <SectionHeading>3 &middot; Contact</SectionHeading>
 
             {/* Same-contact toggle for T2+ */}
-            {index > 0 && principalTraveller && (
+            {principalTraveller && (
               <label className="mb-4 flex min-h-11 cursor-pointer items-center gap-3 text-sm">
                 <input
                   type="checkbox"
@@ -577,7 +504,7 @@ export function TravellerCard({
             <SectionHeading>4 &middot; Address</SectionHeading>
 
             {/* Same-address toggle for T2+ */}
-            {index > 0 && principalTraveller && (
+            {principalTraveller && (
               <label className="mb-4 flex min-h-11 cursor-pointer items-center gap-3 text-sm">
                 <input
                   type="checkbox"
@@ -823,8 +750,6 @@ export function TravellerCard({
               </div>
               {errText('selectedAddons')}
             </div>
-          )}
-            </>
           )}
         </fieldset>
       </div>

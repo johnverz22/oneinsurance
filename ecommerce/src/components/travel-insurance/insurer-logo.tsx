@@ -9,8 +9,9 @@ interface InsurerLogoProps {
    * - `tile`: white 200×80 tile, used on premium cards after the plan step.
    * - `bare`: logo only, for containers that already provide the white tile.
    * - `plan-card`: the responsive logo slot inside a plan card on /plans.
+   * - `notice`: compact inline logo (28px tall) for uninsurable / partial notices.
    */
-  variant?: 'tile' | 'bare' | 'plan-card'
+  variant?: 'tile' | 'bare' | 'plan-card' | 'notice'
   className?: string
 }
 

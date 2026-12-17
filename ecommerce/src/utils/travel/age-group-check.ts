@@ -57,6 +57,12 @@ export interface AgeGroupCheckOutcome {
   blockingMessage: string | null
   /** Non-blocking warnings (e.g. insurer missing from row's insurable_by, empty insurable_by, empty insurers). */
   warnings: string[]
+  /**
+   * Row indexes (backend request order, lead first) for which at least one insurer
+   * will not offer a plan, so some plans are view only for that traveller.
+   * Only meaningful when `checked` is true.
+   */
+  viewOnlyRows?: number[]
 }
 
 const INSURER_LABELS: Record<string, string> = {
@@ -180,6 +186,7 @@ export function interpretAgeGroupValidation(
 
   const rowErrors: Record<string, string> = {}
   const warnings: string[] = []
+  const viewOnlyRows = new Set<number>()
 
   const rows = data.travellers ?? []
 
@@ -271,6 +278,7 @@ export function interpretAgeGroupValidation(
         const ownMessage =
           detail.insurable_age?.status === 'invalid' ? detail.insurable_age.message : null
 
+        viewOnlyRows.add(rowIdx)
         warnings.push(
           formatUninsurableWarning(ins, rowIdx, ownMessage, partyType, rows.length)
         )
@@ -294,6 +302,7 @@ export function interpretAgeGroupValidation(
         const ownMessage =
           ins.insurable_age?.status === 'invalid' ? ins.insurable_age.message : null
 
+        viewOnlyRows.add(rowIdx)
         warnings.push(
           formatUninsurableWarning(ins, rowIdx, ownMessage, partyType, rows.length)
         )
@@ -307,6 +316,7 @@ export function interpretAgeGroupValidation(
     rowErrors,
     blockingMessage: null,
     warnings: Array.from(new Set(warnings)),
+    viewOnlyRows: Array.from(viewOnlyRows),
   }
 }
 

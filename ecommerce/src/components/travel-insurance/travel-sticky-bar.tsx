@@ -11,7 +11,7 @@ import {
   Users,
 } from 'lucide-react'
 import { useTravelInsuranceStore } from '@/store/travel-insurance-store'
-import { selectCounts } from '@/store/travel-selectors'
+import { selectCounts, selectCoveredCounts } from '@/store/travel-selectors'
 import { formatTripRange, countryLabel, formatPartyType } from '@/utils/trip-summary'
 
 const FALLBACK_DATE = new Date('2000-01-01')
@@ -22,14 +22,16 @@ export function TripSummary({
   hideMobile = false,
   readOnlyLabel,
   premium,
+  coveredOnly = false,
 }: {
   onEdit: () => void
   hideFloatingBelowLg?: boolean
   hideMobile?: boolean
   readOnlyLabel?: string
   premium?: string
+  coveredOnly?: boolean
 }) {
-  const { travelDetails } = useTravelInsuranceStore()
+  const { travelDetails, coverageOption } = useTravelInsuranceStore()
   const ref = useRef<HTMLDivElement>(null)
   const [floating, setFloating] = useState(false)
   const [detailsOpen, setDetailsOpen] = useState(false)
@@ -55,7 +57,9 @@ export function TripSummary({
     .filter(Boolean)
   const routeNodes = [origin, ...destLabels, returnLabel].filter(Boolean)
   const fullRoute = routeNodes.join(' → ')
-  const travellers = selectCounts({ travelDetails }).total
+  const travellers = coveredOnly
+    ? selectCoveredCounts({ travelDetails, coverageOption }).total
+    : selectCounts({ travelDetails }).total
   const partyLabel = formatPartyType(travelDetails.partyType)
   const dates = formatTripRange(
     new Date(travelDetails.departureDate || FALLBACK_DATE),

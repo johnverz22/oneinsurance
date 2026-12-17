@@ -506,6 +506,7 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
             onEdit={() => {}}
             readOnlyLabel="Proposal generated · Read-only"
             premium={`PHP ${money(totalPremium)}`}
+            coveredOnly
           />
         </div>
 

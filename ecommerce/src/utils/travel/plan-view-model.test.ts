@@ -7,7 +7,7 @@ import {
 } from '../../../tests/fixtures/travel'
 import { mapIgwResponseToInternal } from '@/utils/mappers/travel-insurance/compare-quote'
 import type { TravellerView } from '@/types/travel-insurance/travellers'
-import { buildPlanViewModel } from './plan-view-model'
+import { buildPlanViewModel, formatTravellerRowLabel } from './plan-view-model'
 
 const twoTravellers: TravellerView[] = [
   { id: '1', dateOfBirth: '1956-03-12', isLead: true, index: 0, displayIndex: 1, age: 70, ageGroup: 'adult' },
@@ -119,5 +119,7 @@ describe('buildPlanViewModel', () => {
     expect(vm.showBreakdown).toBe(true)
     const coveredRows = vm.rows.filter((r) => r.isInsurable)
     expect(coveredRows.map((r) => r.label)).toEqual(['Traveller 1', 'Traveller 3'])
+    expect(formatTravellerRowLabel(vm.rows[0])).toBe('Traveller 1 · Adult · 40 yrs')
+    expect(formatTravellerRowLabel(vm.rows[1])).toBe('Traveller 2 · Adult · 76 yrs')
   })
 })

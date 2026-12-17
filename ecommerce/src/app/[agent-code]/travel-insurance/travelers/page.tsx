@@ -4,13 +4,13 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { AlertCircle, ArrowRight, Loader2 } from 'lucide-react'
-import { format, subDays } from 'date-fns'
+import { format } from 'date-fns'
 import { Header } from '@/components/layout/header'
-import { TravellerTable } from '@/components/travel-insurance/traveller-table'
+import { TravellerList } from '@/components/travel-insurance/traveller-list'
 import { TripSummaryModal } from '@/components/travel-insurance/trip-summary-modal'
 import { useFullQuoteResponseStore, useTravelInsuranceStore } from '@/store/travel-insurance-store'
 import type { AgeGroup, TravellerEntry } from '@/types/travel-insurance/travellers'
-import { deriveAgeGroup, toLocalIsoDate } from '@/utils/travel/age'
+import { ageOn, deriveAgeGroup, toLocalIsoDate } from '@/utils/travel/age'
 import {
   createEmptyTraveller,
   ensureDisplayIndices,
@@ -82,7 +82,6 @@ function TravellersSetupContent({ agentCode }: { agentCode: string }) {
     [travelDetails.departureDate]
   )
   const todayStr = useMemo(() => format(new Date(), 'yyyy-MM-dd'), [])
-  const yesterdayStr = useMemo(() => format(subDays(new Date(), 1), 'yyyy-MM-dd'), [])
 
   const [partyType, setPartyType] = useState(travelDetails.partyType ?? 'individual')
   const [travellers, setTravellers] = useState<TravellerEntry[]>(() => {
@@ -93,6 +92,19 @@ function TravellersSetupContent({ agentCode }: { agentCode: string }) {
       existing[i] ?? createEmptyTraveller(i === 0, i + 1)
     )
   })
+
+  const viewOnlyIds = useMemo(
+    () =>
+      new Set(
+        travellers
+          .filter((t) => {
+            const age = ageOn(t.dateOfBirth, departureIso)
+            return age !== null && (age < 1 || age > 75)
+          })
+          .map((t) => t.id)
+      ),
+    [travellers, departureIso]
+  )
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [formError, setFormError] = useState('')
   const [partyNotice, setPartyNotice] = useState('')
@@ -394,12 +406,12 @@ function TravellersSetupContent({ agentCode }: { agentCode: string }) {
           </p>
         )}
 
-        <TravellerTable
+        <TravellerList
           travellers={travellers}
           partyType={partyType}
           departureIso={departureIso}
-          yesterdayIso={yesterdayStr}
           fieldErrors={fieldErrors}
+          viewOnlyIds={viewOnlyIds}
           onChangeDob={handleChangeDob}
           onChangeLead={handleChangeLead}
           onAdd={handleAdd}

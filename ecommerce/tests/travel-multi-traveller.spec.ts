@@ -188,6 +188,14 @@ test.describe('Travel multi-traveller E2E matrix (T8.1 & T8.2)', () => {
     const chooseButtons = page.getByRole('button', { name: /Choose this plan/i })
     await expect(chooseButtons).toHaveCount(3)
 
+    // Clicking a partial plan opens the confirmation modal before navigating to /quote
+    await partialCard.getByRole('button', { name: /Choose this plan/i }).click()
+    await expect(page.getByRole('heading', { name: /Some travellers aren’t covered/i })).toBeVisible()
+    await expect(page.getByText(/Not covered \(excluded\)/i)).toBeVisible()
+    await expect(page.getByText(/Proceeding to quote \(2 covered\)/i)).toBeVisible()
+    await page.getByRole('button', { name: /Choose another plan/i }).click()
+    await expect(page.getByRole('heading', { name: /Some travellers aren’t covered/i })).toHaveCount(0)
+
     // No horizontal overflow
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth

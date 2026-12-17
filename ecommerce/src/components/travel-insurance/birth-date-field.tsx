@@ -21,6 +21,8 @@ interface BirthDateFieldProps {
   describedBy?: string
   required?: boolean
   disabled?: boolean
+  /** Extra classes for the trigger (e.g. `mt-0` when the field sits inside a row) */
+  className?: string
 }
 
 function parseIso(str: string): Date | undefined {
@@ -54,6 +56,7 @@ export function BirthDateField({
   describedBy,
   required,
   disabled,
+  className,
 }: BirthDateFieldProps) {
   const [open, setOpen] = useState(false)
 
@@ -94,6 +97,7 @@ export function BirthDateField({
           onClick={() => setOpen((v) => !v)}
           className={cn(
             'ui-form-field mt-2 flex h-11 w-full items-center gap-2 px-3 text-sm',
+            className,
             error && 'border-red-600 outline-red-600',
           )}
         >

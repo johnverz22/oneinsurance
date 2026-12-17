@@ -3,7 +3,7 @@
 import { Fragment, useState, useMemo, useEffect, useRef, useCallback, useSyncExternalStore } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { Header } from '@/components/layout/header'
-import { useTravelInsuranceStore } from '@/store/travel-insurance-store'
+import { useTravelInsuranceStore, idFilesStore } from '@/store/travel-insurance-store'
 import { selectCounts, selectTravellerViews } from '@/store/travel-selectors'
 import { useTravelCompare } from '@/hooks/use-travel-compare'
 import { travelInsuranceSchemaToInitCompareQuote } from '@/utils/mappers/travel-insurance/init-compare-quote'
@@ -11,8 +11,11 @@ import { InsurancePlan, UninsurableEntry } from '@/types/plan'
 import { COMPANIES } from '@/constants/companies'
 import { toPHP } from '@/utils/fx'
 import { formatAmount as money } from '@/utils/currency'
-import { buildPlanViewModel } from '@/utils/travel/plan-view-model'
+import { buildPlanViewModel, getLeftOutTravellerIndices } from '@/utils/travel/plan-view-model'
+import { emptyTraveller } from '@/utils/traveller-form'
+import { parseLocalIsoDate } from '@/utils/travel/age'
 import { sortByDisplayIndex } from '@/utils/travel/travellers'
+import { ScrollableModal } from '@/components/ui/scrollable-modal'
 import { TravellerPriceList } from '@/components/travel-insurance/traveller-price-list'
 import { InsurerLogo } from '@/components/travel-insurance/insurer-logo'
 import { PlanBadge } from '@/components/ui/plan-badge'
@@ -64,6 +67,62 @@ const BENEFIT_ICONS: [RegExp, LucideIcon][] = [
 const benefitIcon = (label: string): LucideIcon =>
   BENEFIT_ICONS.find(([re]) => re.test(label))?.[1] ?? ShieldCheck
 
+function splitLeadSentence(message: string): { headline: string; detail: string | null } {
+  const idx = message.indexOf('. ')
+  if (idx <= 0) return { headline: message, detail: null }
+  const headline = message.slice(0, idx + 1)
+  const detail = message.slice(idx + 2).trim()
+  return { headline, detail: detail || null }
+}
+
+function UninsurableNoticeCard({
+  entry,
+  affectedLabels,
+  variant,
+}: {
+  entry: UninsurableEntry
+  affectedLabels: string[]
+  variant: 'partial' | 'refusal'
+}) {
+  const logo = resolveInsurerLogo(entry.insurer.code, entry.insurer.logo_url)
+  const { headline, detail } = splitLeadSentence(entry.message)
+  const badgeText =
+    affectedLabels.length > 0
+      ? variant === 'partial'
+        ? `Traveller${affectedLabels.length > 1 ? 's' : ''} ${affectedLabels.join(', ')} not covered by these plans`
+        : `Affects Traveller${affectedLabels.length > 1 ? 's' : ''} ${affectedLabels.join(', ')}`
+      : null
+
+  return (
+    <div
+      role={variant === 'partial' ? 'note' : undefined}
+      aria-label={variant === 'partial' ? `${entry.insurer.name}: partial coverage notice` : undefined}
+      className="rounded-lg border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-3.5 text-sm"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {logo ? (
+          <InsurerLogo variant="notice" logo={logo} alt={entry.insurer.name} />
+        ) : (
+          <span className="text-sm font-semibold text-[var(--text-main)]">
+            {entry.insurer.name}
+          </span>
+        )}
+        {badgeText && (
+          <span className="inline-flex items-center rounded-full border border-[var(--warn-border)]/40 bg-white/75 px-2.5 py-0.5 text-xs font-semibold text-[var(--warn-text)] dark:bg-black/25">
+            {badgeText}
+          </span>
+        )}
+      </div>
+      <div className="mt-2.5">
+        <p className="text-sm font-semibold leading-5 text-[var(--warn-text)]">{headline}</p>
+        {detail && (
+          <p className="mt-1 text-sm leading-5 text-[var(--warn-text)]/85">{detail}</p>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export default function Step2ChoosePlanPage() {
   const router = useRouter()
   const params = useParams()
@@ -93,6 +152,7 @@ export default function Step2ChoosePlanPage() {
   const landingPath = `/${agentCode}/travel-insurance`
 
   const [modifyOpen, setModifyOpen] = useState(false)
+  const [pendingPartialPlan, setPendingPartialPlan] = useState<(typeof availablePlans)[0] | null>(null)
 
   const runCompare = useCallback(() => {
     try {
@@ -320,22 +380,51 @@ export default function Step2ChoosePlanPage() {
   const activeFilterCount =
     selectedProviders.length + selectedCoverages.length + (sortBy !== 'match' ? 1 : 0)
 
-  const handleSelectPlan = (plan: (typeof availablePlans)[0]) => {
+  const confirmSelectPlan = (plan: (typeof availablePlans)[0]) => {
+    const leftOutIndices = getLeftOutTravellerIndices(plan.rawPlan)
+    // Clean up any ID uploads or form state for excluded travellers so from
+    // /quote onward only insurable travellers are worked on.
+    for (const idx of leftOutIndices) {
+      idFilesStore.delete(idx)
+    }
+
+    setPendingPartialPlan(null)
     setCompareSheetOpen(false)
     updateCoverageOption({
       carrierCode: plan.carrierCode,
       selectedPlan: plan.rawPlan,
     })
-    // Clear per-traveller add-ons whenever a plan is selected so stale codes from
-    // a previous plan never leak to full-quote.
-    updateTravelersInfo(
-      travelersInfo.map((t) => ({
-        ...t,
+
+    // Ensure travelersInfo matches the compared party slots (clearing
+    // excluded travellers and resetting per-traveller add-ons).
+    const nextTravelersInfo = travellerViews.map((tv, i) => {
+      if (leftOutIndices.has(i)) {
+        return {
+          ...emptyTraveller(),
+          dateOfBirth: parseLocalIsoDate(tv.dateOfBirth) ?? new Date(),
+          isPrincipalApplicant: i === 0,
+          displayIndex: tv.displayIndex,
+        }
+      }
+      const existing = travelersInfo[i] ?? emptyTraveller()
+      return {
+        ...existing,
         selectedAddons: [],
-      }))
-    )
+      }
+    })
+    updateTravelersInfo(nextTravelersInfo)
     setStep(3)
     router.push(`/${agentCode}/travel-insurance/quote`)
+  }
+
+  const handleSelectPlan = (plan: (typeof availablePlans)[0]) => {
+    const leftOutIndices = getLeftOutTravellerIndices(plan.rawPlan)
+    if (leftOutIndices.size > 0) {
+      setCompareSheetOpen(false)
+      setPendingPartialPlan(plan)
+      return
+    }
+    confirmSelectPlan(plan)
   }
 
   const chooseById = (id: string) => {
@@ -396,25 +485,6 @@ export default function Step2ChoosePlanPage() {
         </div>
 
         <TripSummary onEdit={() => setModifyOpen(true)} hideFloatingBelowLg={compareIds.length > 0} />
-
-        {travellerViews.length > 0 && (
-          <ul
-            aria-label="Travellers in this search"
-            className="mb-6 flex flex-wrap items-center gap-2"
-          >
-            <li className="rounded-full border border-[#dfe7df] bg-[var(--subtle)] px-3 py-1 text-xs font-semibold capitalize text-[var(--text-main)] dark:border-[#3d4140]">
-              {travelDetails.partyType}
-            </li>
-            {sortByDisplayIndex(travellerViews).map((t) => (
-              <li
-                key={t.id}
-                className="rounded-full border border-[#dfe7df] bg-white px-3 py-1 text-xs text-[var(--text-sub)] dark:border-[#3d4140] dark:bg-[#262828]"
-              >
-                {`Traveller ${t.displayIndex}${t.isLead ? ' · Lead' : ''}${t.age !== null ? ` · ${t.age} yrs` : ''}${t.ageGroup ? ` · ${t.ageGroup === 'adult' ? 'Adult' : 'Child'}` : ''}`}
-              </li>
-            ))}
-          </ul>
-        )}
 
         <div
           className={`w-full grid grid-cols-1 gap-8 ${showFilters ? 'lg:grid-cols-[260px_minmax(0,1fr)]' : ''}`}
@@ -555,37 +625,16 @@ export default function Step2ChoosePlanPage() {
                     No plans are available for your trip. Here&apos;s what each insurer reported:
                   </p>
                   {fullRefusalEntries.map((entry, i) => {
-                    const logo = resolveInsurerLogo(entry.insurer.code, entry.insurer.logo_url)
-                    const affectedIndexes = entry.travellers?.map((t) => t.index) ?? []
+                    const affectedLabels = (entry.travellers ?? []).map(
+                      (t) => String(travellerViews[t.index]?.displayIndex ?? t.index + 1)
+                    )
                     return (
-                      <div
+                      <UninsurableNoticeCard
                         key={i}
-                        className="rounded-lg border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-3"
-                      >
-                        <div className="flex items-center gap-3">
-                          {logo && (
-                            <InsurerLogo
-                              variant="plan-card"
-                              logo={logo}
-                              alt={entry.insurer.name}
-                            />
-                          )}
-                          {!logo && (
-                            <span className="text-sm font-semibold text-[var(--text-main)]">
-                              {entry.insurer.name}
-                            </span>
-                          )}
-                        </div>
-                        <p className="mt-2 text-sm text-[var(--warn-text)]">{entry.message}</p>
-                        {affectedIndexes.length > 0 && (
-                          <p className="mt-1 text-xs text-[var(--text-muted)]">
-                            Affects{' '}
-                            {affectedIndexes
-                              .map((idx) => `Traveller ${travellerViews[idx]?.displayIndex ?? idx + 1}`)
-                              .join(', ')}
-                          </p>
-                        )}
-                      </div>
+                        entry={entry}
+                        affectedLabels={affectedLabels}
+                        variant="refusal"
+                      />
                     )
                   })}
                   <button
@@ -620,36 +669,16 @@ export default function Step2ChoosePlanPage() {
             {!isLoading && !hasError && hasPlans && fullRefusalEntries.length > 0 && (
               <div className="space-y-2" aria-label="Insurers with no plans for this trip">
                 {fullRefusalEntries.map((entry, i) => {
-                  const logo = resolveInsurerLogo(entry.insurer.code, entry.insurer.logo_url)
-                  const affectedIndexes = entry.travellers?.map((t) => t.index) ?? []
+                  const affectedLabels = (entry.travellers ?? []).map(
+                    (t) => String(travellerViews[t.index]?.displayIndex ?? t.index + 1)
+                  )
                   return (
-                    <div
+                    <UninsurableNoticeCard
                       key={i}
-                      className="flex flex-wrap items-start gap-3 rounded-lg border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-3 text-sm"
-                    >
-                      {logo ? (
-                        <InsurerLogo
-                          variant="plan-card"
-                          logo={logo}
-                          alt={entry.insurer.name}
-                        />
-                      ) : (
-                        <span className="font-semibold text-[var(--text-main)]">
-                          {entry.insurer.name}
-                        </span>
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[var(--warn-text)]">{entry.message}</p>
-                        {affectedIndexes.length > 0 && (
-                          <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                            Affects{' '}
-                            {affectedIndexes
-                              .map((idx) => `Traveller ${travellerViews[idx]?.displayIndex ?? idx + 1}`)
-                              .join(', ')}
-                          </p>
-                        )}
-                      </div>
-                    </div>
+                      entry={entry}
+                      affectedLabels={affectedLabels}
+                      variant="refusal"
+                    />
                   )
                 })}
               </div>
@@ -674,6 +703,11 @@ export default function Step2ChoosePlanPage() {
                     <article
                       aria-label={plan.planName}
                       className={`travel-plan-card${isExpanded ? ' is-expanded' : ''}`}
+                      onKeyDown={(e) => {
+                        if (isExpanded && e.key === 'Escape') {
+                          setExpandedPlanId(null)
+                        }
+                      }}
                     >
                       <div className="travel-plan-card__summary">
                         <div className="travel-plan-card__info">
@@ -748,6 +782,22 @@ export default function Step2ChoosePlanPage() {
                       <div className="travel-plan-collapse" aria-hidden={!isExpanded}>
                        <div>
                         <div id={`benefits-${plan.id}`} className="travel-plan-details">
+                          <div className="hidden sm:flex items-center justify-between gap-4 border-b border-[var(--plan-border)] pt-4 pb-3">
+                            <p className="text-xs font-semibold uppercase tracking-wider text-[var(--primary)] dark:text-[#d0e3c8]">
+                              Full benefit schedule
+                            </p>
+                            <button
+                              type="button"
+                              tabIndex={isExpanded ? 0 : -1}
+                              onClick={() => setExpandedPlanId(null)}
+                              aria-expanded={isExpanded}
+                              aria-controls={`benefits-${plan.id}`}
+                              className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-[var(--plan-border)] bg-[var(--plan-subtle)] px-3 py-1.5 text-xs font-semibold text-[var(--primary)] hover:bg-[var(--plan-border)]/40 focus-visible:outline-2 focus-visible:outline-[var(--primary)] dark:text-[#d0e3c8]"
+                            >
+                              <span>Hide details</span>
+                              <ChevronDown className="size-3.5 rotate-180" aria-hidden />
+                            </button>
+                          </div>
                           <div className="travel-plan-details__columns">
                             {[0, 1].map((col) => (
                               <div key={col}>
@@ -811,35 +861,16 @@ export default function Step2ChoosePlanPage() {
 
                     {/* Partial notices: shown beside the insurer's last plan card */}
                     {partialNotices.map((entry, ni) => {
-                      const logo = resolveInsurerLogo(entry.insurer.code, entry.insurer.logo_url)
-                      const affectedIndexes = entry.travellers?.map((t) => t.index) ?? []
+                      const affectedLabels = (entry.travellers ?? []).map(
+                        (t) => String(travellerViews[t.index]?.displayIndex ?? t.index + 1)
+                      )
                       return (
-                        <div
+                        <UninsurableNoticeCard
                           key={`partial-${plan.carrierCode}-${ni}`}
-                          role="note"
-                          aria-label={`${entry.insurer.name}: partial coverage notice`}
-                          className="flex flex-wrap items-start gap-3 rounded-lg border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-3 text-sm"
-                        >
-                          {logo ? (
-                            <InsurerLogo variant="plan-card" logo={logo} alt={entry.insurer.name} />
-                          ) : (
-                            <span className="font-semibold text-[var(--text-main)]">
-                              {entry.insurer.name}
-                            </span>
-                          )}
-                          <div className="min-w-0 flex-1">
-                            <p className="text-[var(--warn-text)]">{entry.message}</p>
-                            {affectedIndexes.length > 0 && (
-                              <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                                Traveller{affectedIndexes.length > 1 ? 's' : ''}{' '}
-                                {affectedIndexes
-                                  .map((idx) => travellerViews[idx]?.displayIndex ?? idx + 1)
-                                  .join(', ')}{' '}
-                                not covered by these plans.
-                              </p>
-                            )}
-                          </div>
-                        </div>
+                          entry={entry}
+                          affectedLabels={affectedLabels}
+                          variant="partial"
+                        />
                       )
                     })}
                     </Fragment>
@@ -886,6 +917,83 @@ export default function Step2ChoosePlanPage() {
         onClose={() => setModifyOpen(false)}
         onSubmitted={handleModified}
       />
+
+      {(() => {
+        if (!pendingPartialPlan) return null
+        const leftOutIndices = getLeftOutTravellerIndices(pendingPartialPlan.rawPlan)
+        const orderedViews = sortByDisplayIndex(travellerViews)
+        const excluded = orderedViews.filter((tv) => leftOutIndices.has(tv.index))
+        const covered = orderedViews.filter((tv) => !leftOutIndices.has(tv.index))
+        const leadExcluded = leftOutIndices.has(0)
+        const nextLead = leadExcluded ? covered[0] : undefined
+        const formatRow = (tv: (typeof orderedViews)[number]) =>
+          `Traveller ${tv.displayIndex} · ${tv.ageGroup === 'child' ? 'Child' : 'Adult'}${tv.age !== null ? ` · ${tv.age} yrs` : ''}`
+        return (
+          <ScrollableModal
+            open
+            onClose={() => setPendingPartialPlan(null)}
+            title="Some travellers aren’t covered by this plan"
+            eyebrow={`${pendingPartialPlan.carrierName} · ${pendingPartialPlan.planName}`}
+            titleId="partial-plan-confirm-title"
+            descriptionId="partial-plan-confirm-desc"
+            maxWidth="max-w-lg"
+            closeLabel="Close partial coverage confirmation"
+          >
+            <div id="partial-plan-confirm-desc" className="space-y-4 text-sm leading-6 text-[var(--text-sub)]">
+              <p>
+                Only the covered {covered.length === 1 ? 'traveller' : 'travellers'} below will be included in this quote and policy. Uncovered travellers will be removed from the rest of the application.
+              </p>
+
+              <div className="rounded-lg border border-[var(--warn-border)] bg-[var(--warn-bg)] p-3.5">
+                <p className="text-xs font-semibold uppercase tracking-wide text-[var(--warn-text)]">
+                  Not covered (excluded)
+                </p>
+                <ul className="mt-1.5 space-y-1 font-medium text-[var(--warn-text)]">
+                  {excluded.map((tv) => (
+                    <li key={tv.id || tv.index}>{formatRow(tv)}</li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="rounded-lg border border-[#dfe7df] bg-[var(--subtle)] p-3.5 dark:border-[#3d4140]">
+                <p className="text-xs font-semibold uppercase tracking-wide text-[var(--primary)] dark:text-[#d0e3c8]">
+                  Proceeding to quote ({covered.length} covered)
+                </p>
+                <ul className="mt-1.5 space-y-1 font-medium text-[var(--text-main)]">
+                  {covered.map((tv, idx) => (
+                    <li key={tv.id || tv.index}>
+                      {formatRow(tv)}
+                      {((!leadExcluded && tv.isLead) || (leadExcluded && idx === 0)) && ' · Lead'}
+                    </li>
+                  ))}
+                </ul>
+                {nextLead && (
+                  <p className="mt-2 text-xs text-[var(--text-muted)]">
+                    Because the original lead isn’t covered, Traveller {nextLead.displayIndex} will become the lead contact for this quote.
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
+                <button
+                  type="button"
+                  onClick={() => setPendingPartialPlan(null)}
+                  className="inline-flex min-h-11 items-center justify-center rounded-md border border-[#006838] px-4 py-2 text-sm font-semibold text-[#006838] hover:bg-[#f1f2f0] dark:border-[#707873] dark:text-[var(--text-main)] dark:hover:bg-[#303232]"
+                >
+                  Choose another plan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => confirmSelectPlan(pendingPartialPlan)}
+                  className="btn-primary inline-flex min-h-11 items-center justify-center px-5 py-2.5 text-sm font-semibold"
+                >
+                  Continue with covered {covered.length === 1 ? 'traveller' : 'travellers'} →
+                </button>
+              </div>
+            </div>
+          </ScrollableModal>
+        )
+      })()}
     </>
   )
 }

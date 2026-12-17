@@ -209,6 +209,9 @@ export function mapToIgwFullQuoteRequest(
 ): IgwFullQuoteRequest {
   const plan = state.coverageOption.selectedPlan!
   const leftOutIndices = getLeftOutTravellerIndices(plan)
+  const firstCoveredEmail =
+    state.travelersInfo.find((tr, idx) => !leftOutIndices.has(idx) && tr.email?.trim())
+      ?.email?.trim() || null
 
   const travellers: IgwFullQuoteTravellerPayload[] = state.travelersInfo.map(
     (t, index) => {
@@ -219,7 +222,7 @@ export function mapToIgwFullQuoteRequest(
         return {
           is_principal_applicant: index === 0,
           date_of_birth: canonicalDob,
-          ...(index === 0 ? { email: t.email?.trim() || null } : {}),
+          ...(index === 0 ? { email: t.email?.trim() || firstCoveredEmail } : {}),
         }
       }
       return {
