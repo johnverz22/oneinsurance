@@ -381,33 +381,81 @@ export function buildTransactionSummary(
     gender: string
     type: string
     certificate: string | null
+    policyNumber: string | null
+    proposalNumber: string | null
+    certificateNumber: string | null
+    isLead: boolean
   }> =
     hasNewShape && pdTravellers.length > 0
-      ? pdTravellers.map((t) => ({
+      ? pdTravellers.map((t, idx) => ({
           name: personDisplayName(t),
           birthday: formatDateOnly(t?.date_of_birth),
           gender: titleCase(t?.gender),
           type: travellerTypeFromDob(t?.date_of_birth),
           certificate: rawText(t?.certificate_number) || null,
+          policyNumber: rawText(t?.policy_number) || null,
+          proposalNumber: rawText(t?.proposal_number) || null,
+          certificateNumber: rawText(t?.certificate_number) || null,
+          isLead: Boolean(t?.is_principal_applicant ?? idx === 0),
         }))
       : risks.length > 0
-        ? risks.map((r) => ({
+        ? risks.map((r, idx) => ({
             name: personDisplayName(r),
             birthday: formatDateOnly(r.DateOfBirth),
             gender: titleCase(r.Gender),
             type:
               String(r.IsAdultTraveller).toUpperCase() === 'N' ? 'Child' : 'Adult',
             certificate: null,
+            policyNumber: null,
+            proposalNumber: null,
+            certificateNumber: null,
+            isLead: idx === 0,
           }))
         : customers
             .filter((c) => String(c.IsInsured).toUpperCase() !== 'N')
-            .map((c) => ({
+            .map((c, idx) => ({
               name: personDisplayName(c),
               birthday: formatDateOnly(c.DateOfBirth),
               gender: titleCase(c.Gender),
               type: c.IsPolicyHolder === 'Y' ? 'Policy holder' : 'Adult',
               certificate: null,
+              policyNumber: null,
+              proposalNumber: null,
+              certificateNumber: null,
+              isLead: c.IsPolicyHolder === 'Y' || idx === 0,
             }))
+
+  const txMembers: any[] = Array.isArray(tx?.members) ? tx.members : []
+  const pdQuotes: any[] = Array.isArray(pd?.quotes) ? pd.quotes : []
+  const groupPolicies: Array<{
+    policyNo: string
+    premium: number
+    travellerName: string
+    certificateNumber: string | null
+    isLead: boolean
+  }> =
+    txMembers.length > 0
+      ? txMembers.map((m, idx) => ({
+          policyNo: rawText(m?.policy_number) || '—',
+          premium: toFiniteNumber(m?.premium) ?? 0,
+          travellerName: rawText(m?.traveller_name) || '—',
+          certificateNumber: rawText(m?.certificate_number) || null,
+          isLead: Boolean(m?.is_lead ?? idx === 0),
+        }))
+      : pdQuotes.map((q, idx) => {
+          const qt = Array.isArray(q?.travellers) ? q.travellers[0] : null
+          return {
+            policyNo: rawText(q?.policy_no, q?.policy_number) || '—',
+            premium: toFiniteNumber(q?.premium?.amount ?? q?.premium) ?? 0,
+            travellerName: qt ? personDisplayName(qt) : '—',
+            certificateNumber: rawText(qt?.certificate_number) || null,
+            isLead:
+              rawText(q?.proposal_number) !== '' &&
+              rawText(q?.proposal_number) === rawText(proposalNumber, pd?.lead_proposal_number)
+                ? true
+                : idx === 0,
+          }
+        })
 
   const adultCount = travellers.filter((t) => t.type === 'Adult').length
   const childCount = travellers.filter((t) => t.type === 'Child').length
@@ -494,6 +542,7 @@ export function buildTransactionSummary(
     travelType,
     travellers,
     travellerSummary,
+    groupPolicies,
     referenceId,
     amount,
     method,
@@ -555,17 +604,49 @@ export function toPolicyPdfData(s: TransactionSummary): PolicyDocData {
     [s.origin, s.destination].filter((v): v is string => !!v).join(' - ') ||
     'Not available'
 
+  const structuredTravellers =
+    s.travellers.length > 0
+      ? s.travellers.map((t, idx) => ({
+          name: t.name,
+          ageGroup: t.type,
+          certificateNumber:
+            t.certificateNumber ?? s.groupPolicies[idx]?.certificateNumber ?? null,
+          isLead: t.isLead,
+        }))
+      : s.groupPolicies.length > 0
+        ? s.groupPolicies.map((gp) => ({
+            name: gp.travellerName,
+            ageGroup: 'Adult',
+            certificateNumber: gp.certificateNumber,
+            isLead: gp.isLead,
+          }))
+        : null
+
+  const certificateNumbers = Array.from(
+    new Set(
+      [
+        ...(structuredTravellers?.map((t) => t.certificateNumber) ?? []),
+        s.certificateNumber,
+      ].filter((n): n is string => !!n)
+    )
+  )
+
+  const total = toFiniteNumber(s.amount) ?? 0
+  const paidAt = formatPaidAt(s.timestamp)
+  const method = s.method === '—' ? '—' : s.method
+  const paymentRef = String(s.referenceId)
+
   return {
     policyNo: s.policyNumber || 'Not available',
     proposalNo: s.proposalNumber || '',
-    paymentRef: String(s.referenceId),
+    certificateNumbers: certificateNumbers.length ? certificateNumbers : undefined,
     planName: s.planLabel,
     insurer: s.insurer === '—' ? '—' : s.insurer,
     insurerLogoUrl: s.insurerLogoUrl,
     route,
     dates,
     duration: days > 0 ? `${days} ${days === 1 ? 'day' : 'days'}` : '',
-    travellers: s.travellerSummary,
+    travellers: structuredTravellers ?? s.travellerSummary,
     recipient: s.holderName,
     groups: [
       ...s.coverageGroups.map((g) => ({
@@ -581,9 +662,29 @@ export function toPolicyPdfData(s: TransactionSummary): PolicyDocData {
           ]
         : []),
     ],
-    total: toFiniteNumber(s.amount) ?? 0,
-    paidAt: formatPaidAt(s.timestamp),
-    method: s.method === '—' ? '—' : s.method,
+    premium: total,
+    payment: {
+      reference: paymentRef,
+      total,
+      paidAt,
+      method,
+    },
+    ...(s.groupPolicies.length > 1
+      ? {
+          group: {
+            policies: s.groupPolicies.map((gp) => ({
+              policyNo: gp.policyNo,
+              premium: gp.premium,
+              travellerName: gp.travellerName,
+            })),
+            total,
+          },
+        }
+      : {}),
+    paymentRef,
+    total,
+    paidAt,
+    method,
     statusLabel: titleCase(s.rawStatus),
   }
 }

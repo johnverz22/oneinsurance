@@ -53,24 +53,84 @@ export const malayanIndividualX2Card = {
   ],
 }
 
-export const malayanViewOnlyLead78Card = {
+/**
+ * Step 18 (IGW #64–#66): an Individual party where Malayan can insure only
+ * some travellers. The card covers travellers 1 and 3 (premium = their total),
+ * traveller 2 is left out with is_insurable:false, premium and age_band null.
+ */
+export const malayanPartialIndividualX3Card = {
   ...malayanIndividualX2Card,
   plan: { code: 'TMPHPC1', name: 'TM CSL ASIAN 500K', sum_insured: '500000.00' },
-  premium: { amount: '580.00', currency: 'PHP' },
+  premium: { amount: '816.00', currency: 'PHP' },
   traveller_premiums: [
     {
       index: 0,
       is_lead: true,
       age_group: 'adult' as const,
-      age: 78,
-      age_band: { min_age: 73, max_age: 75 },
-      premium: '580.00',
+      age: 40,
+      age_band: { min_age: 1, max_age: 64 },
+      premium: '408.00',
+      is_insurable: true,
+    },
+    {
+      index: 1,
+      is_lead: false,
+      age_group: 'adult' as const,
+      age: 76,
+      age_band: null,
+      premium: null,
       is_insurable: false,
     },
+    {
+      index: 2,
+      is_lead: false,
+      age_group: 'adult' as const,
+      age: 30,
+      age_band: { min_age: 1, max_age: 64 },
+      premium: '408.00',
+      is_insurable: true,
+    },
   ],
-  is_view_only: true,
-  view_only_reason:
-    'Traveler(s) 0 are outside the ages this plan insures; the premium uses the nearest age band, for viewing only. It cannot be quoted.',
+  is_view_only: false,
+  view_only_reason: null,
+}
+
+/** Partial uninsurable entry matching the card above (is_partial: true). */
+export const malayanPartialUninsurableEntry = {
+  insurer: { code: 'MIC', name: 'Malayan Insurance', logo_url: null },
+  product: { code: 'MIC-TRAVEL-MASTER', name: 'Travel Master' },
+  reason: 'age_outside_range',
+  message:
+    'Malayan Insurance will insure the other travellers only. Traveller 2 is not insurable: 76 years old on the departure date, above Malayan Insurance\u2019s maximum age of 75 (it insures ages 1 to 75).',
+  travellers: [
+    {
+      index: 1,
+      age: 76,
+      message:
+        'Traveller 2 is not insurable: 76 years old on the departure date, above Malayan Insurance\u2019s maximum age of 75 (it insures ages 1 to 75).',
+    },
+  ],
+  plans: [],
+  is_partial: true,
+}
+
+/** Full-refusal entry: the insurer offers no plans for this party. */
+export const malayanFullRefusalUninsurableEntry = {
+  insurer: { code: 'MIC', name: 'Malayan Insurance', logo_url: null },
+  product: { code: 'MIC-TRAVEL-MASTER', name: 'Travel Master' },
+  reason: 'age_outside_range',
+  message:
+    'Not insurable by Malayan Insurance. Traveller 1 is not insurable: 80 years old on the departure date, above Malayan Insurance\u2019s maximum age of 75 (it insures ages 1 to 75).',
+  travellers: [
+    {
+      index: 0,
+      age: 80,
+      message:
+        'Traveller 1 is not insurable: 80 years old on the departure date, above Malayan Insurance\u2019s maximum age of 75 (it insures ages 1 to 75).',
+    },
+  ],
+  plans: [],
+  is_partial: false,
 }
 
 export const oonaCardWithAddons = {

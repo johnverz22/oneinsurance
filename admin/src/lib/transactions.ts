@@ -35,6 +35,16 @@ export type Transaction = {
   coverage_end?: string | null
   created_at?: string | null
   policy_details?: string | Record<string, unknown> | null
+  members?: Array<{
+    proposal_number?: string | null
+    policy_number?: string | null
+    certificate_number?: string | null
+    traveller_name?: string | null
+    is_lead?: boolean | null
+    status?: string | null
+    premium?: string | number | null
+    issue_unconfirmed?: boolean | null
+  }> | null
   product?: { name?: string | null } | null
   agent?: { name?: string | null; code?: string | null } | null
 }

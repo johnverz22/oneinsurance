@@ -28,7 +28,7 @@ describe('interpretAgeGroupValidation (Step 7)', () => {
 
     expect(res.canProceed).toBe(false)
     expect(res.rowErrors['travellers.0.ageGroup']).toBe(
-      'At 30 on departure, this traveler is an Adult.'
+      'At 30 on departure, this traveller is an Adult.'
     )
   })
 
@@ -84,12 +84,12 @@ describe('interpretAgeGroupValidation (Step 7)', () => {
 
     expect(res.canProceed).toBe(false)
     expect(res.rowErrors['travellers.0.ageGroup']).toBe(
-      'At 30 on departure, this traveler is an Adult.'
+      'At 30 on departure, this traveller is an Adult.'
     )
   })
 
-  it('warns without blocking when an insurer is missing from a row insurable_by, or top-level insurable_by / insurers is empty', () => {
-    const partial = interpretAgeGroupValidation(200, {
+  it('splits insurable_by warnings between Individual and Family/Group parties (Step 18)', () => {
+    const body = {
       success: true,
       data: {
         insurers: ['MIC', 'OONA'],
@@ -97,26 +97,82 @@ describe('interpretAgeGroupValidation (Step 7)', () => {
         travellers: [
           {
             index: 0,
+            age: 40,
+            age_group_is_valid: true,
+            insurable_by: ['MIC', 'OONA'],
+          },
+          {
+            index: 1,
             age: 78,
             age_group_is_valid: true,
             insurable_by: ['OONA'],
           },
         ],
       },
-    })
-    expect(partial.canProceed).toBe(true)
-    expect(partial.warnings).toContain('Malayan plans will be view-only for Traveler 1.')
+    }
 
-    const noneBuyable = interpretAgeGroupValidation(200, {
-      success: true,
-      data: {
-        insurers: ['MIC'],
-        insurable_by: [],
-        travellers: [],
+    const individual = interpretAgeGroupValidation(200, body, 'individual')
+    expect(individual.canProceed).toBe(true)
+    expect(individual.warnings).toContain(
+      "Traveller 2 is not insurable: Malayan won't cover this traveller, but may still offer plans for the others."
+    )
+
+    const family = interpretAgeGroupValidation(200, body, 'family')
+    expect(family.canProceed).toBe(true)
+    expect(family.warnings).toContain(
+      "Traveller 2 is not insurable: Malayan won't offer plans for this party."
+    )
+
+    // Individual party where top-level insurable_by is [] because each insurer
+    // covers a different traveller: do NOT emit a "No insurer will offer a plan" warning.
+    const splitInsurers = interpretAgeGroupValidation(
+      200,
+      {
+        success: true,
+        data: {
+          insurers: ['MIC', 'OONA'],
+          insurable_by: [],
+          travellers: [
+            { index: 0, age: 40, age_group_is_valid: true, insurable_by: ['MIC'] },
+            { index: 1, age: 78, age_group_is_valid: true, insurable_by: ['OONA'] },
+          ],
+        },
       },
-    })
-    expect(noneBuyable.canProceed).toBe(true)
-    expect(noneBuyable.warnings).toContain('No plan can be bought for this party.')
+      'individual'
+    )
+    expect(splitInsurers.canProceed).toBe(true)
+    expect(splitInsurers.warnings).not.toContain('No insurer will offer a plan for this party.')
+
+    // Individual party where NO insurer can insure anyone -> warn
+    const individualNone = interpretAgeGroupValidation(
+      200,
+      {
+        success: true,
+        data: {
+          insurers: ['MIC'],
+          insurable_by: [],
+          travellers: [{ index: 0, age: 78, age_group_is_valid: true, insurable_by: [] }],
+        },
+      },
+      'individual'
+    )
+    expect(individualNone.canProceed).toBe(true)
+    expect(individualNone.warnings).toContain('No insurer will offer a plan for this party.')
+
+    const familyNone = interpretAgeGroupValidation(
+      200,
+      {
+        success: true,
+        data: {
+          insurers: ['MIC'],
+          insurable_by: [],
+          travellers: [],
+        },
+      },
+      'family'
+    )
+    expect(familyNone.canProceed).toBe(true)
+    expect(familyNone.warnings).toContain('No insurer will offer a plan for this party.')
 
     const noInsurers = interpretAgeGroupValidation(200, {
       success: true,
@@ -130,10 +186,10 @@ describe('interpretAgeGroupValidation (Step 7)', () => {
     expect(noInsurers.warnings).toContain('No insurer serves this trip.')
   })
 
-  it('Step 12: uses insurable_age.message for warn when status is invalid', () => {
+  it('Step 12 + 18: uses insurable_age.message with party-specific suffix when status is invalid', () => {
     const ownMessage =
       'Traveller 1 is not insurable: born 12 March 1946, 80 years old on the departure date (10 January 2027), above Malayan Insurance\'s maximum age of 75 (it insures ages 1 to 75).'
-    const res = interpretAgeGroupValidation(200, {
+    const body = {
       success: true,
       data: {
         insurers: ['MIC', 'OONA'],
@@ -141,6 +197,12 @@ describe('interpretAgeGroupValidation (Step 7)', () => {
         travellers: [
           {
             index: 0,
+            age: 40,
+            age_group_is_valid: true,
+            insurable_by: ['MIC', 'OONA'],
+          },
+          {
+            index: 1,
             age: 80,
             age_group_is_valid: true,
             insurable_by: ['OONA'],
@@ -154,9 +216,18 @@ describe('interpretAgeGroupValidation (Step 7)', () => {
           },
         ],
       },
-    })
-    expect(res.canProceed).toBe(true)
-    expect(res.warnings).toContain(ownMessage)
+    }
+    const indRes = interpretAgeGroupValidation(200, body, 'individual')
+    expect(indRes.canProceed).toBe(true)
+    expect(indRes.warnings).toContain(
+      `${ownMessage} Malayan won't cover this traveller, but may still offer plans for the others.`
+    )
+
+    const famRes = interpretAgeGroupValidation(200, body, 'family')
+    expect(famRes.canProceed).toBe(true)
+    expect(famRes.warnings).toContain(
+      `${ownMessage} Malayan won't offer plans for this party.`
+    )
   })
 
   it('Step 12: does not show not_checked insurable_age.message to customers', () => {
@@ -228,7 +299,7 @@ describe('interpretAgeGroupValidation (Step 7)', () => {
       },
     })
     expect(res.canProceed).toBe(true)
-    expect(res.warnings).toContain('Oona plans will be view-only for Traveler 1.')
+    expect(res.warnings).toContain("Traveller 1 is not insurable: Oona won't offer plans for this traveller.")
   })
 
   it('maps 422 field errors and gateway-only messages', () => {

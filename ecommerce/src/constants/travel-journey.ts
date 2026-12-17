@@ -1,7 +1,7 @@
 export const TRAVEL_JOURNEY_STEPS = [
   { title: 'Search' },
   { title: 'Plan details' },
-  { title: 'Traveler info' },
+  { title: 'Traveller info' },
   { title: 'Review' },
   { title: 'Payment' },
 ] as const

@@ -28,6 +28,7 @@ export const travellerEntrySchema = z.object({
   dateOfBirth: z.string(),
   isLead: z.boolean(),
   ageGroup: z.enum(['adult', 'child']).optional(),
+  displayIndex: z.number().optional(),
 })
 
 export const travelInsuranceSchema = z
@@ -35,8 +36,8 @@ export const travelInsuranceSchema = z
     partyType: partyTypeSchema,
     travellers: z
       .array(travellerEntrySchema)
-      .min(1, 'At least one traveler is required')
-      .max(MAX_TRAVELLERS, `Maximum ${MAX_TRAVELLERS} travelers allowed`),
+      .min(1, 'At least one traveller is required')
+      .max(MAX_TRAVELLERS, `Maximum ${MAX_TRAVELLERS} travellers allowed`),
     travelDetailList: z
       .array(TravelDetailSchema)
       .min(1, 'Must have at least one pair of origin and destination'),
@@ -66,7 +67,7 @@ export const travelInsuranceSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['partyType'],
-        message: 'A trip with one traveler must be an Individual party',
+        message: 'A trip with one traveller must be an Individual party',
       })
     }
 
@@ -74,7 +75,7 @@ export const travelInsuranceSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['travellers'],
-        message: 'Family or group trips require at least 2 travelers',
+        message: 'Family or group trips require at least 2 travellers',
       })
     }
 
@@ -86,7 +87,7 @@ export const travelInsuranceSchema = z
         ctx.addIssue({
           code: 'custom',
           path: ['travellers', idx, 'dateOfBirth'],
-          message: 'Enter the traveler’s birth date',
+          message: 'Enter the traveller’s birth date',
         })
         return
       }
@@ -105,7 +106,7 @@ export const travelInsuranceSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['travellers'],
-        message: 'Exactly one traveler must be the lead',
+        message: 'Exactly one traveller must be the lead',
       })
     }
 
@@ -118,7 +119,7 @@ export const travelInsuranceSchema = z
           code: 'custom',
           path: ['travellers'],
           message:
-            'At least one traveler must be 18 or older on the departure date.',
+            'At least one traveller must be 18 or older on the departure date.',
         })
       } else if (
         leads.length === 1 &&
@@ -127,7 +128,7 @@ export const travelInsuranceSchema = z
         ctx.addIssue({
           code: 'custom',
           path: ['travellers'],
-          message: 'Lead traveler must be 18 or older on the departure date.',
+          message: 'Lead traveller must be 18 or older on the departure date.',
         })
       }
     }
@@ -358,6 +359,7 @@ export const personalInfoSchema = z
         .optional(),
     }),
     isPrincipalApplicant: z.boolean().optional(),
+    displayIndex: z.number().optional(),
     selectedAddons: z.array(z.string()),
     isCovidVaccinated: z.boolean().optional(),
     is_data_sharing_consent: z.boolean().refine((val) => val === true, {

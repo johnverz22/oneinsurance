@@ -168,7 +168,7 @@ describe('PDF generators (T7.1 & T7.2)', () => {
       route: 'Philippines - Japan',
       dates: '20 Dec - 23 Dec 2026',
       duration: '4 days',
-      travellers: '2 travelers',
+      travellers: '2 travellers',
       recipient: 'Maria Santos',
       groups: [],
       payment: {

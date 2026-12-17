@@ -21,7 +21,8 @@ import { IssuanceProgressTracker, IssuanceStepper } from '@/components/travel-in
 import { IssueQuoteError, useIssueQuoteRequest } from '@/app/data/mutations/issue-quote-request'
 import { usePaymentSync } from '@/app/data/mutations/payment'
 import { useFullQuoteResponseStore, useTravelInsuranceStore } from '@/store/travel-insurance-store'
-import { selectCounts } from '@/store/travel-selectors'
+import { selectCoveredCounts } from '@/store/travel-selectors'
+import { getLeftOutTravellerIndices } from '@/utils/travel/plan-view-model'
 import { InsurerLogo } from '@/components/travel-insurance/insurer-logo'
 import { resolveInsurerLogo, type ResolvedInsurerLogo } from '@/utils/travel/insurer-logo'
 import { COMPANIES, CARRIER_BRAND_COLORS } from '@/constants/companies'
@@ -31,6 +32,7 @@ import { formatAmount } from '@/utils/currency'
 import { getPrincipal } from '@/utils/traveller-form'
 import { cn } from '@/lib/utils'
 import { resolveAgentCode } from '@/lib/agent-code'
+import { hydrateCompletedFromResume } from '@/utils/proposal-loader'
 
 type Stage = 'verifying' | 'issuing' | 'pending' | 'rejected' | 'unknown' | 'issueError' | 'groupProcessing' | 'issueUnconfirmed' | 'noPayment' | 'noSession'
 
@@ -99,33 +101,50 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
   // be no local merchant_transaction_id (external payment), so fall back to
   // the proposal number as the reference; the IGW resolves it by proposal.
   const paidFlag = searchParams.get('paid') === '1'
+  const resumeState = searchParams.get('state')
+  const resumeStream = searchParams.get('stream')
   const txn = returnTxn || submitted?.data?.merchant_transaction_id || null
   const issueRef = txn || proposalNo || null
-  const alreadyIssued = !!proposalNo && !!issued?.data?.policy_no && issued.data.proposal_number === proposalNo
+  const issuedPolicyNo = issued?.data?.policy_no ?? issued?.data?.quotes?.[0]?.policy_no
+  const issuedProposalNo =
+    issued?.data?.proposal_number ??
+    issued?.data?.lead_proposal_number ??
+    issued?.data?.quotes?.[0]?.proposal_number
+  const alreadyIssued = !!proposalNo && !!issuedPolicyNo && issuedProposalNo === proposalNo
 
   const [txnRef] = useState(txn)
   const [stage, setStage] = useState<Stage>(
     !proposalNo
       ? 'noSession'
-      : alreadyIssued || paidFlag
+      : alreadyIssued
         ? 'issuing'
-        : !txn
-          ? 'noPayment'
-          : returnStatus === 'failure'
-            ? 'rejected'
-            : 'verifying',
+        : resumeState === 'paid_not_issued'
+          ? 'groupProcessing'
+          : paidFlag
+            ? 'issuing'
+            : !txn
+              ? 'noPayment'
+              : returnStatus === 'failure'
+                ? 'rejected'
+                : 'verifying',
   )
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const [pollTimedOut, setPollTimedOut] = useState(false)
   const [groupProcessingReason, setGroupProcessingReason] = useState<'partially_issued' | 'paid_not_issued'>('paid_not_issued')
   const started = useRef(false)
   const alive = useRef(true)
+  const issuedFromResume = useRef(false)
   const cleanupStream = useRef<() => void>(() => {})
 
   const { mutateAsync: syncPayment } = usePaymentSync()
   const { mutateAsync: issueQuote } = useIssueQuoteRequest()
 
-  const email = billing?.email || getPrincipal(travelersInfo)?.email || ''
+  const email =
+    billing?.email ||
+    getPrincipal(travelersInfo)?.email ||
+    apiData?.PolicyCustomerList?.[0]?.Email ||
+    ''
 
   const goToPolicy = () => {
     useTravelInsuranceStore.getState().setStep(7)
@@ -151,7 +170,17 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
         })
         const body = await res.json()
         const state: string = body?.data?.state
-        if (state === 'completed') return goToPolicy()
+        if (state === 'completed') {
+          hydrateCompletedFromResume(body, proposalNo!)
+          return goToPolicy()
+        }
+        if (state === 'paid') {
+          if (!issuedFromResume.current) {
+            issuedFromResume.current = true
+            return issue(paidTxn)
+          }
+          continue
+        }
         if (state === 'paid_not_issued') {
           setGroupProcessingReason('paid_not_issued')
           return setStage('groupProcessing')
@@ -166,7 +195,8 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
         // network blip — keep polling
       }
     }
-    // 5 min elapsed — leave on issuing screen, customer can come back
+    // 5 min elapsed — stop asking, keep payment-received message, customer can come back later
+    if (alive.current) setPollTimedOut(true)
   }
 
   // ---------------------------------------------------------------------------
@@ -192,9 +222,33 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
 
     const cleanup = () => { try { es.close() } catch { /* ignore */ } }
 
-    const onCompleted = () => {
+    const onCompleted = async (event: MessageEvent) => {
       cleanup()
-      goToPolicy()
+      let hydrated = false
+      if (event.data) {
+        try {
+          const parsed = JSON.parse(event.data)
+          const wrapped = parsed?.data ? parsed : { data: parsed }
+          hydrated = !!hydrateCompletedFromResume(wrapped, proposalNo!)
+        } catch {
+          /* fall through to resume fetch */
+        }
+      }
+      if (!hydrated && proposalNo) {
+        try {
+          const res = await fetch(
+            `/api/travel-insurance/full-quote/${encodeURIComponent(proposalNo)}`,
+            { headers: { Accept: 'application/json' }, cache: 'no-store' }
+          )
+          const body = await res.json().catch(() => null)
+          if (body?.data?.state === 'completed') {
+            hydrateCompletedFromResume(body, proposalNo)
+          }
+        } catch {
+          /* ignore */
+        }
+      }
+      if (alive.current) goToPolicy()
     }
     const onPaidNotIssued = () => {
       cleanup()
@@ -255,8 +309,8 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
         return setStage('issueUnconfirmed')
       }
 
-      // 202 / 409 issue_in_progress: being issued in background — open stream or poll
-      if (status === 202 || code === 'issue_in_progress') {
+      // 202 / 409 issue_in_progress / 409 request_in_progress: being issued in background — open stream or poll
+      if (status === 202 || code === 'issue_in_progress' || code === 'request_in_progress') {
         if (streamPath) {
           openIssueStream(streamPath, paidTxn)
         } else {
@@ -305,13 +359,30 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
 
   const start = useEffectEvent(() => {
     if (alreadyIssued) return goToPolicy()
+    if (resumeState === 'paid_not_issued') return
+
+    if (resumeState === 'issue_in_progress') {
+      const ref = issueRef || proposalNo!
+      if (resumeStream) {
+        openIssueStream(resumeStream, ref)
+      } else {
+        void pollResume(ref)
+      }
+      return
+    }
+
+    if (resumeState === 'paid' && issueRef) {
+      issuedFromResume.current = true
+      return issue(issueRef)
+    }
 
     // If we've already called issue for this proposal (even before a reload),
     // go straight to resume — never call issue a second time.
     const attemptKey = `oi_issue:${proposalNo}`
     let priorTxn: string | null = null
     try { priorTxn = sessionStorage.getItem(attemptKey) } catch { /* ignore */ }
-    if (priorTxn && stage === 'issuing') {
+    if (priorTxn && (stage === 'issuing' || stage === 'verifying')) {
+      setStage('issuing')
       void pollResume(priorTxn)
       return
     }
@@ -346,7 +417,7 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
   const days = getTripDays(departure, returning)
   const origin = countryLabel(detail?.PlaceOfOrgin) || 'Philippines'
   const destinations = travelDetails.travelDetailList.map((d) => countryLabel(d.TravelCountry)).filter(Boolean).join(', ')
-  const counts = selectCounts({ travelDetails })
+  const counts = selectCoveredCounts({ travelDetails, coverageOption })
   const travellers = counts.total
   const tripRange = formatTripRange(departure, returning)
   const fullRoute = [origin, destinations, origin].filter(Boolean).join(' \u2192 ')
@@ -361,7 +432,10 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
   // Payment-page style premium breakdown
   const selectedAddons = useMemo(() => {
     if (!plan) return []
-    const chosenCodes = new Set(travelersInfo.flatMap((t) => t.selectedAddons ?? []))
+    const leftOut = getLeftOutTravellerIndices(plan)
+    const chosenCodes = new Set(
+      travelersInfo.flatMap((t, idx) => (leftOut.has(idx) ? [] : (t.selectedAddons ?? [])))
+    )
     return Object.entries(groupPlanBenefits(plan).groupedAddonBenefits)
       .filter(([code, g]) => g.children.length > 0 && chosenCodes.has(code))
       .map(([code, g]) => ({
@@ -419,14 +493,19 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
               id="issuance-title"
               className="text-2xl font-semibold tracking-tight text-[#006838] dark:text-[#d0e3c8] sm:text-3xl"
             >
-              Finalizing your policy
+              {stage === 'verifying'
+                ? 'Confirming your payment'
+                : pollTimedOut
+                  ? 'Payment received, issuing your policy'
+                  : 'Issuing your policy'}
             </h1>
             <p id="issuance-description" className="mt-3 text-base leading-7 text-[var(--text-sub)] dark:text-[var(--text-sub)]">
-              Please keep this page open. We&rsquo;re getting your electronic Certificate of Coverage (eCOC) and
-              acknowledgement receipt ready.
+              {pollTimedOut
+                ? 'Your payment has been received. Your policy is still being issued — you can safely close this page and come back to your quote later.'
+                : 'Please keep this page open. We\u2019re getting your electronic Certificate of Coverage (eCOC) and acknowledgement receipt ready.'}
             </p>
 
-            <IssuanceStepper stage={stage} />
+            {!pollTimedOut && <IssuanceStepper stage={stage} />}
 
             <div className="travel-issuance-email">
               <Mail className="mt-0.5 size-5 shrink-0 text-[#006838] dark:text-[#d0e3c8]" aria-hidden />
@@ -448,29 +527,42 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
             aria-labelledby="issuance-title"
             aria-describedby="issuance-description"
           >
-            <h1
-              id="issuance-title"
-              className="text-2xl font-semibold tracking-tight text-[#006838] dark:text-[#d0e3c8] sm:text-3xl"
-            >
-              {groupProcessingReason === 'partially_issued'
-                ? 'Payment received, some policies need attention'
-                : 'Payment received, being processed'}
-            </h1>
-            <p id="issuance-description" className="text-base leading-7 text-[var(--text-sub)]">
-              {groupProcessingReason === 'partially_issued' ? (
-                <>
-                  Your payment has been received. Some policies in your group were issued successfully, but
-                  one or more could not be completed at this time. Our support team has been alerted and will
-                  follow up with you. Please do not make another payment.
-                </>
-              ) : (
-                <>
-                  Your payment has been received and your policies are being issued. Please do not make
-                  another payment. Your electronic Certificates of Coverage (eCOC) will be sent to{' '}
-                  {email ? <strong className="break-all font-semibold">{email}</strong> : 'your email address'}.
-                </>
-              )}
-            </p>
+            <div className="flex items-start gap-3">
+              <span
+                className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400"
+                aria-hidden="true"
+              >
+                <AlertTriangle className="size-5" />
+              </span>
+              <h1
+                id="issuance-title"
+                className="text-2xl font-semibold tracking-tight text-[var(--text-main)] dark:text-[var(--text-main)] sm:text-3xl"
+              >
+                {groupProcessingReason === 'partially_issued'
+                  ? 'Payment received, some policies need attention'
+                  : 'Payment received, policy not issued yet'}
+              </h1>
+            </div>
+            <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 dark:border-amber-700/40 dark:bg-amber-900/20">
+              <p className="text-sm font-semibold text-amber-900 dark:text-amber-300">
+                Please do not make another payment.
+              </p>
+              <p id="issuance-description" className="mt-1 text-base leading-6 text-amber-800 dark:text-amber-400">
+                {groupProcessingReason === 'partially_issued' ? (
+                  <>
+                    Your payment has been received. Some policies in your group were issued successfully, but
+                    one or more could not be completed at this time. Our support team has been alerted and will
+                    follow up with you.
+                  </>
+                ) : (
+                  <>
+                    Your payment has been received, but your policy could not be issued automatically. Our support
+                    team has been alerted and will follow up with you directly. Your coverage is confirmed only
+                    once your policy is issued.
+                  </>
+                )}
+              </p>
+            </div>
             <div className="rounded-md border border-[var(--border)] bg-[var(--subtle)] px-4 py-3 text-sm text-[var(--text-sub)]">
               Proposal reference: <strong className="font-mono text-[var(--text-main)]">{proposalNo}</strong>
               {txn && (
@@ -478,6 +570,28 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
                   {' · '}Payment reference: <strong className="font-mono text-[var(--text-main)]">{txn}</strong>
                 </>
               )}
+            </div>
+            <div className="rounded-md border border-[#dfe7df] px-4 py-4 dark:border-[#3d4140]">
+              <h2 className="text-base font-semibold text-[#006838] dark:text-[#d0e3c8]">Need help?</h2>
+              <p className="mt-1 text-base leading-6 text-[var(--text-sub)] dark:text-[var(--text-sub)]">
+                Contact IFRC Insurance about this paid proposal. Keep your proposal and payment references handy.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
+                <a
+                  href="tel:+63286335681"
+                  className="inline-flex items-center gap-2 text-sm font-medium text-[#006838] hover:underline dark:text-[#d0e3c8]"
+                >
+                  <Phone className="size-4 shrink-0" aria-hidden />
+                  (02) 8633 5681
+                </a>
+                <a
+                  href="mailto:sales@ifrcinsurance.com"
+                  className="inline-flex items-center gap-2 text-sm font-medium text-[#006838] hover:underline dark:text-[#d0e3c8]"
+                >
+                  <Mail className="size-4 shrink-0" aria-hidden />
+                  sales@ifrcinsurance.com
+                </a>
+              </div>
             </div>
           </section>
         ) : stage === 'issueUnconfirmed' ? (
@@ -518,19 +632,14 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
           <NeedsAttention
             proposalNo={proposalNo}
             txn={txn}
-            attempt={attempt}
-            base={base}
             origin={origin}
             destinations={destinations}
             fullRoute={fullRoute}
             tripRange={tripRange}
             days={days}
             travellers={travellers}
-            onIssue={() => issueRef && issue(issueRef)}
-            setAttempt={setAttempt}
-            aliveRef={alive}
             sidebarProps={sidebarProps}
-            noRetry={groupProcessingReason === 'partially_issued'}
+            partiallyIssued={groupProcessingReason === 'partially_issued'}
           />
         ) : (
           <section
@@ -540,13 +649,10 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
           >
             <Outcome
               stage={stage}
-              error={error}
               proposalNo={proposalNo}
               txn={txn}
               base={base}
-              attempt={attempt}
               onRetry={recheck}
-              onIssue={() => issueRef && issue(issueRef)}
             />
           </section>
         )}
@@ -657,7 +763,7 @@ function PaymentSidebar({
                 &#x20B1;{fmt(totalPremium)}
               </p>
               <p className="mt-1 text-xs text-[var(--text-sub)] dark:text-[var(--text-sub)]">
-                For {travellers} {travellers === 1 ? 'traveler' : 'travelers'}
+                For {travellers} {travellers === 1 ? 'traveller' : 'travellers'}
               </p>
             </div>
           </>
@@ -768,8 +874,8 @@ function TravelDetailsDisclosure({
             <div className="flex items-start gap-2">
               <Users className="mt-0.5 size-4 shrink-0 text-[var(--text-sub)] dark:text-[var(--text-sub)]" aria-hidden />
               <div>
-                <p className="text-xs text-[var(--text-sub)] dark:text-[var(--text-sub)]">Travelers</p>
-                <p className="mt-0.5 text-sm font-medium">{travellers} {travellers === 1 ? 'traveler' : 'travelers'}</p>
+                <p className="text-xs text-[var(--text-sub)] dark:text-[var(--text-sub)]">Travellers</p>
+                <p className="mt-0.5 text-sm font-medium">{travellers} {travellers === 1 ? 'traveller' : 'travellers'}</p>
               </div>
             </div>
           </div>
@@ -786,41 +892,30 @@ function TravelDetailsDisclosure({
 interface NeedsAttentionProps {
   proposalNo?: string
   txn: string | null
-  attempt: number
-  base: string
   origin: string
   destinations: string
   fullRoute: string
   tripRange: string
   days: number
   travellers: number
-  onIssue: () => void
-  setAttempt: React.Dispatch<React.SetStateAction<number>>
-  aliveRef: React.MutableRefObject<boolean>
   sidebarProps: PaymentSidebarProps
-  noRetry?: boolean
+  partiallyIssued?: boolean
 }
 
 function NeedsAttention({
   proposalNo,
   txn,
-  attempt,
-  base,
   origin,
   destinations,
   fullRoute,
   tripRange,
   days,
   travellers,
-  onIssue,
-  setAttempt,
-  aliveRef,
   sidebarProps,
-  noRetry = false,
+  partiallyIssued = false,
 }: NeedsAttentionProps) {
   const [copiedProposal, setCopiedProposal] = useState(false)
   const [copiedTxn, setCopiedTxn] = useState(false)
-  const [isRetrying, setIsRetrying] = useState(false)
 
   const copy = async (text: string, setCopied: (v: boolean) => void) => {
     try {
@@ -830,14 +925,6 @@ function NeedsAttention({
     } catch {
       /* ignore */
     }
-  }
-
-  const handleRetry = () => {
-    aliveRef.current = true
-    setAttempt((n) => n + 1)
-    setIsRetrying(true)
-    // The parent's onIssue sets stage back to 'issuing', which will hide this component
-    onIssue()
   }
 
   return (
@@ -863,7 +950,7 @@ function NeedsAttention({
               id="issuance-title"
               className="text-2xl font-semibold tracking-tight text-[var(--text-main)] dark:text-[var(--text-main)] sm:text-3xl"
             >
-              {noRetry ? 'Payment received, some policies need attention' : 'Payment received, policy not issued yet'}
+              {partiallyIssued ? 'Payment received, some policies need attention' : 'Payment received, policy not issued yet'}
             </h1>
           </div>
 
@@ -876,30 +963,11 @@ function NeedsAttention({
               Please do not make another payment.
             </p>
             <p className="mt-1 text-base leading-6 text-amber-800 dark:text-amber-400">
-              {noRetry
+              {partiallyIssued
                 ? 'Some policies in your group were issued successfully, but one or more could not be completed. Our support team has been alerted and will follow up with you directly.'
                 : 'We’ve emailed you an update. Our team is working to resolve the issue with your policy and will keep you informed. Your coverage is confirmed only once your policy is issued. If your trip starts soon, contact us with the references below.'}
             </p>
           </div>
-
-          {/* Retry CTA — hidden for terminal states like partially_issued */}
-          {!noRetry && (
-          <div>
-            <button
-              type="button"
-              onClick={handleRetry}
-              disabled={isRetrying}
-              className="btn-primary inline-flex min-h-11 items-center justify-center gap-2 px-6 py-3 text-sm font-semibold disabled:opacity-60"
-            >
-              {isRetrying ? (
-                <Loader2 className="size-4 animate-spin" aria-hidden />
-              ) : (
-                <RefreshCw className="size-4" aria-hidden />
-              )}
-              {attempt > 0 ? 'Try again' : 'Try issuing my policy'}
-            </button>
-          </div>
-          )}
 
           {/* Travel details disclosure */}
           <TravelDetailsDisclosure
@@ -1060,22 +1128,16 @@ const OUTCOMES: Record<
 
 function Outcome({
   stage,
-  error,
   proposalNo,
   txn,
   base,
-  attempt,
   onRetry,
-  onIssue,
 }: {
   stage: Exclude<Stage, 'verifying' | 'issuing' | 'issueError' | 'groupProcessing' | 'issueUnconfirmed'>
-  error: string | null
   proposalNo?: string
   txn: string | null
   base: string
-  attempt: number
   onRetry: () => void
-  onIssue: () => void
 }) {
   const o = OUTCOMES[stage]
   const warn = stage === 'pending' || stage === 'unknown'

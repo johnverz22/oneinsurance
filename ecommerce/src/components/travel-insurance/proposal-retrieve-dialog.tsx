@@ -76,9 +76,11 @@ export function ProposalRetrieveDialog({
     }
     if (result.status === 'issued' && result.next === 'issuance') {
       onClose()
-      router.push(
-        `/${agentCode}/travel-insurance/issuance?paid=1${result.paymentRef ? `&txn=${encodeURIComponent(result.paymentRef)}` : ''}`
-      )
+      const params = new URLSearchParams({ paid: '1' })
+      if (result.paymentRef) params.set('txn', result.paymentRef)
+      if (result.resumeState) params.set('state', result.resumeState)
+      if (result.streamPath) params.set('stream', result.streamPath)
+      router.push(`/${agentCode}/travel-insurance/issuance?${params.toString()}`)
       return
     }
 

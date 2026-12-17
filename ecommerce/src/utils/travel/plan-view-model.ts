@@ -6,20 +6,36 @@ import { sumDecimalStrings, toCents } from './money'
 
 export type InsurancePlan = z.infer<typeof InsurancePlanSchema>
 
+/**
+ * Returns the canonical compare-order indices of travellers left out by a
+ * partial Individual card (`is_insurable === false`). Empty when all
+ * travellers are covered or the plan has no per-traveller breakdown.
+ */
+export function getLeftOutTravellerIndices(
+  plan: Pick<InsurancePlan, 'TravellerPremiums'> | null | undefined
+): Set<number> {
+  const set = new Set<number>()
+  for (const tp of plan?.TravellerPremiums ?? []) {
+    if (tp.is_insurable === false) set.add(tp.index)
+  }
+  return set
+}
+
 export type PlanCardVariant =
   | 'malayan-individual-group'
   | 'total-only'
   | 'oona-shared'
-  | 'view-only'
 
 export interface PlanBreakdownRow {
   index: number
+  displayIndex: number
   label: string
   isLead: boolean
   ageGroupLabel: 'Adult' | 'Child'
   age: number
   ageBandText: string
-  premium: string
+  /** null when is_insurable is false */
+  premium: string | null
   isInsurable: boolean
 }
 
@@ -32,51 +48,24 @@ export interface PlanViewModel {
   showBreakdown: boolean
   rows: PlanBreakdownRow[]
   hasMoreThanFour: boolean
-  viewOnlyReason: string | null
   addonCount: number
   addonHint: string | null
 }
 
-/** Single-line row label, e.g. "Traveler 1 · Adult". Ages and age bands are intentionally omitted. */
+/** Single-line row label, e.g. "Traveller 1 · Adult". Ages and age bands are intentionally omitted. */
 export function formatTravellerRowLabel(
   row: Pick<PlanBreakdownRow, 'label' | 'ageGroupLabel'>
 ): string {
   return `${row.label} · ${row.ageGroupLabel}`
 }
 
-function joinWithAnd(items: (string | number)[]): string {
-  const strs = items.map(String)
-  if (strs.length <= 1) return strs[0] ?? ''
-  if (strs.length === 2) return `${strs[0]} and ${strs[1]}`
-  return `${strs.slice(0, -1).join(', ')} and ${strs[strs.length - 1]}`
-}
 
-function buildViewOnlySentence(plan: InsurancePlan): string | null {
-  if (!plan.IsViewOnly) return null
-
-  const flagged = (plan.TravellerPremiums ?? []).filter((tp) => !tp.is_insurable)
-  if (flagged.length === 0) {
-    return plan.ViewOnlyReason ?? 'This plan is for viewing only and cannot be purchased.'
-  }
-
-  const bandMin = flagged[0].age_band.min_age
-  const bandMax = flagged[0].age_band.max_age
-
-  if (flagged.length === 1) {
-    const t = flagged[0]
-    return `Traveler ${t.index + 1} (${t.age} yrs) is outside the ages this plan insures (${bandMin}–${bandMax}). The price uses the nearest age band, for viewing only.`
-  }
-
-  const nums = joinWithAnd(flagged.map((t) => t.index + 1))
-  return `Travelers ${nums} are outside the ages this plan insures (${bandMin}–${bandMax}). The price uses the nearest age band, for viewing only.`
-}
 
 export function buildPlanViewModel(
   plan: InsurancePlan,
   travellers: readonly TravellerView[],
   partyType: PartyType
 ): PlanViewModel {
-  const isViewOnly = Boolean(plan.IsViewOnly)
   const isOona = plan.InsurerCode === 'OONA'
   const count = travellers.length
   const hasPerTravellerBreakdown =
@@ -86,9 +75,7 @@ export function buildPlanViewModel(
     plan.TravellerPremiums.length > 0
 
   let variant: PlanCardVariant
-  if (isViewOnly) {
-    variant = 'view-only'
-  } else if (isOona) {
+  if (isOona) {
     variant = 'oona-shared'
   } else if (hasPerTravellerBreakdown) {
     variant = 'malayan-individual-group'
@@ -104,7 +91,7 @@ export function buildPlanViewModel(
       const localAge = travellers[tp.index]?.age
       if (localAge !== null && localAge !== undefined && localAge !== tp.age) {
         console.warn(
-          `[travel] Age drift for traveler ${tp.index + 1}: FE=${localAge}, BE=${tp.age}`
+          `[travel] Age drift for traveller ${tp.index + 1}: FE=${localAge}, BE=${tp.age}`
         )
       }
     }
@@ -115,22 +102,30 @@ export function buildPlanViewModel(
 
   if (hasPerTravellerBreakdown && plan.TravellerPremiums) {
     const candidateRows: PlanBreakdownRow[] = [...plan.TravellerPremiums]
-      .sort((a, b) => a.index - b.index)
-      .map((tp) => ({
-        index: tp.index,
-        label: `Traveler ${tp.index + 1}`,
-        isLead: tp.is_lead,
-        ageGroupLabel: tp.age_group === 'adult' ? 'Adult' : 'Child',
-        age: tp.age,
-        ageBandText: ageBandLabel(tp.age_band.min_age, tp.age_band.max_age),
-        premium: tp.premium,
-        isInsurable: tp.is_insurable,
-      }))
+      .map((tp) => {
+        const view = travellers.find((t) => t.index === tp.index) ?? travellers[tp.index]
+        const displayIndex = view?.displayIndex ?? tp.index + 1
+        return {
+          index: tp.index,
+          displayIndex,
+          label: `Traveller ${displayIndex}`,
+          isLead: tp.is_lead,
+          ageGroupLabel: (tp.age_group === 'adult' ? 'Adult' : 'Child') as 'Adult' | 'Child',
+          age: tp.age,
+          ageBandText: tp.age_band ? ageBandLabel(tp.age_band.min_age, tp.age_band.max_age) : '',
+          premium: tp.premium,   // null for is_insurable:false rows
+          isInsurable: tp.is_insurable,
+        }
+      })
+      .sort((a, b) => a.displayIndex - b.displayIndex)
 
+    // Sum only insurable rows — uninsurable rows have premium:null and are
+    // excluded from the total (premium.amount already reflects this).
     try {
-      const sumStr = sumDecimalStrings(candidateRows.map((r) => r.premium))
+      const insurableRows = candidateRows.filter((r) => r.isInsurable && r.premium !== null)
+      const sumStr = sumDecimalStrings(insurableRows.map((r) => r.premium as string))
       if (toCents(sumStr) === toCents(total)) {
-        rows = candidateRows
+        rows = candidateRows        // include all rows (uninsurable ones render as "Not covered")
         showBreakdown = true
       } else if (process.env.NODE_ENV !== 'production') {
         console.warn(
@@ -145,34 +140,36 @@ export function buildPlanViewModel(
   const addonCount = (plan.AddonBenefits ?? []).filter((b) => !b.ParentBenefit).length
   const addonHint =
     isOona && addonCount > 0
-      ? `${addonCount} optional add-on${addonCount === 1 ? '' : 's'}, chosen per traveler`
+      ? `${addonCount} optional add-on${addonCount === 1 ? '' : 's'}, chosen per traveller`
       : null
 
   let policyPill: string | null = null
   let totalCaption: string
 
-  if (variant === 'view-only') {
-    totalCaption = 'Indicative total'
-  } else if (variant === 'malayan-individual-group') {
-    policyPill = `${count} policies · paid once`
-    totalCaption = `Total for ${count} travelers`
+  if (variant === 'malayan-individual-group') {
+    // Count only covered travellers for the pill + caption
+    const coveredCount =
+      rows.filter((r) => r.isInsurable).length ||
+      (plan.TravellerPremiums?.filter((tp) => tp.is_insurable).length ?? 0) ||
+      count
+    policyPill = `${coveredCount} ${coveredCount === 1 ? 'policy' : 'policies'} · paid once`
+    totalCaption = `Total for ${coveredCount} traveller${coveredCount === 1 ? '' : 's'}`
   } else if (variant === 'oona-shared') {
-    totalCaption = count >= 2 ? '1 shared policy' : 'Total for 1 traveler'
+    totalCaption = count >= 2 ? '1 shared policy' : 'Total for 1 traveller'
   } else {
     totalCaption =
-      count >= 2 ? `One policy for ${count} travelers` : 'Total for 1 traveler'
+      count >= 2 ? `One policy for ${count} travellers` : 'Total for 1 traveller'
   }
 
   return {
     variant,
-    purchasable: !isViewOnly,
+    purchasable: true,
     total,
     totalCaption,
     policyPill,
     showBreakdown,
     rows,
     hasMoreThanFour: rows.length > 4,
-    viewOnlyReason: buildViewOnlySentence(plan),
     addonCount,
     addonHint,
   }

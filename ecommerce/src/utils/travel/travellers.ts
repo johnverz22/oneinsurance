@@ -13,7 +13,7 @@ export function minTravellers(partyType: PartyType): number {
   return partyType === 'individual' ? 1 : 2
 }
 
-export function createEmptyTraveller(isLead = false): TravellerEntry {
+export function createEmptyTraveller(isLead = false, displayIndex?: number): TravellerEntry {
   const id =
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
       ? crypto.randomUUID()
@@ -22,6 +22,7 @@ export function createEmptyTraveller(isLead = false): TravellerEntry {
     id,
     dateOfBirth: '',
     isLead,
+    ...(displayIndex !== undefined ? { displayIndex } : {}),
   }
 }
 
@@ -136,12 +137,55 @@ export function normalizeTravellerOrder(
     return travellers.map((t, idx) => ({ ...t, isLead: idx === 0 }))
   }
 
+  // displayIndex is intentionally preserved — it tracks the user's original
+  // Traveller N label and must not be reset by reordering.
   const lead = { ...travellers[leadIdx], isLead: true }
   const others = travellers
     .filter((_, idx) => idx !== leadIdx)
     .map((t) => ({ ...t, isLead: false }))
 
   return [lead, ...others]
+}
+
+export function nextDisplayIndex(travellers: readonly TravellerEntry[]): number {
+  return (
+    travellers.reduce((max, t, i) => Math.max(max, t.displayIndex ?? i + 1), 0) + 1
+  )
+}
+
+/**
+ * Sort items by their 1-based `displayIndex` (falling back to array position)
+ * so UI lists keep the user's original entry order even when the store holds
+ * lead-first normalized order for the backend.
+ */
+export function sortByDisplayIndex<T extends { displayIndex?: number }>(
+  items: readonly T[]
+): T[] {
+  return items
+    .map((item, idx) => ({ item, order: item.displayIndex ?? idx + 1, idx }))
+    .sort((a, b) => a.order - b.order || a.idx - b.idx)
+    .map((entry) => entry.item)
+}
+
+/**
+ * Ensure every TravellerEntry has a unique 1-based displayIndex, preserving
+ * existing values and filling gaps for legacy/partial entries.
+ */
+export function ensureDisplayIndices(
+  travellers: readonly TravellerEntry[]
+): TravellerEntry[] {
+  const used = new Set<number>()
+  for (const t of travellers) {
+    if (t.displayIndex !== undefined) used.add(t.displayIndex)
+  }
+  let nextFallback = 1
+  return travellers.map((t) => {
+    if (t.displayIndex !== undefined) return t
+    while (used.has(nextFallback)) nextFallback++
+    const assigned = nextFallback
+    used.add(assigned)
+    return { ...t, displayIndex: assigned }
+  })
 }
 
 /**
@@ -151,9 +195,10 @@ export function toTravellerViews(
   travellers: readonly TravellerEntry[],
   departureIso: string
 ): TravellerView[] {
-  return travellers.map((t, index) => ({
+  return ensureDisplayIndices(travellers).map((t, index) => ({
     ...t,
     index,
+    displayIndex: t.displayIndex!,
     age: ageOn(t.dateOfBirth, departureIso),
     ageGroup: deriveAgeGroup(t.dateOfBirth, departureIso),
   }))
@@ -176,8 +221,8 @@ export function validateTravellerSet(
   if (travellers.length < min || travellers.length > MAX_TRAVELLERS) {
     errors['travellers.count'] =
       travellers.length < min
-        ? `${partyType === 'individual' ? 'Individual' : 'Family or group'} trips require at least ${min} traveler${min > 1 ? 's' : ''}.`
-        : `Maximum ${MAX_TRAVELLERS} travelers allowed.`
+        ? `${partyType === 'individual' ? 'Individual' : 'Family or group'} trips require at least ${min} traveller${min > 1 ? 's' : ''}.`
+        : `Maximum ${MAX_TRAVELLERS} travellers allowed.`
   }
 
   const hasDeparture = parseLocalIsoDate(departureIso) !== null
@@ -187,7 +232,7 @@ export function validateTravellerSet(
 
   travellers.forEach((t, idx) => {
     if (!t.dateOfBirth) {
-      errors[`travellers.${idx}.dateOfBirth`] = 'Enter the traveler’s birth date'
+      errors[`travellers.${idx}.dateOfBirth`] = 'Enter the traveller’s birth date'
       return
     }
     const parsed = parseLocalIsoDate(t.dateOfBirth)
@@ -202,19 +247,19 @@ export function validateTravellerSet(
     )
     if (!hasAdult) {
       errors['travellers.adult'] =
-        'At least one traveler must be 18 or older on the departure date.'
+        'At least one traveller must be 18 or older on the departure date.'
     }
   }
 
   const leads = travellers.filter((t) => t.isLead)
   if (leads.length !== 1) {
-    errors['travellers.lead'] = 'Exactly one traveler must be the lead.'
+    errors['travellers.lead'] = 'Exactly one traveller must be the lead.'
   } else if (
     hasDeparture &&
     !errors['travellers.adult'] &&
     deriveAgeGroup(leads[0].dateOfBirth, departureIso) !== 'adult'
   ) {
-    errors['travellers.lead'] = 'Lead traveler must be 18 or older on the departure date.'
+    errors['travellers.lead'] = 'Lead traveller must be 18 or older on the departure date.'
   }
 
   return errors

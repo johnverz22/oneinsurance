@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useMemo, useEffect, useRef, useCallback, useSyncExternalStore } from 'react'
+import { Fragment, useState, useMemo, useEffect, useRef, useCallback, useSyncExternalStore } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { Header } from '@/components/layout/header'
 import { useTravelInsuranceStore } from '@/store/travel-insurance-store'
@@ -12,10 +12,12 @@ import { COMPANIES } from '@/constants/companies'
 import { toPHP } from '@/utils/fx'
 import { formatAmount as money } from '@/utils/currency'
 import { buildPlanViewModel } from '@/utils/travel/plan-view-model'
+import { sortByDisplayIndex } from '@/utils/travel/travellers'
 import { TravellerPriceList } from '@/components/travel-insurance/traveller-price-list'
 import { InsurerLogo } from '@/components/travel-insurance/insurer-logo'
 import { PlanBadge } from '@/components/ui/plan-badge'
 import { resolveInsurerLogo } from '@/utils/travel/insurer-logo'
+import { carrierCodeForInsurer } from '@/utils/insurer-codes'
 import { PlanFilterSidebar, PLAN_SORT_OPTIONS, type PlanSortKey } from '@/components/travel-insurance/plan-filter-sidebar'
 import { PlanFilterSheet } from '@/components/travel-insurance/plan-filter-sheet'
 import { ModifySearchModal } from '@/components/travel-insurance/modify-search-modal'
@@ -49,7 +51,7 @@ import {
   getKeyBenefits,
 } from '@/utils/travel-benefits'
 import { resolveAgentCode } from '@/lib/agent-code'
-import { HIDE_PLAN_PRICES } from '@/lib/feature-flags'
+import { useHidePlanPrices } from '@/hooks/use-hide-plan-prices'
 
 const BENEFIT_ICONS: [RegExp, LucideIcon][] = [
   [/evacuat|repatriat|ambulance/i, Ambulance],
@@ -174,14 +176,16 @@ export default function Step2ChoosePlanPage() {
           : [...prev, id]
     )
 
-  const resolvedSortOptions = HIDE_PLAN_PRICES
+  const hidePlanPrices = useHidePlanPrices()
+
+  const resolvedSortOptions = hidePlanPrices
     ? PLAN_SORT_OPTIONS.filter((o) => o.value !== 'lowest')
     : PLAN_SORT_OPTIONS
 
   // Reset to 'match' if the active sort is 'lowest' and prices are now hidden
   useEffect(() => {
-    if (HIDE_PLAN_PRICES && sortBy === 'lowest') setSortBy('match')
-  }, [sortBy])
+    if (hidePlanPrices && sortBy === 'lowest') setSortBy('match')
+  }, [sortBy, hidePlanPrices])
 
   const isLoading = status === 'idle' || status === 'loading'
 
@@ -266,8 +270,6 @@ export default function Step2ChoosePlanPage() {
         return !q || plan.planName.toLowerCase().includes(q) || plan.carrierName.toLowerCase().includes(q)
       })
       .sort((a, b) => {
-        const viewOrder = Number(Boolean(a.rawPlan.IsViewOnly)) - Number(Boolean(b.rawPlan.IsViewOnly))
-        if (viewOrder !== 0) return viewOrder
         if (sortBy === 'lowest') return a.duePremium - b.duePremium
         if (sortBy === 'highest') return b.sumInsured - a.sumInsured
         if (sortBy === 'addons') return addonGroups(b.rawPlan) - addonGroups(a.rawPlan)
@@ -277,12 +279,6 @@ export default function Step2ChoosePlanPage() {
       })
   }, [availablePlans, selectedProviders, selectedCoverages, searchQuery, sortBy])
 
-  const viewOnlyCount = useMemo(
-    () => filteredPlans.filter((p) => p.rawPlan.IsViewOnly).length,
-    [filteredPlans]
-  )
-  const allViewOnly = filteredPlans.length > 0 && viewOnlyCount === filteredPlans.length
-
   const comparedPlans = useMemo(
     () =>
       compareIds
@@ -291,11 +287,40 @@ export default function Step2ChoosePlanPage() {
     [compareIds, availablePlans]
   )
 
+  // Split uninsurable entries: partial ones sit beside the insurer's cards;
+  // full-refusal ones (is_partial falsy) go in the empty state.
+  // Key by normalized carrier code (`MALAYAN`, `OONAPH`, ...) so lookups match
+  // `plan.carrierCode` (compare-quote maps `MIC` -> `MALAYAN`).
+  const partialEntriesByInsurer = useMemo<Map<string, UninsurableEntry[]>>(() => {
+    const map = new Map<string, UninsurableEntry[]>()
+    for (const entry of uninsurableEntries) {
+      if (entry.is_partial) {
+        const key = carrierCodeForInsurer(entry.insurer) || entry.insurer.code
+        const list = map.get(key) ?? []
+        list.push(entry)
+        map.set(key, list)
+      }
+    }
+    return map
+  }, [uninsurableEntries])
+
+  const lastPlanIndexByInsurer = useMemo(() => {
+    const map = new Map<string, number>()
+    filteredPlans.forEach((plan, idx) => {
+      map.set(plan.carrierCode, idx)
+    })
+    return map
+  }, [filteredPlans])
+
+  const fullRefusalEntries = useMemo(
+    () => uninsurableEntries.filter((e) => !e.is_partial),
+    [uninsurableEntries]
+  )
+
   const activeFilterCount =
     selectedProviders.length + selectedCoverages.length + (sortBy !== 'match' ? 1 : 0)
 
   const handleSelectPlan = (plan: (typeof availablePlans)[0]) => {
-    if (plan.rawPlan.IsViewOnly) return
     setCompareSheetOpen(false)
     updateCoverageOption({
       carrierCode: plan.carrierCode,
@@ -366,7 +391,7 @@ export default function Step2ChoosePlanPage() {
           <p className="mt-1 text-sm text-[var(--text-muted)] dark:text-[var(--text-muted)]" role="status">
             {isLoading
               ? 'Fetching real-time plans from partner insurers…'
-              : `${filteredPlans.length} ${filteredPlans.length === 1 ? 'plan matches' : 'plans match'} your trip${viewOnlyCount > 0 ? ` · ${viewOnlyCount} view only` : ''}`}
+              : `${filteredPlans.length} ${filteredPlans.length === 1 ? 'plan matches' : 'plans match'} your trip`}
           </p>
         </div>
 
@@ -374,18 +399,18 @@ export default function Step2ChoosePlanPage() {
 
         {travellerViews.length > 0 && (
           <ul
-            aria-label="Travelers in this search"
+            aria-label="Travellers in this search"
             className="mb-6 flex flex-wrap items-center gap-2"
           >
             <li className="rounded-full border border-[#dfe7df] bg-[var(--subtle)] px-3 py-1 text-xs font-semibold capitalize text-[var(--text-main)] dark:border-[#3d4140]">
               {travelDetails.partyType}
             </li>
-            {travellerViews.map((t) => (
+            {sortByDisplayIndex(travellerViews).map((t) => (
               <li
                 key={t.id}
                 className="rounded-full border border-[#dfe7df] bg-white px-3 py-1 text-xs text-[var(--text-sub)] dark:border-[#3d4140] dark:bg-[#262828]"
               >
-                {`Traveler ${t.index + 1}${t.isLead ? ' · Lead' : ''}${t.age !== null ? ` · ${t.age} yrs` : ''}${t.ageGroup ? ` · ${t.ageGroup === 'adult' ? 'Adult' : 'Child'}` : ''}`}
+                {`Traveller ${t.displayIndex}${t.isLead ? ' · Lead' : ''}${t.age !== null ? ` · ${t.age} yrs` : ''}${t.ageGroup ? ` · ${t.ageGroup === 'adult' ? 'Adult' : 'Child'}` : ''}`}
               </li>
             ))}
           </ul>
@@ -523,13 +548,13 @@ export default function Step2ChoosePlanPage() {
 
             {/* Empty State */}
             {!isLoading && !hasError && !hasPlans && (
-              uninsurableEntries.length > 0 ? (
-                // Some insurers returned no plans — show why instead of the generic "no plans" message
+              fullRefusalEntries.length > 0 ? (
+                // Insurers returned no plans — show why instead of generic message
                 <div className="space-y-3">
                   <p className="text-sm text-[var(--text-sub)]">
                     No plans are available for your trip. Here&apos;s what each insurer reported:
                   </p>
-                  {uninsurableEntries.map((entry, i) => {
+                  {fullRefusalEntries.map((entry, i) => {
                     const logo = resolveInsurerLogo(entry.insurer.code, entry.insurer.logo_url)
                     const affectedIndexes = entry.travellers?.map((t) => t.index) ?? []
                     return (
@@ -556,7 +581,7 @@ export default function Step2ChoosePlanPage() {
                           <p className="mt-1 text-xs text-[var(--text-muted)]">
                             Affects{' '}
                             {affectedIndexes
-                              .map((idx) => `Traveler ${idx + 1}`)
+                              .map((idx) => `Traveller ${travellerViews[idx]?.displayIndex ?? idx + 1}`)
                               .join(', ')}
                           </p>
                         )}
@@ -591,30 +616,10 @@ export default function Step2ChoosePlanPage() {
               )
             )}
 
-            {/* All View-Only Banner */}
-            {!isLoading && !hasError && allViewOnly && (
-              <div
-                role="status"
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-3 text-sm text-[var(--warn-text)]"
-              >
-                <p>
-                  None of these plans can insure every traveler. Check the birth dates and travel
-                  dates, or edit your trip.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setModifyOpen(true)}
-                  className="inline-flex min-h-10 items-center rounded-md border border-[var(--warn-border)] bg-white px-3 py-1.5 text-xs font-semibold text-[var(--warn-text)] hover:opacity-90 dark:bg-[#262828]"
-                >
-                  Edit trip
-                </button>
-              </div>
-            )}
-
-            {/* Uninsurable insurer notices — shown alongside purchasable plans */}
-            {!isLoading && !hasError && hasPlans && uninsurableEntries.length > 0 && (
+            {/* Full-refusal insurer notices — shown alongside purchasable plans */}
+            {!isLoading && !hasError && hasPlans && fullRefusalEntries.length > 0 && (
               <div className="space-y-2" aria-label="Insurers with no plans for this trip">
-                {uninsurableEntries.map((entry, i) => {
+                {fullRefusalEntries.map((entry, i) => {
                   const logo = resolveInsurerLogo(entry.insurer.code, entry.insurer.logo_url)
                   const affectedIndexes = entry.travellers?.map((t) => t.index) ?? []
                   return (
@@ -639,7 +644,7 @@ export default function Step2ChoosePlanPage() {
                           <p className="mt-0.5 text-xs text-[var(--text-muted)]">
                             Affects{' '}
                             {affectedIndexes
-                              .map((idx) => `Traveler ${idx + 1}`)
+                              .map((idx) => `Traveller ${travellerViews[idx]?.displayIndex ?? idx + 1}`)
                               .join(', ')}
                           </p>
                         )}
@@ -653,21 +658,28 @@ export default function Step2ChoosePlanPage() {
             {/* Plan Cards List */}
             {!isLoading && !hasError && hasPlans && (
               <div className="travel-plan-list w-full">
-                {filteredPlans.map((plan) => {
+                {filteredPlans.map((plan, planIdx) => {
                   const isExpanded = expandedPlanId === plan.id
                   const vm = plan.viewModel
+
+                  // After the last card of an insurer, inject any partial notices for it.
+                  const isLastForInsurer =
+                    lastPlanIndexByInsurer.get(plan.carrierCode) === planIdx
+                  const partialNotices = isLastForInsurer
+                    ? (partialEntriesByInsurer.get(plan.carrierCode) ?? [])
+                    : []
+
                   return (
+                    <Fragment key={plan.id}>
                     <article
-                      key={plan.id}
                       aria-label={plan.planName}
-                      className={`travel-plan-card${isExpanded ? ' is-expanded' : ''}${!vm.purchasable ? ' opacity-95' : ''}`}
+                      className={`travel-plan-card${isExpanded ? ' is-expanded' : ''}`}
                     >
                       <div className="travel-plan-card__summary">
                         <div className="travel-plan-card__info">
                           <div className="travel-plan-card__badges">
                             <p className={`travel-provider-name${plan.logoUrl ? ' max-sm:sr-only' : ''}`}>{plan.carrierName}</p>
                             {vm.policyPill && <PlanBadge tone="success">{vm.policyPill}</PlanBadge>}
-                            {!vm.purchasable && <PlanBadge tone="warning">View only</PlanBadge>}
                           </div>
                           <label className="travel-compare-choice">
                             <input
@@ -699,11 +711,6 @@ export default function Step2ChoosePlanPage() {
                               {vm.addonHint}
                             </p>
                           )}
-                          {vm.viewOnlyReason && (
-                            <p className="mt-3 rounded-md border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3 py-2 text-xs font-medium text-[var(--warn-text)]">
-                              {vm.viewOnlyReason}
-                            </p>
-                          )}
                         </div>
                         <div className="travel-plan-price">
                           {plan.logoUrl && (
@@ -713,35 +720,29 @@ export default function Step2ChoosePlanPage() {
                               alt={plan.carrierName}
                             />
                           )}
-                          {vm.showBreakdown && !HIDE_PLAN_PRICES && (
+                          {vm.showBreakdown && !hidePlanPrices && (
                             <TravellerPriceList
                               rows={vm.rows}
                               currency={plan.currency}
                               hasMoreThanFour={vm.hasMoreThanFour}
                             />
                           )}
-                          {!HIDE_PLAN_PRICES && (
-                            <p className={`self-start${!vm.purchasable ? ' text-[var(--text-muted)]' : ''}`}>
+                          {!hidePlanPrices && (
+                            <p className="self-start">
                               <span className="travel-plan-price__currency">{plan.currency}</span>{' '}
                               <strong>{money(plan.duePremium)}</strong>
                             </p>
                           )}
-                          {!HIDE_PLAN_PRICES && (
+                          {!hidePlanPrices && (
                             <span className="travel-plan-total self-start">{vm.totalCaption}</span>
                           )}
-                          {vm.purchasable ? (
-                            <button
-                              type="button"
-                              onClick={() => handleSelectPlan(plan)}
-                              className="travel-apply"
-                            >
-                              Choose this plan <span aria-hidden>→</span>
-                            </button>
-                          ) : (
-                            <span className="mt-2 inline-block text-xs font-semibold text-[var(--warn-text)]">
-                              Can’t be purchased
-                            </span>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleSelectPlan(plan)}
+                            className="travel-apply"
+                          >
+                            Choose this plan <span aria-hidden>→</span>
+                          </button>
                         </div>
                       </div>
                       <div className="travel-plan-collapse" aria-hidden={!isExpanded}>
@@ -807,6 +808,41 @@ export default function Step2ChoosePlanPage() {
                         />
                       </button>
                     </article>
+
+                    {/* Partial notices: shown beside the insurer's last plan card */}
+                    {partialNotices.map((entry, ni) => {
+                      const logo = resolveInsurerLogo(entry.insurer.code, entry.insurer.logo_url)
+                      const affectedIndexes = entry.travellers?.map((t) => t.index) ?? []
+                      return (
+                        <div
+                          key={`partial-${plan.carrierCode}-${ni}`}
+                          role="note"
+                          aria-label={`${entry.insurer.name}: partial coverage notice`}
+                          className="flex flex-wrap items-start gap-3 rounded-lg border border-[var(--warn-border)] bg-[var(--warn-bg)] px-4 py-3 text-sm"
+                        >
+                          {logo ? (
+                            <InsurerLogo variant="plan-card" logo={logo} alt={entry.insurer.name} />
+                          ) : (
+                            <span className="font-semibold text-[var(--text-main)]">
+                              {entry.insurer.name}
+                            </span>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <p className="text-[var(--warn-text)]">{entry.message}</p>
+                            {affectedIndexes.length > 0 && (
+                              <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                                Traveller{affectedIndexes.length > 1 ? 's' : ''}{' '}
+                                {affectedIndexes
+                                  .map((idx) => travellerViews[idx]?.displayIndex ?? idx + 1)
+                                  .join(', ')}{' '}
+                                not covered by these plans.
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      )
+                    })}
+                    </Fragment>
                   )
                 })}
               </div>

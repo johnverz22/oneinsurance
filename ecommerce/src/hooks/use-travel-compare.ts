@@ -67,13 +67,13 @@ export function mapCompare422Errors(
         fieldErrors['travellers.lead'] = firstMsg
         banner = firstMsg
       } else {
-        banner = banner ?? 'Check your travelers'
+        banner = banner ?? 'Check your travellers'
       }
       continue
     }
 
     if (key === 'party_type') {
-      banner = banner ?? 'Check your travelers'
+      banner = banner ?? 'Check your travellers'
       continue
     }
 

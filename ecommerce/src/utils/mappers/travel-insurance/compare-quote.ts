@@ -38,9 +38,13 @@ export interface IgwPlanItem {
 
 export interface IgwUninsurableEntry {
   insurer: { code: string; name: string; logo_url?: string | null }
+  product?: { code: string; name: string } | null
   reason: string
   message: string
-  travellers?: Array<{ index: number }>
+  travellers?: Array<{ index: number; age?: number; message?: string }>
+  plans?: Array<{ code: string; name: string }>
+  /** true → insurer still has plans in `data` for the other travellers */
+  is_partial?: boolean
 }
 
 export interface IgwCompareQuoteResponse {

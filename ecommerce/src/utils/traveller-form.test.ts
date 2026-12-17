@@ -37,4 +37,38 @@ describe('validateTravellers', () => {
     const errs = validateTravellers([lead], undefined, ['1991-02-02'])
     expect(errs['0.dateOfBirth']).toBe('Birth date does not match your search')
   })
+
+  it('allows shortened fields for left-out travellers while still requiring lead email when lead is left out', () => {
+    const leftOutLeadMissingEmail = {
+      ...emptyTraveller(),
+      dateOfBirth: new Date(1950, 11, 23),
+      isPrincipalApplicant: true,
+      email: '',
+    }
+    const covered = validBase()
+    const leftOutOther = {
+      ...emptyTraveller(),
+      dateOfBirth: new Date(1949, 0, 1),
+      isPrincipalApplicant: false,
+    }
+
+    const errsMissingEmail = validateTravellers(
+      [leftOutLeadMissingEmail, covered, leftOutOther],
+      undefined,
+      ['1950-12-23', '1990-01-01', '1949-01-01'],
+      '2027-01-10',
+      new Set([0, 2])
+    )
+    expect(errsMissingEmail['0.email']).toBeTruthy()
+    expect(Object.keys(errsMissingEmail)).toEqual(['0.email'])
+
+    const errsValid = validateTravellers(
+      [{ ...leftOutLeadMissingEmail, email: 'lead@example.com' }, covered, leftOutOther],
+      undefined,
+      ['1950-12-23', '1990-01-01', '1949-01-01'],
+      '2027-01-10',
+      new Set([0, 2])
+    )
+    expect(errsValid).toEqual({})
+  })
 })

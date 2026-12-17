@@ -145,7 +145,7 @@ export function TripSummaryModal({
           disabled={isSubmitting}
           className="mt-7 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-md bg-[#006838] px-5 py-3 text-base font-semibold text-white hover:bg-[#00552e] active:bg-[#004525] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#006838] disabled:opacity-50"
         >
-          Continue to plans →
+          Find plans →
         </button>
         <button
           type="button"

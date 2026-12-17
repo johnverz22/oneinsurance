@@ -71,22 +71,51 @@ export const money = (n: number | string) => {
   })}`
 }
 
+export interface PolicyTravellerDoc {
+  name: string
+  ageGroup: string
+  certificateNumber?: string | null
+  isLead?: boolean
+}
+
+export interface PolicyPaymentDoc {
+  reference: string
+  total: number
+  paidAt: string
+  method: string
+}
+
+export interface PolicyGroupDoc {
+  policies: {
+    policyNo: string
+    premium: number
+    travellerName: string
+  }[]
+  total: number
+}
+
 export interface PolicyDocData {
   policyNo: string
   proposalNo: string
-  paymentRef: string
+  certificateNumbers?: string[]
   planName: string
   insurer: string
   insurerLogoUrl?: string | null
   route: string
   dates: string
   duration: string
-  travellers: string
+  travellers: string | PolicyTravellerDoc[]
   recipient: string
   groups: { title: string; rows: { label: string; value: string }[] }[]
-  total: number
-  paidAt: string
-  method: string
+  /** Per-policy premium (defaults to payment.total when omitted) */
+  premium?: number
+  payment?: PolicyPaymentDoc
+  group?: PolicyGroupDoc
+  /** @deprecated Legacy flat payment fields kept for compatibility */
+  paymentRef?: string
+  total?: number
+  paidAt?: string
+  method?: string
   /** Overrides the band subtitle (e.g. "Policy issued" / "Payment received"). */
   statusLabel?: string
 }
@@ -478,7 +507,8 @@ class Writer {
     this.y += contact.length * lh(FS.body)
   }
 
-  save(name: string) {
+  /** Stamps the footer (divider, disclaimer, support contacts, page numbers) onto every page. */
+  stampFooter() {
     const d = this.doc
     const total = d.getNumberOfPages()
     for (let i = 1; i <= total; i++) {
@@ -494,20 +524,44 @@ class Writer {
       d.text([SUPPORT_EMAIL, SUPPORT_PHONE, SUPPORT_WEB].join('  |  '), MARGIN, this.base(fy, FS.min))
       d.text(`Page ${i} of ${total}`, MARGIN + W, this.base(fy, FS.min), { align: 'right' })
     }
-    d.save(name)
+  }
+
+  save(name: string) {
+    this.stampFooter()
+    this.doc.save(name)
   }
 }
 
 const slug = (s: string) => s.replace(/[^A-Za-z0-9-]+/g, '-')
 
-export async function downloadCoverageSummary(d: PolicyDocData) {
+function resolvePayment(d: PolicyDocData): PolicyPaymentDoc {
+  return {
+    reference: d.payment?.reference ?? d.paymentRef ?? '—',
+    total: d.payment?.total ?? d.total ?? d.premium ?? 0,
+    paidAt: d.payment?.paidAt ?? d.paidAt ?? '—',
+    method: d.payment?.method ?? d.method ?? '—',
+  }
+}
+
+function formatTravellersSummary(travellers: PolicyDocData['travellers']): string {
+  if (typeof travellers === 'string') return travellers
+  if (!travellers.length) return '—'
+  return travellers
+    .map((t) => `${t.name}${t.isLead ? ' (Lead)' : ''}`)
+    .join(', ')
+}
+
+export async function buildCoverageSummaryDoc(d: PolicyDocData): Promise<jsPDF> {
+  const payment = resolvePayment(d)
+  const policyPremium = d.premium ?? payment.total
+  const travellersSummary = formatTravellersSummary(d.travellers)
   const logo = await loadImage('/images/logo-unosure-light.png')
   const insurerLogo = d.insurerLogoUrl ? await loadImage(d.insurerLogoUrl) : null
   const w = new Writer(
     'Cover notes',
     'Policy no.',
     d.policyNo,
-    d.paidAt,
+    payment.paidAt,
     logo,
     'This summary is for easy reference only. It is not the official eCOC. The insurer’s official eCOC and policy wording govern your cover.',
     insurerLogo
@@ -515,8 +569,8 @@ export async function downloadCoverageSummary(d: PolicyDocData) {
   w.band(
     d.planName,
     `${d.insurer}  ·  ${d.statusLabel ?? 'Policy issued'}`,
-    'Total premium paid',
-    money(d.total),
+    'Policy premium',
+    money(policyPremium),
     'Includes taxes and fees',
     [
       { label: 'Route', value: d.route.replace(/ - /g, ' -> ') },
@@ -524,30 +578,54 @@ export async function downloadCoverageSummary(d: PolicyDocData) {
         label: 'Travel dates',
         value: `${d.dates}${d.duration ? ` (${d.duration})` : ''}`,
       },
-      { label: 'Travellers', value: d.travellers },
+      { label: 'Travellers', value: travellersSummary },
     ]
   )
-  w.fields('Policy', [
+  const policyFields: Field[] = [
     { label: 'Policy number', value: d.policyNo },
     { label: 'Proposal number', value: d.proposalNo },
     { label: 'Insured', value: d.recipient, full: true },
     { label: 'Trip route', value: d.route, full: true },
-  ])
+  ]
+  if (d.certificateNumbers?.length) {
+    policyFields.push({ label: 'eCOC number(s)', value: d.certificateNumbers.join(', '), full: true })
+  }
+  w.fields('Policy', policyFields)
+
+  if (Array.isArray(d.travellers) && d.travellers.length > 0) {
+    w.table(
+      'Covered travellers',
+      ['Traveller', 'eCOC'],
+      d.travellers.map((t) => ({
+        label: `${t.name}${t.isLead ? ' (Lead)' : ''}`,
+        value: t.certificateNumber ? `eCOC ${t.certificateNumber}` : '—',
+      }))
+    )
+  }
+
   d.groups.forEach((g) => w.table(g.title, ['Benefit', 'Coverage limit'], g.rows))
   w.note(
     'This summary is for easy reference only. It is not the official eCOC, which is delivered by email. The insurer’s official eCOC and policy wording govern your cover. Amounts are in Philippine pesos unless stated otherwise; conditions and exclusions apply.'
   )
-  w.save(`cover-notes-${slug(d.policyNo)}.pdf`)
+  w.stampFooter()
+  return w.doc
 }
 
-export async function downloadReceipt(d: PolicyDocData) {
+export async function downloadCoverageSummary(d: PolicyDocData) {
+  const doc = await buildCoverageSummaryDoc(d)
+  doc.save(`cover-notes-${slug(d.policyNo)}.pdf`)
+}
+
+export async function buildReceiptDoc(d: PolicyDocData): Promise<jsPDF> {
+  const payment = resolvePayment(d)
+  const travellersSummary = formatTravellersSummary(d.travellers)
   const logo = await loadImage('/images/logo-unosure-light.png')
   const insurerLogo = d.insurerLogoUrl ? await loadImage(d.insurerLogoUrl) : null
   const w = new Writer(
     'Acknowledgement receipt',
     'Payment reference',
-    d.paymentRef,
-    d.paidAt,
+    payment.reference,
+    payment.paidAt,
     logo,
     'This acknowledgement records payment. It does not replace the insurer’s invoice or your eCOC.',
     insurerLogo
@@ -556,30 +634,54 @@ export async function downloadReceipt(d: PolicyDocData) {
     d.planName,
     `${d.insurer}  ·  ${d.statusLabel ?? 'Payment received'}`,
     'Total amount received',
-    money(d.total),
+    money(payment.total),
     'Includes taxes and fees',
     [
       { label: 'Received from', value: d.recipient },
-      { label: 'Payment method', value: d.method },
-      { label: 'Policy number', value: d.policyNo },
+      { label: 'Payment method', value: payment.method },
+      {
+        label: d.group?.policies?.length ? 'Policies' : 'Policy number',
+        value: d.group?.policies?.length ? `${d.group.policies.length} policies` : d.policyNo,
+      },
     ]
   )
   w.fields('Payment', [
     { label: 'Received from', value: d.recipient, full: true },
-    { label: 'Payment date', value: d.paidAt },
-    { label: 'Payment method', value: d.method },
-    { label: 'Payment reference', value: d.paymentRef },
-    { label: 'Policy number', value: d.policyNo },
+    { label: 'Payment date', value: payment.paidAt },
+    { label: 'Payment method', value: payment.method },
+    { label: 'Payment reference', value: payment.reference },
+    {
+      label: 'Policy number',
+      value: d.group?.policies?.length ? d.group.policies.map((p) => p.policyNo).join(', ') : d.policyNo,
+    },
     { label: 'Proposal number', value: d.proposalNo },
     { label: 'Currency', value: 'PHP - Philippine peso' },
   ])
-  w.table('Charges', ['Description', 'Amount'], [
-    {
-      label: `Travel insurance premium - ${d.planName} (${d.dates}, ${d.travellers})`,
-      value: money(d.total),
-    },
-    { label: 'Total amount received', value: money(d.total), bold: true },
-  ])
+
+  const chargeRows: Row[] = d.group?.policies?.length
+    ? [
+        ...d.group.policies.map((p) => ({
+          label: `Policy ${p.policyNo} · ${p.travellerName}`,
+          value: money(p.premium),
+        })),
+        { label: 'Total amount received', value: money(payment.total), bold: true },
+      ]
+    : [
+        {
+          label: `Travel insurance premium - ${d.planName} (${d.dates}, ${travellersSummary})`,
+          value: money(payment.total),
+        },
+        { label: 'Total amount received', value: money(payment.total), bold: true },
+      ]
+
+  w.table('Charges', ['Description', 'Amount'], chargeRows)
   w.note('This acknowledgement records payment. It does not replace the insurer’s invoice or your eCOC.')
-  w.save(`acknowledgement-receipt-${slug(d.paymentRef)}.pdf`)
+  w.stampFooter()
+  return w.doc
+}
+
+export async function downloadReceipt(d: PolicyDocData) {
+  const payment = resolvePayment(d)
+  const doc = await buildReceiptDoc(d)
+  doc.save(`acknowledgement-receipt-${slug(payment.reference)}.pdf`)
 }

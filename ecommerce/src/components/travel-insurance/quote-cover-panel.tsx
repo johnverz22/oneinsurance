@@ -1,4 +1,3 @@
-import Image from 'next/image'
 import { CalendarDays, MapPin, Users } from 'lucide-react'
 
 const HIGHLIGHTS = [
@@ -11,16 +10,14 @@ export function QuoteCoverPanel() {
   return (
     <aside
       aria-label="Get a travel insurance quote"
-      className="relative flex h-[140px] w-full shrink-0 flex-col justify-between overflow-hidden bg-[#0a2618] text-white sm:h-[200px] lg:h-auto lg:w-[420px]"
+      className="relative flex h-[140px] w-full shrink-0 flex-col justify-between overflow-hidden bg-[#0a2618] text-white transition-[height] duration-300 ease-out sm:h-[200px] lg:h-auto lg:w-[420px]"
+      style={{
+        backgroundImage: 'url(/images/travel-insurance/quote-cover.webp)',
+        backgroundSize: 'cover',
+        backgroundPosition: '50% 30%',
+        backgroundRepeat: 'no-repeat',
+      }}
     >
-      <Image
-        src="/images/travel-insurance/quote-cover.webp"
-        alt=""
-        fill
-        priority
-        sizes="(min-width:1024px) 420px, 100vw"
-        className="object-cover object-[50%_35%]"
-      />
       <div
         aria-hidden="true"
         className="absolute inset-0 bg-gradient-to-b from-[#0a2618]/80 via-[#0a2618]/55 to-[#0a2618]/85"

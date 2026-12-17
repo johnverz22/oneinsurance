@@ -7,20 +7,25 @@ import { AlertCircle, ArrowRight, Loader2 } from 'lucide-react'
 import { format, subDays } from 'date-fns'
 import { Header } from '@/components/layout/header'
 import { TravellerTable } from '@/components/travel-insurance/traveller-table'
+import { TripSummaryModal } from '@/components/travel-insurance/trip-summary-modal'
 import { useFullQuoteResponseStore, useTravelInsuranceStore } from '@/store/travel-insurance-store'
 import type { AgeGroup, TravellerEntry } from '@/types/travel-insurance/travellers'
 import { deriveAgeGroup, toLocalIsoDate } from '@/utils/travel/age'
 import {
   createEmptyTraveller,
+  ensureDisplayIndices,
   ensureLead,
   minTravellers,
+  nextDisplayIndex,
   normalizeTravellerOrder,
   reconcilePartyAndCount,
+  sortByDisplayIndex,
   validateTravellerSet,
 } from '@/utils/travel/travellers'
 import { validateTravellerAgeGroups } from '@/utils/travel/age-group-check'
 import { travelInsuranceSchemaToInitCompareQuote } from '@/utils/mappers/travel-insurance/init-compare-quote'
 import { resolveAgentCode } from '@/lib/agent-code'
+import { countryLabel, formatDays, formatPartyType, formatTripRange, getTripDays } from '@/utils/trip-summary'
 
 export default function TravellersSetupPage() {
   const router = useRouter()
@@ -44,7 +49,7 @@ export default function TravellersSetupPage() {
 
   return (
     <>
-      <Header agentCode={agentCode} currentStep={1} stepOneLabel="Traveler(s)" cta={null} />
+      <Header agentCode={agentCode} currentStep={1} stepOneLabel="Traveller(s)" cta={null} />
       {hydrated && hasTrip ? (
         <TravellersSetupContent agentCode={agentCode} />
       ) : (
@@ -81,16 +86,70 @@ function TravellersSetupContent({ agentCode }: { agentCode: string }) {
 
   const [partyType, setPartyType] = useState(travelDetails.partyType ?? 'individual')
   const [travellers, setTravellers] = useState<TravellerEntry[]>(() => {
-    const existing = travelDetails.travellers ?? []
+    const existing = sortByDisplayIndex(ensureDisplayIndices(travelDetails.travellers ?? []))
     if (existing.length >= 2) return existing
     const min = Math.max(2, existing.length)
-    return Array.from({ length: min }, (_, i) => existing[i] ?? createEmptyTraveller(i === 0))
+    return Array.from({ length: min }, (_, i) =>
+      existing[i] ?? createEmptyTraveller(i === 0, i + 1)
+    )
   })
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [formError, setFormError] = useState('')
   const [partyNotice, setPartyNotice] = useState('')
   const [warnings, setWarnings] = useState<string[]>([])
   const [submitting, setSubmitting] = useState(false)
+  // Validated travellers waiting for the person to confirm in the trip summary modal
+  const [pendingTravellers, setPendingTravellers] = useState<TravellerEntry[] | null>(null)
+
+  // Reactively clear stale field errors and the banner whenever the user
+  // fixes a DOB, changes the lead, adds or removes a traveller.
+  // We re-run validateTravellerSet with the current state and drop any error
+  // key that is no longer present in the fresh result, then also clear
+  // formError when no errors remain.
+  useEffect(() => {
+    setFieldErrors((prev) => {
+      if (Object.keys(prev).length === 0) return prev
+      const fresh = validateTravellerSet(travellers, partyType, departureIso, todayStr)
+
+      // Build the expanded fresh set the same way handleContinue does so the
+      // per-row ageGroup keys are included in the "still valid" check.
+      const freshExpanded: Record<string, string> = { ...fresh }
+      if (fresh['travellers.adult']) {
+        travellers.forEach((t, idx) => {
+          if (deriveAgeGroup(t.dateOfBirth, departureIso) === 'child') {
+            freshExpanded[`travellers.${idx}.ageGroup`] = 'Must be 18 or older on the departure date.'
+          }
+        })
+      }
+      if (fresh['travellers.lead']) {
+        const leadIdx = travellers.findIndex((t) => t.isLead)
+        if (leadIdx >= 0) {
+          freshExpanded[`travellers.${leadIdx}.ageGroup`] = 'Lead traveller must be 18 or older.'
+        }
+      }
+
+      // Keep only errors that still exist in the fresh set.
+      const next: Record<string, string> = {}
+      for (const [k, v] of Object.entries(prev)) {
+        if (k in freshExpanded) next[k] = v
+      }
+      return next
+    })
+
+    setFormError((prev) => {
+      if (!prev) return prev
+      const fresh = validateTravellerSet(travellers, partyType, departureIso, todayStr)
+      if (Object.keys(fresh).length === 0) return ''
+      // If the specific error that produced the banner is gone, clear it.
+      if (
+        !fresh['travellers.adult'] &&
+        !fresh['travellers.lead'] &&
+        !fresh['travellers.count'] &&
+        !fresh['travellers.departure']
+      ) return ''
+      return prev
+    })
+  }, [travellers, partyType, departureIso, todayStr])
 
   // Step 7: debounced age-group check whenever DOBs or age groups change
   useEffect(() => {
@@ -153,7 +212,9 @@ function TravellersSetupContent({ agentCode }: { agentCode: string }) {
       )
       const { travellers: ensured, reassignedToIndex } = ensureLead(updated, departureIso)
       if (reassignedToIndex !== null) {
-        setPartyNotice(`Lead changed to Traveler ${reassignedToIndex + 1}.`)
+        setPartyNotice(
+          `Lead changed to Traveller ${ensured[reassignedToIndex]?.displayIndex ?? reassignedToIndex + 1}.`
+        )
       }
       return ensured
     })
@@ -168,7 +229,7 @@ function TravellersSetupContent({ agentCode }: { agentCode: string }) {
     setPartyNotice('')
     const rec = reconcilePartyAndCount(partyType, travellers.length + 1, 'count')
     setPartyType(rec.partyType)
-    setTravellers((prev) => [...prev, createEmptyTraveller(false)])
+    setTravellers((prev) => [...prev, createEmptyTraveller(false, nextDisplayIndex(prev))])
   }
 
   const handleRemove = (index: number) => {
@@ -179,7 +240,9 @@ function TravellersSetupContent({ agentCode }: { agentCode: string }) {
       const next = prev.filter((_, i) => i !== index)
       const { travellers: ensured, reassignedToIndex } = ensureLead(next, departureIso)
       if (reassignedToIndex !== null) {
-        setPartyNotice(`Lead changed to Traveler ${reassignedToIndex + 1}.`)
+        setPartyNotice(
+          `Lead changed to Traveller ${ensured[reassignedToIndex]?.displayIndex ?? reassignedToIndex + 1}.`
+        )
       }
       return ensured
     })
@@ -192,8 +255,40 @@ function TravellersSetupContent({ agentCode }: { agentCode: string }) {
 
     const localErrors = validateTravellerSet(travellers, partyType, departureIso, todayStr)
     if (Object.keys(localErrors).length > 0) {
-      setFieldErrors(localErrors)
-      setFormError(Object.values(localErrors)[0])
+      // Expand global errors into per-row ageGroup highlights so the table rows
+      // are visibly marked, not just the banner.
+      const expanded: Record<string, string> = { ...localErrors }
+
+      if (localErrors['travellers.adult']) {
+        // Every child row contributes to the all-children block — flag each one.
+        travellers.forEach((t, idx) => {
+          if (deriveAgeGroup(t.dateOfBirth, departureIso) === 'child') {
+            const key = `travellers.${idx}.ageGroup`
+            if (!expanded[key]) {
+              expanded[key] = 'Must be 18 or older on the departure date.'
+            }
+          }
+        })
+      }
+
+      if (localErrors['travellers.lead']) {
+        // Flag the offending lead row (child lead).
+        const leadIdx = travellers.findIndex((t) => t.isLead)
+        if (leadIdx >= 0) {
+          const key = `travellers.${leadIdx}.ageGroup`
+          if (!expanded[key]) {
+            expanded[key] = 'Lead traveller must be 18 or older.'
+          }
+        }
+      }
+
+      setFieldErrors(expanded)
+      // Prefer the most actionable top-level message.
+      const bannerMessage =
+        localErrors['travellers.adult'] ??
+        localErrors['travellers.lead'] ??
+        Object.values(localErrors)[0]
+      setFormError(bannerMessage)
       return
     }
 
@@ -215,11 +310,22 @@ function TravellersSetupContent({ agentCode }: { agentCode: string }) {
       setFormError(
         Object.values(ageOutcome.rowErrors)[0] ||
           ageOutcome.blockingMessage ||
-          'Please check the highlighted traveler details.'
+          'Please check the highlighted traveller details.'
       )
       return
     }
 
+    // Same confirmation step as the single-traveller search: review the trip, then continue
+    setSubmitting(false)
+    setPendingTravellers(canonicalTravellers)
+  }
+
+  const commitAndContinue = (canonicalTravellers: TravellerEntry[]) => {
+    const nextDetails = {
+      ...travelDetails,
+      partyType,
+      travellers: canonicalTravellers,
+    }
     const prevTravellers = travelDetails.travellers ?? []
     const changed =
       travelDetails.partyType !== partyType ||
@@ -244,9 +350,26 @@ function TravellersSetupContent({ agentCode }: { agentCode: string }) {
       errorMessage: undefined,
     })
     setStep(2)
-    setSubmitting(false)
+    setPendingTravellers(null)
     router.push(`/${agentCode}/travel-insurance/plans`)
   }
+
+  const legs = travelDetails.travelDetailList ?? []
+  const hasReturnLeg = Boolean(travelDetails.returnDestination) && legs.length > 1
+  const destinationLegs = hasReturnLeg ? legs.slice(0, -1) : legs
+  const summaryStops = [
+    { kind: 'Traveling from', name: countryLabel(legs[0]?.PlaceOfOrgin) || 'Philippines' },
+    ...destinationLegs.map((d, i) => ({
+      kind: destinationLegs.length > 1 ? `Destination ${i + 1}` : 'Destination',
+      name: countryLabel(d.TravelCountry),
+    })),
+    {
+      kind: 'Return to',
+      name: hasReturnLeg ? countryLabel(legs[legs.length - 1].TravelCountry) : 'Philippines',
+    },
+  ]
+  const summaryDeparture = travelDetails.departureDate ? new Date(travelDetails.departureDate) : null
+  const summaryReturn = travelDetails.returnDate ? new Date(travelDetails.returnDate) : null
 
   return (
     <main id="main" className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
@@ -257,7 +380,7 @@ function TravellersSetupContent({ agentCode }: { agentCode: string }) {
         Travellers
       </h1>
       <p className="mt-2 text-base text-[var(--text-sub)]">
-        Review each traveler&apos;s birth date and age group, then confirm who will be the lead traveler.
+        Review each traveller&apos;s birth date and age group, then confirm who will be the lead traveller.
       </p>
 
       <form noValidate onSubmit={handleContinue} className="mt-6 space-y-5">
@@ -323,13 +446,27 @@ function TravellersSetupContent({ agentCode }: { agentCode: string }) {
               </>
             ) : (
               <>
-                Continue to plans
+                Find plans
                 <ArrowRight className="size-4" aria-hidden />
               </>
             )}
           </button>
         </div>
       </form>
+
+      <TripSummaryModal
+        open={pendingTravellers !== null}
+        onClose={() => setPendingTravellers(null)}
+        onContinue={() => pendingTravellers && commitAndContinue(pendingTravellers)}
+        stops={summaryStops}
+        dates={summaryDeparture ? formatTripRange(summaryDeparture, summaryReturn) : '—'}
+        days={summaryDeparture ? formatDays(getTripDays(summaryDeparture, summaryReturn)) : '—'}
+        rows={[
+          { label: 'Travellers', value: String(pendingTravellers?.length ?? travellers.length) },
+          { label: 'Party type', value: formatPartyType(partyType) },
+          { label: 'Trip type', value: travelDetails.isAnnualMultiTrip ? 'Annual multi-trip' : 'Single trip' },
+        ]}
+      />
     </main>
   )
 }

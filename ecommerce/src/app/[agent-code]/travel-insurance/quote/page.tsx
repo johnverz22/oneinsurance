@@ -15,7 +15,9 @@ import {
   useFullQuoteResponseStore,
   useTravelInsuranceStore,
 } from '@/store/travel-insurance-store'
-import { selectCounts, selectTravellerViews } from '@/store/travel-selectors'
+import { selectCoveredCounts, selectTravellerViews } from '@/store/travel-selectors'
+import { sortByDisplayIndex } from '@/utils/travel/travellers'
+import { getLeftOutTravellerIndices } from '@/utils/travel/plan-view-model'
 import { useFullQuoteRequest } from '@/app/data/mutations/full-quote-request'
 import { InsurerLogo } from '@/components/travel-insurance/insurer-logo'
 import { resolveInsurerLogo } from '@/utils/travel/insurer-logo'
@@ -129,9 +131,17 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
     () => selectTravellerViews({ travelDetails }),
     [travelDetails]
   )
+  const displayTravellerViews = useMemo(
+    () => sortByDisplayIndex(travellerViews),
+    [travellerViews]
+  )
+  const leftOutIndices = useMemo(
+    () => getLeftOutTravellerIndices(plan),
+    [plan]
+  )
   const counts = useMemo(
-    () => selectCounts({ travelDetails }),
-    [travelDetails]
+    () => selectCoveredCounts({ travelDetails, coverageOption }),
+    [travelDetails, coverageOption]
   )
   const total = travellerViews.length
   const canonicalDobs = useMemo(
@@ -149,13 +159,20 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
         ...base,
         dateOfBirth: parseLocalIsoDate(tv.dateOfBirth) ?? base.dateOfBirth,
         isPrincipalApplicant: i === 0,
+        displayIndex: tv.displayIndex,
         selectedAddons: Array.isArray(base.selectedAddons) ? base.selectedAddons : [],
         idFrontUploaded: matchesCanonical ? !!idFilesStore.get(i)?.frontId : false,
         idBackUploaded: matchesCanonical ? !!idFilesStore.get(i)?.backId : false,
       }
     })
   )
-  const [openIdx, setOpenIdx] = useState<Set<number>>(() => new Set([0]))
+  const [openIdx, setOpenIdx] = useState<Set<number>>(() => {
+    const first = displayTravellerViews[0]?.index ?? 0
+    const firstCovered = displayTravellerViews.find((tv) => !leftOutIndices.has(tv.index))?.index
+    const initial = new Set<number>([firstCovered ?? first])
+    if (leftOutIndices.has(0)) initial.add(0)
+    return initial
+  })
   const [attempted, setAttempted] = useState(false)
   const [agreementOpen, setAgreementOpen] = useState(false)
   const [editTravellersOpen, setEditTravellersOpen] = useState(false)
@@ -195,11 +212,15 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
 
   const carrierCode = coverageOption.carrierCode
   const fieldRules = useMemo(() => fieldRulesForCarrier(carrierCode), [carrierCode])
+  const departureIso = useMemo(
+    () => toLocalIsoDate(travelDetails.departureDate),
+    [travelDetails.departureDate]
+  )
 
   /* Auto-expand next traveller when current completes */
   const clientErrors = useMemo(
-    () => validateTravellers(travellers, fieldRules, canonicalDobs),
-    [travellers, fieldRules, canonicalDobs]
+    () => validateTravellers(travellers, fieldRules, canonicalDobs, departureIso, leftOutIndices),
+    [travellers, fieldRules, canonicalDobs, departureIso, leftOutIndices]
   )
   const errors = useMemo(
     () => ({ ...serverErrors, ...clientErrors }),
@@ -220,16 +241,23 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
         const next = prev.map((p, j) => (j === i ? update(p) : p))
         // Auto-expand next traveller if this one just became error-free
         const wasComplete =
-          !Object.keys(validateTravellers(prev, fieldRules, canonicalDobs)).some((k) => k.startsWith(`${i}.`))
+          !Object.keys(validateTravellers(prev, fieldRules, canonicalDobs, departureIso, leftOutIndices)).some((k) => k.startsWith(`${i}.`))
         const isNowComplete =
-          !Object.keys(validateTravellers(next, fieldRules, canonicalDobs)).some((k) => k.startsWith(`${i}.`))
-        if (!wasComplete && isNowComplete && i < total - 1) {
-          setOpenIdx((s) => new Set([...s, i + 1]))
+          !Object.keys(validateTravellers(next, fieldRules, canonicalDobs, departureIso, leftOutIndices)).some((k) => k.startsWith(`${i}.`))
+        const displayPos = displayTravellerViews.findIndex((tv) => tv.index === i)
+        const nextIdx =
+          displayPos >= 0
+            ? displayTravellerViews
+                .slice(displayPos + 1)
+                .find((tv) => !leftOutIndices.has(tv.index) || tv.index === 0)?.index
+            : undefined
+        if (!wasComplete && isNowComplete && nextIdx !== undefined) {
+          setOpenIdx((s) => new Set([...s, nextIdx]))
         }
         return next
       })
     },
-    [total, fieldRules, canonicalDobs]
+    [displayTravellerViews, fieldRules, canonicalDobs, departureIso, leftOutIndices]
   )
 
   const provider = COMPANIES.find((c) => c.carrierCode === carrierCode)
@@ -314,7 +342,7 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
       const response = await requestFullQuote({
         fullQuoteRequest: request,
         idImages: Array.from(idFilesStore.entries())
-          .filter(([i, f]) => f.frontId && f.backId && travellers[i])
+          .filter(([i, f]) => !leftOutIndices.has(i) && f.frontId && f.backId && travellers[i])
           .map(([i, f]) => ({
             fileName: `${travellers[i].firstName.toLowerCase()}-${travellers[i].lastName.toLowerCase()}`,
             frontId: f.frontId!,
@@ -335,7 +363,7 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
           if (dobMatch) {
             const idx = Number(dobMatch[1])
             banner = {
-              message: `Birth date for Traveler ${idx + 1} no longer matches your search.`,
+              message: `Birth date for Traveller ${travellerViews[idx]?.displayIndex ?? idx + 1} no longer matches your search.`,
               actionLabel: 'Go back and compare again',
               href: `/${agentCode}/travel-insurance`,
             }
@@ -355,7 +383,7 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
           }
           if (key === 'plan_code') {
             banner = {
-              message: 'This plan can’t be purchased for your travelers.',
+              message: 'This plan can’t be purchased for your travellers.',
               actionLabel: 'Back to plans',
               href: `/${agentCode}/travel-insurance/plans`,
             }
@@ -383,7 +411,7 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
 
         setSubmitError({
           message: principalLogError
-            ? 'There was a problem with the traveler configuration. Please try again.'
+            ? 'There was a problem with the traveller configuration. Please try again.'
             : response?.message || 'We could not create your quote.',
           details: otherDetails,
         })
@@ -448,8 +476,8 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
         <h1 className="mt-6 text-2xl font-semibold tracking-tight sm:text-3xl lg:text-4xl">Quote details</h1>
         <p className="mt-2 text-base leading-6 text-[var(--text-sub)] sm:text-base sm:leading-7">
           {addonGroups.length > 0
-            ? 'Review your plan, select add-ons and enter traveler details to generate your quote.'
-            : 'Review your plan and enter traveler details to generate your quote.'}
+            ? 'Review your plan, select add-ons and enter traveller details to generate your quote.'
+            : 'Review your plan and enter traveller details to generate your quote.'}
         </p>
 
         {/* ── 422 compare-again / plan-error banner (T5.6) ── */}
@@ -567,13 +595,13 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
             <form noValidate className="space-y-5" onSubmit={handleReview} id="traveller-form">
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
-                  <h2 className="text-lg font-semibold sm:text-xl">Traveler information</h2>
+                  <h2 className="text-lg font-semibold sm:text-xl">Traveller information</h2>
                   <p className="mt-1.5 text-base leading-6 text-[var(--text-muted)]">
-                    Enter details as shown on each traveler&apos;s ID.
+                    Enter details as shown on each traveller&apos;s ID.
                   </p>
                   {total > 1 && (
                     <p className="mt-1.5 text-base leading-6 text-[var(--text-muted)]">
-                      Traveler 1 is the <strong className="font-semibold text-[var(--text-sub)]">Lead</strong> and policyholder for payment and policy correspondence.
+                      Traveller {travellerViews[0]?.displayIndex ?? 1} is the <strong className="font-semibold text-[var(--text-sub)]">Lead</strong> and policyholder for payment and policy correspondence.
                     </p>
                   )}
                 </div>
@@ -582,44 +610,53 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
                   onClick={handleEditTravellers}
                   className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--primary)] underline underline-offset-4 hover:no-underline dark:text-[#d0e3c8]"
                 >
-                  Edit travelers
+                  Edit travellers
                 </button>
               </div>
 
-              {travellers.map((t, i) => (
-                <TravellerCard
-                  key={travellerViews[i]?.id || i}
-                  index={i}
-                  ageGroup={travellerViews[i]?.ageGroup ?? 'adult'}
-                  data={t}
-                  errors={errors}
-                  showErrors={attempted}
-                  open={openIdx.has(i)}
-                  onToggle={(open) =>
-                    setOpenIdx((prev) => {
-                      if (prev.has(i) === open) return prev
-                      const next = new Set(prev)
-                      if (open) next.add(i)
-                      else next.delete(i)
-                      return next
-                    })
-                  }
-                  onChange={(update) => handleTravellerChange(i, update)}
-                  onOpenAgreement={() => setAgreementOpen(true)}
-                  principalTraveller={i > 0 ? travellers[0] : undefined}
-                  rules={fieldRules}
-                  addonGroups={addonGroups}
-                  onEditTravellers={handleEditTravellers}
-                  onScanningChange={(scanning) =>
-                    setScanningTravellers((prev) => {
-                      const next = new Set(prev)
-                      if (scanning) next.add(i)
-                      else next.delete(i)
-                      return next
-                    })
-                  }
-                />
-              ))}
+              {displayTravellerViews.map((tv) => {
+                const i = tv.index
+                const t = travellers[i]
+                if (!t) return null
+                return (
+                  <TravellerCard
+                    key={tv.id || i}
+                    index={i}
+                    displayIndex={t.displayIndex ?? tv.displayIndex}
+                    ageGroup={tv.ageGroup ?? 'adult'}
+                    data={t}
+                    errors={errors}
+                    showErrors={attempted}
+                    open={openIdx.has(i)}
+                    onToggle={(open) =>
+                      setOpenIdx((prev) => {
+                        if (prev.has(i) === open) return prev
+                        const next = new Set(prev)
+                        if (open) next.add(i)
+                        else next.delete(i)
+                        return next
+                      })
+                    }
+                    onChange={(update) => handleTravellerChange(i, update)}
+                    onOpenAgreement={() => setAgreementOpen(true)}
+                    principalTraveller={i > 0 && !leftOutIndices.has(0) ? travellers[0] : undefined}
+                    rules={fieldRules}
+                    addonGroups={addonGroups}
+                    onEditTravellers={handleEditTravellers}
+                    onScanningChange={(scanning) =>
+                      setScanningTravellers((prev) => {
+                        const next = new Set(prev)
+                        if (scanning) next.add(i)
+                        else next.delete(i)
+                        return next
+                      })
+                    }
+                    isSingleTraveller={total === 1}
+                    departureIso={departureIso}
+                    isLeftOut={leftOutIndices.has(i)}
+                  />
+                )
+              })}
 
               {/* ── Desktop: notice above CTA (spec D) ── */}
               <div className="hidden sm:block lg:hidden">
@@ -761,6 +798,8 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
         insurer={insurer}
         planName={planName}
         addons={chosenAddonNames}
+        leftOutIndices={leftOutIndices}
+        travellerViews={travellerViews}
       />
     </>
   )

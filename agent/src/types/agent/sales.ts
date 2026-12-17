@@ -51,6 +51,16 @@ export type Transaction = {
   plan?: string | null
   customer_name?: string | null
   policy_details?: string | Record<string, unknown> | null
+  members?: Array<{
+    proposal_number?: string | null
+    policy_number?: string | null
+    certificate_number?: string | null
+    traveller_name?: string | null
+    is_lead?: boolean | null
+    status?: string | null
+    premium?: string | number | null
+    issue_unconfirmed?: boolean | null
+  }> | null
 }
 
 /** Agent statistics summary */

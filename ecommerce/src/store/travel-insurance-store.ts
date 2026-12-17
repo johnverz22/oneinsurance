@@ -125,6 +125,7 @@ const initialState = {
         id: 'lead-1',
         dateOfBirth: '',
         isLead: true,
+        displayIndex: 1,
       },
     ],
     travelDetailList: [
@@ -393,19 +394,19 @@ export const useTravelInsuranceStore = create<TravelInsuranceStore>()(
 
           // Also handle travelersInfo dates (KYC forms use Date)
           if (state.travelersInfo && Array.isArray(state.travelersInfo)) {
-            state.travelersInfo.forEach((traveler) => {
+            state.travelersInfo.forEach((traveller) => {
               if (
-                traveler.dateOfBirth &&
-                typeof traveler.dateOfBirth === 'string'
+                traveller.dateOfBirth &&
+                typeof traveller.dateOfBirth === 'string'
               ) {
-                traveler.dateOfBirth = new Date(traveler.dateOfBirth)
+                traveller.dateOfBirth = new Date(traveller.dateOfBirth)
               }
               if (
-                traveler.beneficiary?.dateOfBirth &&
-                typeof traveler.beneficiary.dateOfBirth === 'string'
+                traveller.beneficiary?.dateOfBirth &&
+                typeof traveller.beneficiary.dateOfBirth === 'string'
               ) {
-                traveler.beneficiary.dateOfBirth = new Date(
-                  traveler.beneficiary.dateOfBirth
+                traveller.beneficiary.dateOfBirth = new Date(
+                  traveller.beneficiary.dateOfBirth
                 )
               }
             })

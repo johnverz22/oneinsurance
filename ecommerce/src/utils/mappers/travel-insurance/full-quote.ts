@@ -12,6 +12,7 @@ import {
 } from '@/types/travel-insurance/policy-types'
 import { calculateAge } from '@/utils/calculate-age'
 import { parseLocalIsoDate, toLocalIsoDate } from '@/utils/travel/age'
+import { getLeftOutTravellerIndices } from '@/utils/travel/plan-view-model'
 import { countAdultsChildren } from '@/utils/travel/travellers'
 
 // ── IGW full-quote contract (api_docs/travel_compare_quote_api2.md §3) ──────
@@ -53,13 +54,21 @@ export interface IgwFullQuoteTraveller {
   } | null
 }
 
+export interface IgwLeftOutFullQuoteTraveller {
+  is_principal_applicant: boolean
+  date_of_birth: string // YYYY-MM-DD
+  email?: string | null
+}
+
+export type IgwFullQuoteTravellerPayload = IgwFullQuoteTraveller | IgwLeftOutFullQuoteTraveller
+
 export interface IgwFullQuoteRequest {
   client_request_id: string
   agent_code: string
   insurer_code: string
   product_code: string
   plan_code: string
-  travellers: IgwFullQuoteTraveller[]
+  travellers: IgwFullQuoteTravellerPayload[]
   custom_field: {
     plan_name: string
   }
@@ -199,12 +208,20 @@ export function mapToIgwFullQuoteRequest(
   agentCode: string
 ): IgwFullQuoteRequest {
   const plan = state.coverageOption.selectedPlan!
+  const leftOutIndices = getLeftOutTravellerIndices(plan)
 
-  const travellers: IgwFullQuoteTraveller[] = state.travelersInfo.map(
+  const travellers: IgwFullQuoteTravellerPayload[] = state.travelersInfo.map(
     (t, index) => {
       const canonicalDob =
         state.travelDetails.travellers[index]?.dateOfBirth ||
         formatLocalDate(toDate(t.dateOfBirth))
+      if (leftOutIndices.has(index)) {
+        return {
+          is_principal_applicant: index === 0,
+          date_of_birth: canonicalDob,
+          ...(index === 0 ? { email: t.email?.trim() || null } : {}),
+        }
+      }
       return {
         is_principal_applicant: index === 0,
         first_name: t.firstName,
@@ -296,34 +313,82 @@ export function igwFullQuoteToPolicyData(
   const resolvedExpiresAt = overrides?.expiresAt ?? data.expires_at
   const departureDate = toLocalIsoDate(toDate(travelDetails.departureDate))
   const returnDate = toLocalIsoDate(toDate(travelDetails.returnDate!))
-  const leadDobIso = travelDetails.travellers[0]?.dateOfBirth
-  const mainDob = leadDobIso ? parseLocalIsoDate(leadDobIso) : null
-  const age = mainDob ? calculateAge(mainDob) : 0
-  const counts = countAdultsChildren(travelDetails.travellers, departureDate)
   const partyType = data.party_type ?? data.trip?.party_type ?? travelDetails.partyType
-  const groupMembers = isGroupResponse(data)
-    ? data.quotes.map((q, idx) => {
-        // Each member quote covers one traveller (Individual x2+ groups). Map
-        // the member back to the canonical traveller index by name + DOB so
-        // per-traveller proposal numbers line up even if quotes[] order differs.
+
+  const leftOutFromPlan = getLeftOutTravellerIndices(plan)
+  const coveredIndices: number[] = (() => {
+    if (isGroupResponse(data) && data.quotes.length > 0) {
+      const candidates = travelersInfo
+        .map((_, idx) => idx)
+        .filter((idx) => !leftOutFromPlan.has(idx))
+      return data.quotes.map((q, idx) => {
         const memberTrav = q.travellers?.[0]
-        let travellerIndex = idx
         if (memberTrav?.first_name && memberTrav?.last_name) {
           const match = travelersInfo.findIndex(
-            (t) =>
+            (t, tIdx) =>
+              !leftOutFromPlan.has(tIdx) &&
               t.firstName?.toLowerCase() === memberTrav.first_name?.toLowerCase() &&
               t.lastName?.toLowerCase() === memberTrav.last_name?.toLowerCase() &&
               toLocalIsoDate(toDate(t.dateOfBirth)) === memberTrav.date_of_birth
           )
-          if (match >= 0) travellerIndex = match
+          if (match >= 0) return match
         }
-        return {
-          proposalNo: q.proposal_number,
-          premium: q.premium.amount,
-          travellerIndex,
-        }
+        return candidates[idx] ?? idx
       })
+    }
+    if (leftOutFromPlan.size > 0) {
+      return travelersInfo
+        .map((_, idx) => idx)
+        .filter((idx) => !leftOutFromPlan.has(idx))
+    }
+    if (
+      Array.isArray(data.travellers) &&
+      data.travellers.length > 0 &&
+      data.travellers.length < travelersInfo.length
+    ) {
+      const matched = data.travellers
+        .map((mt) =>
+          travelersInfo.findIndex(
+            (t) =>
+              t.firstName?.toLowerCase() === mt.first_name?.toLowerCase() &&
+              t.lastName?.toLowerCase() === mt.last_name?.toLowerCase() &&
+              toLocalIsoDate(toDate(t.dateOfBirth)) === mt.date_of_birth
+          )
+        )
+        .filter((idx) => idx >= 0)
+      if (matched.length === data.travellers.length) return matched
+    }
+    return travelersInfo.map((_, idx) => idx)
+  })()
+
+  const groupMembers = isGroupResponse(data)
+    ? data.quotes.map((q, idx) => ({
+        proposalNo: q.proposal_number,
+        premium: q.premium?.amount ?? '0',
+        travellerIndex: coveredIndices[idx] ?? idx,
+      }))
     : undefined
+
+  const coveredLeadIdx = (() => {
+    if (groupMembers?.length) {
+      const leadMember = groupMembers.find((m) => m.proposalNo === data.proposal_number)
+      if (leadMember) return leadMember.travellerIndex
+    }
+    return coveredIndices.includes(0) ? 0 : (coveredIndices[0] ?? 0)
+  })()
+
+  const coveredTravelEntries = coveredIndices
+    .map((idx) => travelDetails.travellers[idx])
+    .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry))
+  const leadDobIso =
+    travelDetails.travellers[coveredLeadIdx]?.dateOfBirth ??
+    travelDetails.travellers[0]?.dateOfBirth
+  const mainDob = leadDobIso ? parseLocalIsoDate(leadDobIso) : null
+  const age = mainDob ? calculateAge(mainDob) : 0
+  const counts = countAdultsChildren(
+    coveredTravelEntries.length > 0 ? coveredTravelEntries : travelDetails.travellers,
+    departureDate
+  )
 
   const policyCustomerList: PolicyCustomer[] = []
 
@@ -349,19 +414,24 @@ export function igwFullQuoteToPolicyData(
     })
   }
 
-  travelersInfo.forEach((t, i) => {
+  coveredIndices.forEach((origIdx) => {
+    const t = travelersInfo[origIdx]
+    if (!t) return
+    const isCoveredLead = origIdx === coveredLeadIdx
+    const resolvedEmail =
+      t.email?.trim() || (isCoveredLead ? travelersInfo[0]?.email || '' : '')
     policyCustomerList.push({
       AddrProvince: t.address.province,
       AddressLine1: t.address.line1,
       AddressLine2: t.address.line2 || undefined,
       City: t.address.city,
       DateOfBirth: formatLocalDate(toDate(t.dateOfBirth)),
-      Email: t.email,
+      Email: resolvedEmail,
       FirstName: t.firstName,
       Gender: t.gender,
       IdNo: t.idNumber,
       IdTypeCode: t.idType,
-      IsPolicyHolder: !ctx.kycProfile && i === 0 ? 'Y' : 'N',
+      IsPolicyHolder: !ctx.kycProfile && isCoveredLead ? 'Y' : 'N',
       LastName: t.lastName,
       MiddleName: t.middleName || undefined,
       Mobile: `+63${t.mobileNumber}`,
@@ -371,40 +441,47 @@ export function igwFullQuoteToPolicyData(
     })
   })
 
-  const policyRiskList: PolicyRisk[] = travelersInfo.map((t, i) => {
-    const dob = toDate(t.dateOfBirth)
-    const travelerAge = calculateAge(dob)
-    return {
-      AddrProvince: t.address.province,
-      AddressLine1: t.address.line1,
-      AddressLine2: t.address.line2 || undefined,
-      Age: travelerAge,
-      BusinessObjectId: 0,
-      City: t.address.city,
-      DateOfBirth: formatLocalDate(dob),
-      Email: t.email,
-      FirstName: t.firstName,
-      Gender: t.gender,
-      IdNo: t.idNumber,
-      IdTypeCode: t.idType,
-      IsAdultTraveller: travelerAge >= 18 ? 'Y' : 'N',
-      IsMainInsured: 'Y',
-      LastName: t.lastName,
-      MiddleName: t.middleName || undefined,
-      Mobile: `+63${t.mobileNumber}`,
-      ParentElementType: '',
-      ParentPolicyElementId: 0,
-      PolicyElementId: 0,
-      PolicyId: data.id,
-      PolicyStatus: 0,
-      PostCode: t.address.zipCode,
-      ProductElementCode: 'R00001',
-      ProductElementId: 0,
-      SequenceNumber: i + 1,
-      Suffix: t.suffix && t.suffix !== 'No Suffix' ? t.suffix : undefined,
-      TempData: {},
-    }
-  })
+  const policyRiskList: PolicyRisk[] = coveredIndices
+    .map((origIdx, pos) => {
+      const t = travelersInfo[origIdx]
+      if (!t) return null
+      const dob = toDate(t.dateOfBirth)
+      const travelerAge = calculateAge(dob)
+      const isCoveredLead = origIdx === coveredLeadIdx
+      const resolvedEmail =
+        t.email?.trim() || (isCoveredLead ? travelersInfo[0]?.email || '' : '')
+      return {
+        AddrProvince: t.address.province,
+        AddressLine1: t.address.line1,
+        AddressLine2: t.address.line2 || undefined,
+        Age: travelerAge,
+        BusinessObjectId: 0,
+        City: t.address.city,
+        DateOfBirth: formatLocalDate(dob),
+        Email: resolvedEmail,
+        FirstName: t.firstName,
+        Gender: t.gender,
+        IdNo: t.idNumber,
+        IdTypeCode: t.idType,
+        IsAdultTraveller: travelerAge >= 18 ? 'Y' : 'N',
+        IsMainInsured: 'Y',
+        LastName: t.lastName,
+        MiddleName: t.middleName || undefined,
+        Mobile: `+63${t.mobileNumber}`,
+        ParentElementType: '',
+        ParentPolicyElementId: 0,
+        PolicyElementId: 0,
+        PolicyId: data.id,
+        PolicyStatus: 0,
+        PostCode: t.address.zipCode,
+        ProductElementCode: 'R00001',
+        ProductElementId: 0,
+        SequenceNumber: pos + 1,
+        Suffix: t.suffix && t.suffix !== 'No Suffix' ? t.suffix : undefined,
+        TempData: {},
+      }
+    })
+    .filter((r): r is NonNullable<typeof r> => Boolean(r))
 
   const travelDetailList: TravelDetail[] = travelDetails.travelDetailList.map(
     (td, i) => ({
@@ -446,7 +523,7 @@ export function igwFullQuoteToPolicyData(
     LGT: 0,
     NoOfAdults: counts.adults,
     NoOfChildren: counts.children,
-    NoOfTravellers: travelersInfo.length,
+    NoOfTravellers: coveredIndices.length,
     OrgCode: '',
     PlanCode: data.plan.code,
     PolicyCustomerList: policyCustomerList,

@@ -55,8 +55,8 @@ export const TravellerPremiumSchema = z.object({
   age_band: z.object({
     min_age: z.number(),
     max_age: z.number(),
-  }),
-  premium: z.string(),
+  }).nullable(),
+  premium: z.string().nullable(),
   is_insurable: z.boolean(),
 })
 
@@ -107,9 +107,13 @@ export const UninsurableEntrySchema = z.object({
     name: z.string(),
     logo_url: z.string().nullable().optional(),
   }),
+  product: z.object({ code: z.string(), name: z.string() }).nullable().optional(),
   reason: z.string(),
   message: z.string(),
-  travellers: z.array(z.object({ index: z.number() })).optional(),
+  travellers: z.array(z.object({ index: z.number(), age: z.number().optional(), message: z.string().optional() })).optional(),
+  plans: z.array(z.object({ code: z.string(), name: z.string() })).optional(),
+  /** true → insurer still has plans in `data` for the other travellers */
+  is_partial: z.boolean().optional(),
 })
 
 export type UninsurableEntry = z.infer<typeof UninsurableEntrySchema>

@@ -1,7 +1,7 @@
 'use client'
 
-import { useMemo, useState } from 'react'
-import { format } from 'date-fns'
+import { useEffect, useMemo, useState } from 'react'
+import { format, subYears } from 'date-fns'
 import { AlertCircle, CheckCircle2, ChevronDown, Info } from 'lucide-react'
 import { idFilesStore } from '@/store/travel-insurance-store'
 import {
@@ -13,6 +13,7 @@ import type { AgeGroup } from '@/types/travel-insurance/travellers'
 import type { InsuranceBenefit } from '@/types/plan'
 import { formatBenefitLimit } from '@/utils/travel-benefits'
 import { formatFreeTextMoney } from '@/utils/fx'
+import { parseLocalIsoDate } from '@/utils/travel/age'
 import { formatPHPAmount } from '@/utils/currency'
 import { provinces } from '@/constants/phil-prov'
 import { citiesMunicipalities } from '@/constants/phil-city-mun'
@@ -45,6 +46,7 @@ const fromInput = (v: string) => {
 
 interface TravellerCardProps {
   index: number
+  displayIndex?: number
   ageGroup: AgeGroup | null
   data: PersonalInfoFormData
   errors: Record<string, string>
@@ -66,6 +68,18 @@ interface TravellerCardProps {
    * Parent form should disable the submit button while any scan is in-flight.
    */
   onScanningChange?: (scanning: boolean) => void
+  /**
+   * When true (total travellers === 1), the DOB must be an adult age (≥ 18 on
+   * departure). Used to show a proactive warning and restrict the date input max.
+   */
+  isSingleTraveller?: boolean
+  /** Departure date as YYYY-MM-DD — required for child-DOB max calculation. */
+  departureIso?: string
+  /**
+   * True when the selected partial Individual card excludes this traveller
+   * (`is_insurable: false`). Renders only DOB (plus email if lead).
+   */
+  isLeftOut?: boolean
 }
 
 /* ── Small helpers ── */
@@ -82,6 +96,7 @@ function SectionHeading({ children }: { children: React.ReactNode }) {
 
 export function TravellerCard({
   index,
+  displayIndex,
   ageGroup,
   data,
   errors,
@@ -95,9 +110,13 @@ export function TravellerCard({
   addonGroups = [],
   onEditTravellers,
   onScanningChange,
+  isSingleTraveller = false,
+  departureIso,
+  isLeftOut = false,
 }: TravellerCardProps) {
   const prefix = `traveller-${index}`
   const isLead = index === 0
+  const displayNumber = displayIndex ?? index + 1
 
   const err = (path: string) => (showErrors ? errors[`${index}.${path}`] : undefined)
   const missingCount = Object.keys(errors).filter((k) => k.startsWith(`${index}.`)).length
@@ -180,9 +199,51 @@ export function TravellerCard({
     }
   }
 
+  // Keep synced with the lead traveller when "Same contact/address" is checked
+  // before the user fills in the lead traveller's card (e.g. when a non-lead
+  // Traveller 1 is rendered above Lead Traveller 2).
+  useEffect(() => {
+    if (!sameContact || !principalTraveller) return
+    if (
+      data.email === principalTraveller.email &&
+      data.mobileNumber === principalTraveller.mobileNumber
+    ) {
+      return
+    }
+    onChange((d) => ({
+      ...d,
+      email: principalTraveller.email,
+      mobileNumber: principalTraveller.mobileNumber,
+    }))
+  }, [
+    sameContact,
+    principalTraveller,
+    data.email,
+    data.mobileNumber,
+    onChange,
+  ])
+
+  useEffect(() => {
+    if (!sameAddress || !principalTraveller) return
+    const pa = principalTraveller.address
+    const da = data.address
+    if (
+      da.line1 === pa.line1 &&
+      da.line2 === pa.line2 &&
+      da.province === pa.province &&
+      da.city === pa.city &&
+      da.zipCode === pa.zipCode
+    ) {
+      return
+    }
+    onChange((d) => ({ ...d, address: { ...pa } }))
+  }, [sameAddress, principalTraveller, data.address, onChange])
+
   /* ── Status chip label ── */
   const chipLabel =
     !showErrors
+      ? null
+      : isLeftOut && !isLead
       ? null
       : missingCount > 0
       ? `${missingCount} field${missingCount === 1 ? '' : 's'} incomplete`
@@ -202,10 +263,15 @@ export function TravellerCard({
         className="grid w-full min-h-11 cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 text-left sm:flex sm:justify-between"
       >
         <h3 className="min-w-0 flex flex-wrap items-center gap-2 text-base font-semibold">
-          <span>Traveler {index + 1}</span>
+          <span>Traveller {displayNumber}</span>
           {isLead && (
             <span className="rounded-full bg-[#e2eddb] px-2 py-0.5 text-xs font-semibold text-[#006838] dark:bg-[#1c3020] dark:text-[#d0e3c8]">
               Lead
+            </span>
+          )}
+          {isLeftOut && (
+            <span className="rounded-full bg-[var(--warn-surface)] px-2 py-0.5 text-xs font-semibold text-[var(--warn-text)]">
+              Not covered
             </span>
           )}
           <span className="font-normal text-[var(--text-muted)]">· {type}</span>
@@ -239,14 +305,77 @@ export function TravellerCard({
       >
         <fieldset>
           <legend className="sr-only">
-            Details for Traveler {index + 1} ({type})
+            Details for Traveller {displayNumber} ({type})
           </legend>
 
+          {isLeftOut ? (
+            <div className="space-y-5">
+              <div
+                role="note"
+                className="flex items-start gap-2.5 rounded-md border border-[var(--warn-border)] bg-[var(--warn-surface)] px-4 py-3 text-sm text-[var(--warn-text)]"
+              >
+                <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
+                <p className="leading-5">
+                  {isLead
+                    ? 'Not covered by this plan — you won’t be included in the policy, so no personal details or ID upload are needed. As the lead contact, please enter your email address for policy updates and retrieval codes.'
+                    : 'Not covered by this plan — this traveller won’t be included in the policy, so no personal details or ID upload are needed.'}
+                </p>
+              </div>
+
+              <div className={`grid gap-4 ${isLead ? 'sm:grid-cols-2' : 'sm:max-w-xs'}`}>
+                <div>
+                  {lbl('dateOfBirth', 'Date of birth')}
+                  <input
+                    {...field('dateOfBirth')}
+                    type="date"
+                    readOnly
+                    aria-readonly="true"
+                    aria-describedby={`${prefix}-dateOfBirth-hint${err('dateOfBirth') ? ` ${prefix}-dateOfBirth-error` : ''}`}
+                    value={toInput(data.dateOfBirth)}
+                    className={`ui-form-field mt-1.5 block min-h-11 w-full cursor-not-allowed bg-[var(--subtle)] text-base text-[var(--text-sub)] sm:text-sm${err('dateOfBirth') ? ' border-red-600 outline-red-600' : ''}`}
+                  />
+                  <p id={`${prefix}-dateOfBirth-hint`} className="mt-1 text-xs leading-5">
+                    {onEditTravellers ? (
+                      <button
+                        type="button"
+                        onClick={onEditTravellers}
+                        className="font-semibold text-[var(--primary)] underline underline-offset-4 hover:no-underline dark:text-[#d0e3c8]"
+                      >
+                        Edit
+                      </button>
+                    ) : (
+                      <span className="text-[var(--text-muted)]">From your search</span>
+                    )}
+                  </p>
+                  {errText('dateOfBirth')}
+                </div>
+
+                {isLead && (
+                  <div>
+                    {lbl('email', 'Email')}
+                    <input
+                      {...field('email')}
+                      type="email"
+                      autoComplete="off"
+                      placeholder="traveller@example.com"
+                      value={data.email}
+                      onChange={(e) => set('email', e.target.value)}
+                    />
+                    <p className="mt-1 text-xs text-[var(--text-muted)]">
+                      Used for covered travellers without an email and for quote retrieval.
+                    </p>
+                    {errText('email')}
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <>
           {/* ──────────────────── Section 1: ID ──────────────────── */}
           <SectionHeading>1 &middot; ID</SectionHeading>
 
           <IdUpload
-            label={`ID images for traveler ${index + 1}`}
+            label={`ID images for traveller ${displayNumber}`}
             required={rules.requiresIdFront}
             backRequired={rules.requiresIdBack}
             initialFront={idFilesStore.get(index)?.frontId ?? null}
@@ -327,28 +456,52 @@ export function TravellerCard({
               </div>
               <div className="col-span-2 sm:col-span-1">
                 {lbl('dateOfBirth', 'Date of birth')}
-                <input
-                  {...field('dateOfBirth')}
-                  type="date"
-                  readOnly
-                  aria-readonly="true"
-                  aria-describedby={`${prefix}-dateOfBirth-hint${err('dateOfBirth') ? ` ${prefix}-dateOfBirth-error` : ''}`}
-                  value={toInput(data.dateOfBirth)}
-                  className={`ui-form-field mt-1.5 block min-h-11 w-full cursor-not-allowed bg-[var(--subtle)] text-base text-[var(--text-sub)] sm:text-sm${err('dateOfBirth') ? ' border-red-600 outline-red-600' : ''}`}
-                />
-                <p id={`${prefix}-dateOfBirth-hint`} className="mt-1 text-xs leading-5">
-                  {onEditTravellers ? (
-                    <button
-                      type="button"
-                      onClick={onEditTravellers}
-                      className="font-semibold text-[var(--primary)] underline underline-offset-4 hover:no-underline dark:text-[#d0e3c8]"
-                    >
-                      Edit
-                    </button>
-                  ) : (
-                    <span className="text-[var(--text-muted)]">From your search</span>
-                  )}
-                </p>
+                {(() => {
+                  // Max adult DOB = departure date minus 18 years.
+                  const departureParsed = departureIso ? parseLocalIsoDate(departureIso) : null
+                  const maxAdultDob = departureParsed ? format(subYears(departureParsed, 18), 'yyyy-MM-dd') : undefined
+                  const isChildDob = isSingleTraveller && ageGroup === 'child'
+                  return (
+                    <>
+                      <input
+                        {...field('dateOfBirth')}
+                        type="date"
+                        readOnly
+                        aria-readonly="true"
+                        max={isSingleTraveller ? maxAdultDob : undefined}
+                        aria-describedby={`${prefix}-dateOfBirth-hint${err('dateOfBirth') ? ` ${prefix}-dateOfBirth-error` : ''}`}
+                        value={toInput(data.dateOfBirth)}
+                        className={`ui-form-field mt-1.5 block min-h-11 w-full cursor-not-allowed bg-[var(--subtle)] text-base text-[var(--text-sub)] sm:text-sm${err('dateOfBirth') || isChildDob ? ' border-red-600 outline-red-600' : ''}`}
+                      />
+                      <p id={`${prefix}-dateOfBirth-hint`} className="mt-1 text-xs leading-5">
+                        {onEditTravellers ? (
+                          isChildDob ? (
+                            <span className="text-red-700 dark:text-red-300">
+                              A solo traveller must be 18 or older.{' '}
+                              <button
+                                type="button"
+                                onClick={onEditTravellers}
+                                className="font-semibold underline underline-offset-4 hover:no-underline"
+                              >
+                                Edit travellers
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={onEditTravellers}
+                              className="font-semibold text-[var(--primary)] underline underline-offset-4 hover:no-underline dark:text-[#d0e3c8]"
+                            >
+                              Edit
+                            </button>
+                          )
+                        ) : (
+                          <span className="text-[var(--text-muted)]">From your search</span>
+                        )}
+                      </p>
+                    </>
+                  )
+                })()}
                 {errText('dateOfBirth')}
               </div>
             </div>
@@ -367,7 +520,7 @@ export function TravellerCard({
                   onChange={(e) => copySameContact(e.target.checked)}
                   className="size-4 accent-[var(--primary)]"
                 />
-                Same contact details as primary traveler
+                Same contact details as primary traveller
               </label>
             )}
 
@@ -432,7 +585,7 @@ export function TravellerCard({
                   onChange={(e) => copySameAddress(e.target.checked)}
                   className="size-4 accent-[var(--primary)]"
                 />
-                Same address as primary traveler
+                Same address as primary traveller
               </label>
             )}
 
@@ -670,6 +823,8 @@ export function TravellerCard({
               </div>
               {errText('selectedAddons')}
             </div>
+          )}
+            </>
           )}
         </fieldset>
       </div>

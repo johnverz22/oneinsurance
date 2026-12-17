@@ -128,7 +128,11 @@ export async function POST(req: NextRequest) {
       }
 
       // Any HTTP response (202, 4xx, 5xx) — forward immediately
-      if (status === 202 || (status === 409 && data?.code === 'issue_in_progress')) {
+      if (
+        status === 202 ||
+        (status === 409 &&
+          (data?.code === 'issue_in_progress' || data?.code === 'request_in_progress'))
+      ) {
         return NextResponse.json(data, { status })
       }
 

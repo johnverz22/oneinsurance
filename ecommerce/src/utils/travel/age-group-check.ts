@@ -1,4 +1,5 @@
 import type { InitCompareQuoteRequest } from '@/utils/mappers/travel-insurance/init-compare-quote'
+import type { PartyType } from '@/types/travel-insurance/travellers'
 
 export interface AgeGroupValidateInsurerResult {
   insurer?: string | { code?: string; name?: string }
@@ -91,13 +92,37 @@ function expectedGroupLabel(expected?: string | null): string {
   return expected.toLowerCase() === 'adult' ? 'an Adult' : 'a Child'
 }
 
+function formatUninsurableWarning(
+  ins: InsurerRef,
+  rowIdx: number,
+  ownMessage: string | null | undefined,
+  partyType: PartyType,
+  travellerCount: number
+): string {
+  const name = insurerName(ins)
+  const suffix =
+    partyType === 'individual'
+      ? travellerCount > 1
+        ? `${name} won't cover this traveller, but may still offer plans for the others.`
+        : `${name} won't offer plans for this traveller.`
+      : `${name} won't offer plans for this party.`
+
+  if (ownMessage) {
+    const trimmed = ownMessage.trim()
+    const withPeriod = trimmed.endsWith('.') ? trimmed : `${trimmed}.`
+    return `${withPeriod} ${suffix}`
+  }
+  return `Traveller ${rowIdx + 1} is not insurable: ${suffix}`
+}
+
 /**
  * Pure interpreter for POST /api/v1/travel/travellers/age-groups/validate responses
- * per Step 7 FE change note.
+ * per travel-fe-contract.md §0 & Step 18.
  */
 export function interpretAgeGroupValidation(
   status: number,
-  body: AgeGroupValidateResponse | null | undefined
+  body: AgeGroupValidateResponse | null | undefined,
+  partyType: PartyType = 'individual'
 ): AgeGroupCheckOutcome {
   // Never block on 429, 503, or 404 (route not yet deployed)
   if (status === 429 || status === 503 || status === 404 || status >= 500) {
@@ -136,7 +161,7 @@ export function interpretAgeGroupValidation(
       rowErrors,
       blockingMessage:
         Object.keys(rowErrors).length === 0
-          ? body?.message || 'Please check your traveler details.'
+          ? body?.message || 'Please check your traveller details.'
           : null,
       warnings: [],
     }
@@ -189,7 +214,18 @@ export function interpretAgeGroupValidation(
   } else if (allInsurers.length === 0 && Array.isArray(data.insurable_by) && data.insurable_by.length === 0) {
     warnings.push('No insurer serves this trip.')
   } else if (Array.isArray(data.insurable_by) && data.insurable_by.length === 0) {
-    warnings.push('No plan can be bought for this party.')
+    if (partyType === 'individual') {
+      // Top-level insurable_by lists only insurers covering *everyone*.
+      // For an Individual party, only warn when no insurer can cover any traveller.
+      const anyInsurerCoversSomeone = rows.some(
+        (r) => Array.isArray(r.insurable_by) && r.insurable_by.length > 0
+      )
+      if (!anyInsurerCoversSomeone) {
+        warnings.push('No insurer will offer a plan for this party.')
+      }
+    } else {
+      warnings.push('No insurer will offer a plan for this party.')
+    }
   }
 
   rows.forEach((row, i) => {
@@ -214,7 +250,7 @@ export function interpretAgeGroupValidation(
         const anyFailing = row.insurers?.find((ins) => ins.age_group?.expected)
         const expected = anyFailing?.age_group?.expected ?? row.age_group?.expected
         const agePart = typeof row.age === 'number' ? `At ${row.age} on departure, ` : ''
-        rowErrors[`travellers.${rowIdx}.ageGroup`] = `${agePart}this traveler is ${expectedGroupLabel(expected)}.`
+        rowErrors[`travellers.${rowIdx}.ageGroup`] = `${agePart}this traveller is ${expectedGroupLabel(expected)}.`
       }
     }
 
@@ -236,7 +272,7 @@ export function interpretAgeGroupValidation(
           detail.insurable_age?.status === 'invalid' ? detail.insurable_age.message : null
 
         warnings.push(
-          ownMessage ?? `${insurerName(ins)} plans will be view-only for Traveler ${rowIdx + 1}.`
+          formatUninsurableWarning(ins, rowIdx, ownMessage, partyType, rows.length)
         )
       }
     }
@@ -259,7 +295,7 @@ export function interpretAgeGroupValidation(
           ins.insurable_age?.status === 'invalid' ? ins.insurable_age.message : null
 
         warnings.push(
-          ownMessage ?? `${insurerName(ins)} plans will be view-only for Traveler ${rowIdx + 1}.`
+          formatUninsurableWarning(ins, rowIdx, ownMessage, partyType, rows.length)
         )
       }
     }
@@ -290,7 +326,7 @@ export async function validateTravellerAgeGroups(
       signal,
     })
     const body = (await res.json().catch(() => null)) as AgeGroupValidateResponse | null
-    return interpretAgeGroupValidation(res.status, body)
+    return interpretAgeGroupValidation(res.status, body, payload.party_type)
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
       throw err

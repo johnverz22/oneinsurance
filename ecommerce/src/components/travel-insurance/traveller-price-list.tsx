@@ -30,22 +30,21 @@ export function TravellerPriceList({
 
   const list = (
     <>
-      <ul className="traveller-price-list__rows" aria-label="Price per traveler">
+      <ul className="traveller-price-list__rows" aria-label="Price per traveller">
         {visibleRows.map((row) => (
           <li key={row.index} className="traveller-price-list__row">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-1.5">
-              <span className="font-medium text-[var(--text-main)]">
-                {formatTravellerRowLabel(row)}
-              </span>
-              {!row.isInsurable && (
-                <span className="w-full text-xs font-medium text-[var(--warn-text)]">
-                  Not insurable
-                </span>
-              )}
-            </div>
-            <span className="shrink-0 font-semibold tabular-nums text-[var(--text-main)]">
-              {currency} {money(row.premium)}
+            <span className="font-medium text-[var(--text-main)]">
+              {formatTravellerRowLabel(row)}
             </span>
+            {row.isInsurable && row.premium !== null ? (
+              <span className="shrink-0 font-semibold tabular-nums text-[var(--text-main)]">
+                {currency} {money(row.premium)}
+              </span>
+            ) : (
+              <span className="shrink-0 text-xs font-semibold text-[var(--warn-text)]">
+                Not covered
+              </span>
+            )}
           </li>
         ))}
       </ul>
@@ -55,7 +54,7 @@ export function TravellerPriceList({
           onClick={() => setShowAll((v) => !v)}
           className="mt-2 text-xs font-semibold text-[var(--primary)] underline underline-offset-2 hover:text-[var(--primary-hover)] dark:text-[#d0e3c8]"
         >
-          {showAll ? 'Show fewer travelers' : `Show all ${rows.length} travelers`}
+          {showAll ? 'Show fewer travellers' : `Show all ${rows.length} travellers`}
         </button>
       )}
     </>
@@ -71,7 +70,7 @@ export function TravellerPriceList({
           onClick={() => setMobileOpen((v) => !v)}
           className="flex w-full items-center justify-between text-xs font-semibold text-[var(--text-main)]"
         >
-          <span>Price per traveler ({rows.length})</span>
+          <span>Price per traveller ({rows.length})</span>
           <ChevronDown
             className={cn('size-4 transition-transform', mobileOpen && 'rotate-180')}
             aria-hidden="true"
@@ -82,7 +81,7 @@ export function TravellerPriceList({
 
       {/* Tablet / desktop: always visible */}
       <div className="hidden sm:block">
-        <p className="mb-2 text-xs font-semibold text-[var(--text-main)]">Price per traveler</p>
+        <p className="mb-2 text-xs font-semibold text-[var(--text-main)]">Price per traveller</p>
         {list}
       </div>
     </div>

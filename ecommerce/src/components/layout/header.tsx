@@ -204,7 +204,7 @@ function LgBreadcrumbStepper({
             step.label === 'Review quote'   ? 'Review' :
             step.label === 'Choose a plan'  ? 'Plans' :
             step.label === 'Trip details'   ? 'Trip' :
-            step.label === 'Traveler(s)'    ? 'Travelers' :
+            step.label === 'Traveller(s)'    ? 'Travellers' :
             step.label // 'Payment' stays as-is
 
           if (isComplete) {
@@ -314,7 +314,7 @@ function LgBreadcrumbStepper({
 interface HeaderProps {
   agentCode?: string
   currentStep?: number
-  /** Override the step 1 label (e.g. "Traveler(s)" on the travellers setup page) */
+  /** Override the step 1 label (e.g. "Traveller(s)" on the travellers setup page) */
   stepOneLabel?: string
   currentProductSlug?: string
   currentProductName?: string

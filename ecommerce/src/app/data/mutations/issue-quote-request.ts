@@ -82,9 +82,20 @@ export function useIssueQuoteRequest() {
         throw new Error(result.message || 'Issue quote returned unsuccessful')
       }
 
-      const firstQuotePolicyNo = result.data?.quotes?.[0]?.policy_no
-      if (result.data && !result.data.policy_no && firstQuotePolicyNo) {
-        result.data.policy_no = firstQuotePolicyNo
+      if (result.data) {
+        if (!result.data.proposal_number) {
+          result.data.proposal_number =
+            result.data.lead_proposal_number ??
+            result.data.quotes?.[0]?.proposal_number ??
+            undefined
+        }
+        const matchedQuotePolicyNo = result.data.quotes?.find(
+          (q) => q.proposal_number === result.data?.proposal_number
+        )?.policy_no
+        const firstQuotePolicyNo = matchedQuotePolicyNo ?? result.data.quotes?.[0]?.policy_no
+        if (!result.data.policy_no && firstQuotePolicyNo) {
+          result.data.policy_no = firstQuotePolicyNo
+        }
       }
 
       return result

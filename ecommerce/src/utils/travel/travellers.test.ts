@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest'
 import type { TravellerEntry } from '@/types/travel-insurance/travellers'
 import {
   countAdultsChildren,
+  createEmptyTraveller,
   ensureLead,
   MAX_TRAVELLERS,
   minTravellers,
   normalizeTravellerOrder,
   reconcilePartyAndCount,
   toCompareTravellers,
+  toTravellerViews,
   validateTravellerSet,
 } from './travellers'
 
@@ -20,7 +22,7 @@ const makeTraveller = (
   isLead = false
 ): TravellerEntry => ({ id, dateOfBirth, isLead })
 
-describe('traveler rules', () => {
+describe('traveller rules', () => {
   it('enforces minTravellers and party/count reconciliation', () => {
     expect(minTravellers('individual')).toBe(1)
     expect(minTravellers('family')).toBe(2)
@@ -56,7 +58,7 @@ describe('traveler rules', () => {
     expect(res.travellers.map((t) => t.isLead)).toEqual([false, true, false])
   })
 
-  it('moves lead to index 0 while preserving order of other travelers', () => {
+  it('moves lead to index 0 while preserving order of other travellers', () => {
     const list = [
       makeTraveller('a', '2018-02-20', false),
       makeTraveller('b', '1964-03-12', true),
@@ -95,7 +97,7 @@ describe('traveler rules', () => {
     )
     expect(badDobsAndCount['travellers.count']).toBeTruthy()
     expect(badDobsAndCount['travellers.0.dateOfBirth']).toBe(
-      'Enter the traveler’s birth date'
+      'Enter the traveller’s birth date'
     )
     expect(badDobsAndCount['travellers.lead']).toBeTruthy()
 
@@ -110,7 +112,7 @@ describe('traveler rules', () => {
     )
   })
 
-  it('maps canonical travelers to compare payload and counts adults/children', () => {
+  it('maps canonical travellers to compare payload and counts adults/children', () => {
     const list = [
       makeTraveller('1', '2018-02-20', false),
       makeTraveller('2', '1964-03-12', true),
@@ -124,5 +126,29 @@ describe('traveler rules', () => {
       children: 1,
       total: 2,
     })
+  })
+
+  it('preserves displayIndex across normalizeTravellerOrder and falls back in toTravellerViews', () => {
+    const t1 = { ...createEmptyTraveller(false, 1), dateOfBirth: '2018-02-20' }
+    const t2 = { ...createEmptyTraveller(true, 2), dateOfBirth: '1964-03-12' }
+    const t3 = { ...createEmptyTraveller(false), dateOfBirth: '1990-01-01' } // legacy: no displayIndex
+
+    const ordered = normalizeTravellerOrder([t1, t2, t3])
+    expect(ordered.map((t) => t.displayIndex)).toEqual([2, 1, undefined])
+
+    const views = toTravellerViews(ordered, DEP)
+    expect(views.map((v) => ({ index: v.index, displayIndex: v.displayIndex, isLead: v.isLead }))).toEqual([
+      { index: 0, displayIndex: 2, isLead: true },
+      { index: 1, displayIndex: 1, isLead: false },
+      { index: 2, displayIndex: 3, isLead: false },
+    ])
+
+    // Partial displayIndex (e.g. T2 has displayIndex: 2, T1 lacks displayIndex) never produces duplicate 2s
+    const partialOrdered = [
+      { ...createEmptyTraveller(true, 2), dateOfBirth: '1964-03-12' },
+      { ...createEmptyTraveller(false), dateOfBirth: '2018-02-20' },
+    ]
+    const partialViews = toTravellerViews(partialOrdered, DEP)
+    expect(partialViews.map((v) => v.displayIndex)).toEqual([2, 1])
   })
 })

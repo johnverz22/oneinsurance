@@ -17,11 +17,14 @@ export const revalidate = 0
  * already completed, or is temporarily unavailable (IGW error / login failure).
  *
  * States forwarded verbatim from the backend:
- *   resumable   → 200  { success: true,  data: { state: 'resumable', ... } }
- *   expired     → 410  { success: false, data: { state: 'expired', ... } }
- *   completed   → 409  { success: false, data: { state: 'completed' | 'paid_not_issued', ... } }
- *   not_found   → 404  { success: false, data: { state: 'not_found', ... } }
- *   unavailable → 503  { success: false, data: { state: 'unavailable', ... } }
+ *   resumable         → 200  { success: true,  data: { state: 'resumable', ... } }
+ *   paid              → 202  { success: false, data: { state: 'paid', ... } }
+ *   issue_in_progress → 202  { success: false, data: { state: 'issue_in_progress', stream_path?, ... } }
+ *   expired           → 410  { success: false, data: { state: 'expired', ... } }
+ *   completed         → 409  { success: false, data: { state: 'completed', ... } }
+ *   paid_not_issued   → 409  { success: false, data: { state: 'paid_not_issued', ... } }
+ *   not_found         → 404  { success: false, data: { state: 'not_found', ... } }
+ *   unavailable       → 503  { success: false, data: { state: 'unavailable', ... } }
  *
  * If the backend is completely unreachable we synthesise an `unavailable`
  * response (503) so the FE always gets the same structure and can offer retry.

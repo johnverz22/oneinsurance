@@ -25,14 +25,71 @@ import { validateTravellerAgeGroups } from '@/utils/travel/age-group-check'
 import { travelInsuranceSchemaToInitCompareQuote } from '@/utils/mappers/travel-insurance/init-compare-quote'
 import {
   createEmptyTraveller,
+  ensureDisplayIndices,
   ensureLead,
   MAX_TRAVELLERS,
   minTravellers,
+  nextDisplayIndex,
   normalizeTravellerOrder,
   reconcilePartyAndCount,
+  sortByDisplayIndex,
   validateTravellerSet,
 } from '@/utils/travel/travellers'
 import { cn } from '@/lib/utils'
+
+// ---------------------------------------------------------------------------
+// AgeWarningPanel — structured display for per-traveller insurable age alerts
+// ---------------------------------------------------------------------------
+
+/**
+ * Parses a warning string of the form:
+ *   "Traveller N is not insurable: <detail>"
+ *
+ * Returns { label, detail } for structured rendering, or null to fall back
+ * to plain text.
+ */
+function parseAgeWarning(msg: string): { label: string; detail: string } | null {
+  // "Traveller N is not insurable: <detail>"
+  const notInsurableMatch = msg.match(/^(Traveller\s+\d+\s+is not insurable):\s*(.+)$/i)
+  if (notInsurableMatch) {
+    return { label: notInsurableMatch[1], detail: notInsurableMatch[2].replace(/\.$/, '') }
+  }
+
+  return null
+}
+
+function AgeWarningPanel({ warnings }: { warnings: string[] }) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="mt-3 tt-mount rounded-lg border border-[var(--warn-border)] bg-[var(--warn-surface)]"
+    >
+      <ul className="divide-y divide-[var(--warn-border)]">
+        {warnings.map((w) => {
+          const parsed = parseAgeWarning(w)
+          if (!parsed) {
+            return (
+              <li key={w} className="px-4 py-3 text-xs text-[var(--warn-text)]">
+                {w}
+              </li>
+            )
+          }
+          return (
+            <li key={w} className="flex items-start gap-3 px-4 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold text-[var(--warn-text)]">{parsed.label}</p>
+                <p className="mt-0.5 text-xs leading-5 text-[var(--warn-text)] opacity-80">{parsed.detail}</p>
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
 
 const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December']
 
@@ -174,16 +231,22 @@ function TripDetailsFormInner({
       Array.isArray(normalizedTravelDetails.travellers) &&
       normalizedTravelDetails.travellers.length > 0
     ) {
-      return normalizedTravelDetails.travellers
+      return sortByDisplayIndex(ensureDisplayIndices(normalizedTravelDetails.travellers))
     }
     if (
       hasSavedTrip &&
       Array.isArray(normalizedTravelDetails.travellers) &&
       normalizedTravelDetails.travellers[0]
     ) {
-      return [{ ...normalizedTravelDetails.travellers[0], isLead: true }]
+      return [
+        {
+          ...normalizedTravelDetails.travellers[0],
+          isLead: true,
+          displayIndex: normalizedTravelDetails.travellers[0].displayIndex ?? 1,
+        },
+      ]
     }
-    return [{ id: 'lead-1', dateOfBirth: '', isLead: true }]
+    return [{ id: 'lead-1', dateOfBirth: '', isLead: true, displayIndex: 1 }]
   })
   const [partyNotice, setPartyNotice] = useState<string>('')
   const [destinationType, setDestinationType] = useState<'international' | 'domestic'>(
@@ -320,7 +383,7 @@ function TripDetailsFormInner({
     const { travellers: nextTravellers, reassignedToIndex } = ensureLead(travellers, nextDep)
     setTravellers(nextTravellers)
     if (reassignedToIndex !== null) {
-      setPartyNotice(`Lead changed to Traveler ${reassignedToIndex + 1}.`)
+      setPartyNotice(`Lead changed to Traveller ${reassignedToIndex + 1}.`)
     }
   }
 
@@ -329,20 +392,23 @@ function TripDetailsFormInner({
     const rec = reconcilePartyAndCount(partyType, nextCount, 'count')
     setPartyType(rec.partyType)
     if (rec.partyResetToIndividual) {
-      setPartyNotice('Party type reset to Individual for 1 traveler.')
+      setPartyNotice('Party type reset to Individual for 1 traveller.')
     }
     setTravellers((prev) => {
       if (rec.count === prev.length) return prev
       if (rec.count > prev.length) {
-        const added = Array.from({ length: rec.count - prev.length }, () =>
-          createEmptyTraveller(false)
+        const startIdx = nextDisplayIndex(prev)
+        const added = Array.from({ length: rec.count - prev.length }, (_, i) =>
+          createEmptyTraveller(false, startIdx + i)
         )
         return [...prev, ...added]
       }
       const sliced = prev.slice(0, rec.count)
       const { travellers: ensured, reassignedToIndex } = ensureLead(sliced, departure)
       if (reassignedToIndex !== null) {
-        setPartyNotice(`Lead changed to Traveler ${reassignedToIndex + 1}.`)
+        setPartyNotice(
+          `Lead changed to Traveller ${ensured[reassignedToIndex]?.displayIndex ?? reassignedToIndex + 1}.`
+        )
       }
       return ensured
     })
@@ -353,8 +419,9 @@ function TripDetailsFormInner({
     const rec = reconcilePartyAndCount(nextParty, travellers.length, 'party')
     setPartyType(rec.partyType)
     if (rec.count > travellers.length) {
-      const added = Array.from({ length: rec.count - travellers.length }, () =>
-        createEmptyTraveller(false)
+      const startIdx = nextDisplayIndex(travellers)
+      const added = Array.from({ length: rec.count - travellers.length }, (_, i) =>
+        createEmptyTraveller(false, startIdx + i)
       )
       setTravellers((prev) => [...prev, ...added])
     }
@@ -374,7 +441,7 @@ function TripDetailsFormInner({
       )
       const { travellers: ensured, reassignedToIndex } = ensureLead(updated, departure)
       if (reassignedToIndex !== null) {
-        setPartyNotice(`Lead changed to Traveler ${reassignedToIndex + 1}.`)
+        setPartyNotice(`Lead changed to Traveller ${reassignedToIndex + 1}.`)
       }
       return ensured
     })
@@ -382,15 +449,15 @@ function TripDetailsFormInner({
 
   const [ageWarnings, setAgeWarnings] = useState<string[]>([])
 
-  // Step 7: debounced age-group check for single traveller on landing page
+  // Step 7: debounced age-group check for all travellers on the landing page
   useEffect(() => {
-    if (variant === 'modal' || travellers.length !== 1) {
+    if (variant === 'modal') {
       setAgeWarnings([])
       return
     }
-    const dob = travellers[0]?.dateOfBirth
-    if (!dob || !departure || !returnDate || countryCodes.length === 0) {
-      // Required fields missing — clear any stale warnings so they don't linger
+    // Wait until every traveller has a DOB and the core trip fields are set
+    const allDobsFilled = travellers.every((t) => Boolean(t.dateOfBirth))
+    if (!allDobsFilled || !departure || !returnDate || countryCodes.length === 0) {
       setAgeWarnings([])
       return
     }
@@ -468,7 +535,9 @@ function TripDetailsFormInner({
       const next = prev.filter((_, i) => i !== index)
       const { travellers: ensured, reassignedToIndex } = ensureLead(next, departure)
       if (reassignedToIndex !== null) {
-        setPartyNotice(`Lead changed to Traveler ${reassignedToIndex + 1}.`)
+        setPartyNotice(
+          `Lead changed to Traveller ${ensured[reassignedToIndex]?.displayIndex ?? reassignedToIndex + 1}.`
+        )
       }
       return ensured
     })
@@ -499,8 +568,6 @@ function TripDetailsFormInner({
     setFormError('')
     setFieldErrors({})
 
-    const isMultiLanding = variant !== 'modal' && travellers.length >= 2
-
     const errors: Record<string, string> = {}
     if (!originCode) {
       errors.origin = 'Please select where you are traveling from'
@@ -522,10 +589,9 @@ function TripDetailsFormInner({
       errors.returnDate = 'Return date must be on or after departure date'
     }
 
-    if (!isMultiLanding) {
-      const travellerErrors = validateTravellerSet(travellers, partyType, departure, todayStr)
-      Object.assign(errors, travellerErrors)
-    }
+    // Always validate traveller set — DOBs are now entered inline for all variants.
+    const travellerErrors = validateTravellerSet(travellers, partyType, departure, todayStr)
+    Object.assign(errors, travellerErrors)
 
     if (!reviewed) {
       errors.agreedToTerms = 'Please confirm your trip details and accept the Terms & Conditions to proceed'
@@ -540,29 +606,6 @@ function TripDetailsFormInner({
     }
 
     const allCountryCodes = hasReturnLeg ? [...countryCodes, returnCode] : countryCodes
-
-    // Multi-traveller on landing page: save trip + partyType + count and go to Step 1 /travelers setup page
-    if (isMultiLanding) {
-      const tripOnlyPayload: Parameters<typeof updateTravelDetails>[0] = {
-        partyType,
-        travellers,
-        isAnnualMultiTrip: tripType === 'annual',
-        departureDate: parseISO(departure),
-        returnDate: parseISO(returnDate),
-        returnDestination: hasReturnLeg ? returnCode : undefined,
-        travelDetailList: allCountryCodes.map((code, idx, arr) => ({
-          TravelCoverageArea: resolveCoverageArea(code),
-          PlaceOfOrgin: idx === 0 ? originCode : arr[idx - 1],
-          TravelCountry: code,
-          DisplaySequence: idx + 1,
-        })),
-        agreedToTerms: reviewed,
-      }
-      updateTravelDetails(tripOnlyPayload)
-      setStep(1)
-      router.push(`/${agentCode}/travel-insurance/travelers`)
-      return
-    }
 
     const canonicalTravellers = normalizeTravellerOrder(travellers)
     const payload: Parameters<typeof updateTravelDetails>[0] = {
@@ -604,7 +647,7 @@ function TripDetailsFormInner({
     if (!ageOutcome.canProceed) {
       setIsSubmitting(false)
       setFieldErrors(ageOutcome.rowErrors)
-      const firstErr = Object.values(ageOutcome.rowErrors)[0] || ageOutcome.blockingMessage || 'Please check your traveler details.'
+      const firstErr = Object.values(ageOutcome.rowErrors)[0] || ageOutcome.blockingMessage || 'Please check your traveller details.'
       setFormError(firstErr)
       return
     }
@@ -898,9 +941,9 @@ function TripDetailsFormInner({
             </div>
 
             {/*
-              ── Row 2: Date range · Travelers · [Traveler DOB | Party type] ──
-              Date range: wider fixed width. Travelers: plain number on lg+, stepper on mobile.
-              Third slot: DOB when 1 traveler, party type when >1.
+              ── Row 2: Date range · Travellers · [Traveller DOB | Party type] ──
+              Date range: wider fixed width. Travellers: plain number on lg+, stepper on mobile.
+              Third slot: DOB when 1 traveller, party type when >1.
             */}
             <div className="mt-5 flex flex-wrap items-start gap-4 sm:gap-5">
 
@@ -923,20 +966,20 @@ function TripDetailsFormInner({
                 />
               </div>
 
-              {/* Travelers — unified slim stepper across all breakpoints */}
+              {/* Travellers — unified slim stepper across all breakpoints */}
               <div className="flex-none">
                 <label
                   htmlFor="trip-travellers-count"
                   className="block text-sm font-medium text-[var(--text-main)]"
                 >
-                  Travelers
+                  Travellers
                 </label>
                 <div className="mt-2 flex items-center rounded-md border border-[var(--field-border)] bg-[var(--card)] overflow-hidden h-11">
                   <button
                     type="button"
                     onClick={() => updateCount(travellers.length - 1)}
                     disabled={travellers.length <= 1}
-                    aria-label="Decrease travelers"
+                    aria-label="Decrease travellers"
                     className="flex h-full w-8 shrink-0 items-center justify-center border-r border-[var(--field-border)] text-[var(--text-muted)] hover:bg-[var(--subtle)] hover:text-[var(--text-main)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-40 transition"
                   >
                     <Minus className="size-3.5" aria-hidden="true" />
@@ -951,14 +994,14 @@ function TripDetailsFormInner({
                       const val = Number(e.target.value)
                       if (Number.isFinite(val) && val >= 1) updateCount(val)
                     }}
-                    aria-label="Number of travelers"
+                    aria-label="Number of travellers"
                     className="ui-form-field ui-number-field h-full w-10 border-0 rounded-none bg-transparent text-center text-sm font-medium focus:outline-none focus:ring-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                   />
                   <button
                     type="button"
                     onClick={() => updateCount(travellers.length + 1)}
                     disabled={travellers.length >= MAX_TRAVELLERS}
-                    aria-label="Increase travelers"
+                    aria-label="Increase travellers"
                     className="flex h-full w-8 shrink-0 items-center justify-center border-l border-[var(--field-border)] text-[var(--text-muted)] hover:bg-[var(--subtle)] hover:text-[var(--text-main)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-40 transition"
                   >
                     <Plus className="size-3.5" aria-hidden="true" />
@@ -971,7 +1014,7 @@ function TripDetailsFormInner({
                 )}
               </div>
 
-              {/* Third slot: traveler DOB (1 traveler) OR party type (>1) */}
+              {/* Third slot: traveller DOB (1 traveller) OR party type (>1) */}
               {travellers.length === 1 ? (
                 <div className="min-w-0 flex-1">
                   <label
@@ -1016,21 +1059,14 @@ function TripDetailsFormInner({
               ) : null}
             </div>
 
-            {/* Age warnings — outside the row so they never affect row height */}
-            {ageWarnings.length > 0 && (
-              <div role="status" className="mt-3 rounded-md border border-[var(--warn-border)] bg-[var(--warn-surface)] px-3 py-2 text-xs text-[var(--warn-text)]">
-                {ageWarnings.map((w) => <p key={w}>{w}</p>)}
-              </div>
-            )}
-
             {partyNotice && (
               <p role="status" aria-live="polite" className="mt-3 rounded-md border border-[#dfe7df] bg-[var(--subtle)] px-3 py-2 text-xs font-medium text-[var(--text-main)] dark:border-[#3d4140]">
                 {partyNotice}
               </p>
             )}
 
-            {/* Multi-traveler table (modal variant only) */}
-            {travellers.length > 1 && variant === 'modal' && (
+            {/* Multi-traveller table — modal and landing page variants */}
+            {travellers.length > 1 && (
               <div className="mt-4">
                 <TravellerTable
                   travellers={travellers}
@@ -1044,6 +1080,11 @@ function TripDetailsFormInner({
                   onRemove={handleRemoveTraveller}
                 />
               </div>
+            )}
+
+            {/* Age warnings — rendered below the table so they don't push it down */}
+            {ageWarnings.length > 0 && (
+              <AgeWarningPanel warnings={ageWarnings} />
             )}
 
 
@@ -1066,7 +1107,7 @@ function TripDetailsFormInner({
                 <div className="flex min-w-0 flex-col gap-1.5">
                   <label
                     className={cn(
-                      'flex items-center gap-2.5 text-sm leading-snug cursor-pointer',
+                      'flex items-start gap-2.5 text-sm leading-snug cursor-pointer sm:items-center',
                       fieldErrors.agreedToTerms && 'text-red-600'
                     )}
                   >
@@ -1078,7 +1119,7 @@ function TripDetailsFormInner({
                       required
                       aria-invalid={Boolean(fieldErrors.agreedToTerms)}
                       aria-describedby={fieldErrors.agreedToTerms ? 'trip-terms-error' : undefined}
-                      className="size-4 shrink-0 rounded border-[#c7d4c9] accent-[#006838] focus:ring-[#006838]"
+                      className="mt-0.5 size-4 shrink-0 rounded border-[#c7d4c9] accent-[#006838] focus:ring-[#006838] sm:mt-0"
                     />
                     <span className="text-[var(--text-main)] dark:text-[var(--text-main)]">
                       I agree to the{' '}
@@ -1129,8 +1170,6 @@ function TripDetailsFormInner({
                       ? 'Searching plans...'
                       : variant === 'modal'
                       ? 'Update search'
-                      : travellers.length >= 2
-                      ? 'Continue'
                       : 'Find plans'}
                   </span>
                   {variant !== 'modal' && <ArrowRight className="size-4" aria-hidden="true" />}
@@ -1179,7 +1218,7 @@ function TripDetailsFormInner({
         dates={formatDateRange(departure, returnDate)}
         days={tripDaysLabel(departure, returnDate)}
         rows={[
-          { label: 'Travelers', value: String(travellers.length) },
+          { label: 'Travellers', value: String(travellers.length) },
           {
             label: 'Party type',
             value:

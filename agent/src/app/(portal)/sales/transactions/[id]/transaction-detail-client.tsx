@@ -570,6 +570,9 @@ export function TransactionDetailClient({ id }: { id: string }) {
     birthdayRaw: string
     gender: string
     type: string
+    policyNumber: string | null
+    proposalNumber: string | null
+    certificateNumber: string | null
   }> =
     hasNewPolicyShape && pdTravellers.length > 0
       ? pdTravellers.map((t) => ({
@@ -578,6 +581,9 @@ export function TransactionDetailClient({ id }: { id: string }) {
           birthdayRaw: rawText(t?.date_of_birth) || 'Not available',
           gender: titleCase(t?.gender),
           type: travellerTypeFromDob(t?.date_of_birth),
+          policyNumber: rawText(t?.policy_number) || null,
+          proposalNumber: rawText(t?.proposal_number) || null,
+          certificateNumber: rawText(t?.certificate_number) || null,
         }))
       : risks.length > 0
         ? risks.map((r) => ({
@@ -587,6 +593,9 @@ export function TransactionDetailClient({ id }: { id: string }) {
             gender: titleCase(r.Gender),
             type:
               String(r.IsAdultTraveller).toUpperCase() === 'N' ? 'Child' : 'Adult',
+            policyNumber: null,
+            proposalNumber: null,
+            certificateNumber: null,
           }))
         : customers
             .filter((c) => String(c.IsInsured).toUpperCase() !== 'N')
@@ -596,6 +605,9 @@ export function TransactionDetailClient({ id }: { id: string }) {
               birthdayRaw: rawText(c.DateOfBirth, c.Dob) || 'Not available',
               gender: titleCase(c.Gender),
               type: c.IsPolicyHolder === 'Y' ? 'Policy holder' : 'Adult',
+              policyNumber: null,
+              proposalNumber: null,
+              certificateNumber: null,
             }))
 
   const policyNumber =
@@ -975,49 +987,78 @@ export function TransactionDetailClient({ id }: { id: string }) {
             }
           >
             {travellers.length > 0 ? (
-              <div
-                role="table"
-                aria-label="Insured travellers"
-                className="overflow-x-auto"
-              >
-                <div role="rowgroup" className="min-w-[560px]">
+              (() => {
+                const isGroup = travellers.some(
+                  (t) => t.policyNumber || t.proposalNumber || t.certificateNumber
+                )
+                const colClass = isGroup
+                  ? 'grid-cols-[2rem_minmax(9rem,1.5fr)_6.75rem_4.25rem_4.75rem_minmax(6.5rem,0.9fr)_minmax(10rem,1.6fr)_minmax(6.5rem,0.9fr)]'
+                  : 'grid-cols-[2rem_minmax(9rem,1fr)_6.75rem_4.25rem_4.75rem]'
+                const minW = isGroup ? 'min-w-[860px]' : 'min-w-[560px]'
+                return (
                   <div
-                    role="row"
-                    className="grid grid-cols-5 gap-x-6 pb-3 text-[14px] leading-normal text-[#878787] dark:text-[#b2b7b4]"
+                    role="table"
+                    aria-label="Insured travellers"
+                    className="overflow-x-auto"
                   >
-                    <div role="columnheader">No.</div>
-                    <div role="columnheader">Full name</div>
-                    <div role="columnheader">Birthday</div>
-                    <div role="columnheader">Gender</div>
-                    <div role="columnheader">Type</div>
-                  </div>
-                </div>
-                <div role="rowgroup" className="min-w-[560px]">
-                  {travellers.map((t, idx) => (
-                    <div
-                      key={idx}
-                      role="row"
-                      className="grid grid-cols-5 gap-x-6 border-b border-[var(--border)] py-3 text-[16px] leading-6 last:border-b-0"
-                    >
-                      <div role="cell" className="min-w-0 [overflow-wrap:anywhere]">
-                        {idx + 1}
-                      </div>
-                      <div role="cell" className="min-w-0 [overflow-wrap:anywhere]">
-                        {t.name}
-                      </div>
-                      <div role="cell" className="min-w-0 [overflow-wrap:anywhere]">
-                        {t.birthday}
-                      </div>
-                      <div role="cell" className="min-w-0 [overflow-wrap:anywhere]">
-                        {t.gender}
-                      </div>
-                      <div role="cell" className="min-w-0 [overflow-wrap:anywhere]">
-                        {t.type}
+                    <div role="rowgroup" className={minW}>
+                      <div
+                        role="row"
+                        className={`grid ${colClass} gap-x-4 pb-3 text-[14px] leading-normal text-[#878787] dark:text-[#b2b7b4]`}
+                      >
+                        <div role="columnheader">#</div>
+                        <div role="columnheader">Full name</div>
+                        <div role="columnheader">Birthday</div>
+                        <div role="columnheader">Gender</div>
+                        <div role="columnheader">Type</div>
+                        {isGroup && <div role="columnheader">Policy no</div>}
+                        {isGroup && <div role="columnheader">Proposal no</div>}
+                        {isGroup && <div role="columnheader">eCOC</div>}
                       </div>
                     </div>
-                  ))}
-                </div>
-              </div>
+                    <div role="rowgroup" className={minW}>
+                      {travellers.map((t, idx) => (
+                        <div
+                          key={idx}
+                          role="row"
+                          className={`grid ${colClass} gap-x-4 border-b border-[var(--border)] py-3 text-[16px] leading-6 last:border-b-0`}
+                        >
+                          <div role="cell" className="min-w-0 [overflow-wrap:anywhere]">
+                            {idx + 1}
+                          </div>
+                          <div role="cell" className="min-w-0 [overflow-wrap:anywhere]">
+                            {t.name}
+                          </div>
+                          <div role="cell" className="min-w-0 [overflow-wrap:anywhere]">
+                            {t.birthday}
+                          </div>
+                          <div role="cell" className="min-w-0 [overflow-wrap:anywhere]">
+                            {t.gender}
+                          </div>
+                          <div role="cell" className="min-w-0 [overflow-wrap:anywhere]">
+                            {t.type}
+                          </div>
+                          {isGroup && (
+                            <div role="cell" className="min-w-0 [overflow-wrap:anywhere]">
+                              {t.policyNumber ?? '—'}
+                            </div>
+                          )}
+                          {isGroup && (
+                            <div role="cell" className="min-w-0 [overflow-wrap:anywhere]">
+                              {t.proposalNumber ?? '—'}
+                            </div>
+                          )}
+                          {isGroup && (
+                            <div role="cell" className="min-w-0 [overflow-wrap:anywhere]">
+                              {t.certificateNumber ?? '—'}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )
+              })()
             ) : (
               <p className="text-base text-[#878787] dark:text-[#b2b7b4]">
                 No traveller details recorded for this case.

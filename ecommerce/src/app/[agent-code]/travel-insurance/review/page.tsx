@@ -32,7 +32,8 @@ import {
   useFullQuoteResponseStore,
   useTravelInsuranceStore,
 } from '@/store/travel-insurance-store'
-import { selectCounts, selectTravellerViews } from '@/store/travel-selectors'
+import { selectCoveredCounts, selectCoveredTravellerViews } from '@/store/travel-selectors'
+import { sortByDisplayIndex } from '@/utils/travel/travellers'
 import type { AgeGroup } from '@/types/travel-insurance/travellers'
 import { InsurerLogo } from '@/components/travel-insurance/insurer-logo'
 import { resolveInsurerLogo } from '@/utils/travel/insurer-logo'
@@ -48,11 +49,11 @@ import { formatAmount as money, formatPHPAmount } from '@/utils/currency'
 import { formatDays, formatTripRange, getTripDays, countryLabel } from '@/utils/trip-summary'
 import {
   checkProposalState,
+  hydrateCompletedFromResume,
   isProposalExpired,
   loadProposalIntoStore,
   PROPOSAL_VALIDITY_HOURS,
   proposalExpiresAt,
-  recoverIssuedPolicy,
   RETRIEVED_PROPOSAL_KEY,
   type ProposalLoadResult,
 } from '@/utils/proposal-loader'
@@ -157,9 +158,11 @@ function ReviewRoute() {
     if (loadResult.next === 'policy') {
       router.replace(`${base}/policy`)
     } else if (loadResult.next === 'issuance') {
-      router.replace(
-        `${base}/issuance?paid=1${loadResult.paymentRef ? `&txn=${encodeURIComponent(loadResult.paymentRef)}` : ''}`
-      )
+      const params = new URLSearchParams({ paid: '1' })
+      if (loadResult.paymentRef) params.set('txn', loadResult.paymentRef)
+      if (loadResult.resumeState) params.set('state', loadResult.resumeState)
+      if (loadResult.streamPath) params.set('stream', loadResult.streamPath)
+      router.replace(`${base}/issuance?${params.toString()}`)
     }
   }, [loadResult, router, base])
 
@@ -169,23 +172,31 @@ function ReviewRoute() {
   useEffect(() => {
     if (!hydrated || !ready || !target || loadResult) return
     let cancelled = false
-    checkProposalState(target).then(async (check) => {
-      if (cancelled || (check.state !== 'completed' && check.state !== 'paid_not_issued')) return
-      const policyNo = await recoverIssuedPolicy(target, check.paymentRef)
+    checkProposalState(target).then((check) => {
       if (cancelled) return
-      if (policyNo) {
-        router.replace(`${base}/policy`)
-      } else if (check.state === 'paid_not_issued') {
-        router.replace(
-          `${base}/issuance?paid=1${check.paymentRef ? `&txn=${encodeURIComponent(check.paymentRef)}` : ''}`
-        )
-      } else {
-        setGuardNotice({
-          kind: 'issued',
-          message: check.policyNo
-            ? `This proposal has already been issued. Policy number: ${check.policyNo}.`
-            : 'This proposal has already been issued and can no longer be resumed.',
-        })
+      if (check.state === 'completed') {
+        const policyNo = hydrateCompletedFromResume(check.rawBody, target)
+        if (policyNo) {
+          router.replace(`${base}/policy`)
+        } else {
+          setGuardNotice({
+            kind: 'issued',
+            message: check.policyNo
+              ? `This proposal has already been issued. Policy number: ${check.policyNo}.`
+              : 'This proposal has already been issued and can no longer be resumed.',
+          })
+        }
+        return
+      }
+      if (
+        check.state === 'paid' ||
+        check.state === 'issue_in_progress' ||
+        check.state === 'paid_not_issued'
+      ) {
+        const params = new URLSearchParams({ paid: '1', state: check.state })
+        if (check.paymentRef) params.set('txn', check.paymentRef)
+        if (check.streamPath) params.set('stream', check.streamPath)
+        router.replace(`${base}/issuance?${params.toString()}`)
       }
     })
     return () => {
@@ -300,12 +311,12 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
     return map
   }, [apiData.GroupMembers])
   const travellerViews = useMemo(
-    () => selectTravellerViews({ travelDetails }),
-    [travelDetails]
+    () => selectCoveredTravellerViews({ travelDetails, coverageOption }),
+    [travelDetails, coverageOption]
   )
   const counts = useMemo(
-    () => selectCounts({ travelDetails }),
-    [travelDetails]
+    () => selectCoveredCounts({ travelDetails, coverageOption }),
+    [travelDetails, coverageOption]
   )
   const total = counts.total
   const retrieved = useMemo(() => {
@@ -347,9 +358,9 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
     return map
   }, [addonGroups])
   const selectedAddons = useMemo(() => {
-    const chosenCodes = new Set(travellerAddons.flat())
+    const chosenCodes = new Set(travellerViews.flatMap((tv) => travellerAddons[tv.index] ?? []))
     return addonGroups.filter((g) => chosenCodes.has(g.code))
-  }, [addonGroups, travellerAddons])
+  }, [addonGroups, travellerAddons, travellerViews])
 
   const planPremium = toPHP(
     Number(plan.DuePremium || plan.GrossPremium || plan.BeforeVatPremium) || 0,
@@ -421,17 +432,51 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
     setPdfError('')
     try {
       const { generateQuotePDF } = await import('@/utils/generate-quote-pdf')
+      const rawApiResponse = useFullQuoteResponseStore.getState().apiResponse
+      const coveredIndices = travellerViews.map((tv) => tv.index)
+      const coveredTravelDetails = {
+        ...travelDetails,
+        travellers: coveredIndices
+          .map((idx, pos) => {
+            const entry = travelDetails.travellers[idx]
+            return entry ? { ...entry, isLead: travellerViews[pos]?.isLead ?? pos === 0 } : null
+          })
+          .filter((e): e is NonNullable<typeof e> => Boolean(e)),
+      }
+      const coveredTravelersInfo = coveredIndices
+        .map((idx, pos) => {
+          const info = travelersInfo[idx]
+          return info
+            ? { ...info, isPrincipalApplicant: travellerViews[pos]?.isLead ?? pos === 0 }
+            : null
+        })
+        .filter((e): e is NonNullable<typeof e> => Boolean(e))
+      const coveredGroupMembers = rawApiResponse.data.GroupMembers?.map((m) => {
+        const mapped = coveredIndices.indexOf(m.travellerIndex)
+        return { ...m, travellerIndex: mapped >= 0 ? mapped : m.travellerIndex }
+      })
+      const coveredApiResponse = coveredGroupMembers
+        ? {
+            ...rawApiResponse,
+            data: {
+              ...rawApiResponse.data,
+              GroupMembers: coveredGroupMembers,
+            },
+          }
+        : rawApiResponse
       await generateQuotePDF({
-        travelDetails,
-        travelersInfo,
-        apiResponse: useFullQuoteResponseStore.getState().apiResponse,
+        travelDetails: coveredTravelDetails,
+        travelersInfo: coveredTravelersInfo,
+        apiResponse: coveredApiResponse,
         planName,
         providerName: insurer,
         providerLogoUrl: brand?.planCardLogo || brand?.cardLogoTight || provider?.image || null,
         mainBenefits: plan.MainBenefits ?? [],
         addonBenefits: selectedAddons.flatMap((a) => a.benefits),
-        addonBenefitsByTraveller: travellerAddons.map((codes) =>
-          addonGroups.filter((g) => codes.includes(g.code)).flatMap((g) => g.benefits)
+        addonBenefitsByTraveller: coveredIndices.map((idx) =>
+          addonGroups
+            .filter((g) => (travellerAddons[idx] ?? []).includes(g.code))
+            .flatMap((g) => g.benefits)
         ),
         agentCode,
         limitsUnavailable: retrieved,
@@ -486,7 +531,7 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
           <div className="mt-6 rounded-md border border-[var(--field-border)] bg-[var(--subtle)] p-5">
             <h2 className="font-semibold">Need to change something?</h2>
             <p className="mt-2 text-base leading-7">
-              Generated proposals cannot be edited. To update your trip, plan or traveler information, cancel this
+              Generated proposals cannot be edited. To update your trip, plan or traveller information, cancel this
               and start a new quote.
             </p>
           </div>
@@ -571,7 +616,7 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
                       </span>
                       Travellers
                     </dt>
-                    <dd>{plural(total, 'traveler')}</dd>
+                    <dd>{plural(total, 'traveller')}</dd>
                   </div>
                 </dl>
               </div>
@@ -637,7 +682,7 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
                         <h3 className="font-semibold">{a.name}</h3>
                         <span className="inline-flex items-center gap-1 rounded-full bg-[#d0e3c8] px-2.5 py-0.5 text-xs font-semibold text-[#006838] dark:bg-[#d0e3c8]/15 dark:text-[#d0e3c8]">
                           <Check className="size-3.5" aria-hidden />
-                          Included · {plural(total, 'traveler')}
+                          Included · {plural(total, 'traveller')}
                         </span>
                       </div>
                       <div className="mt-3 space-y-1 text-base leading-6 text-[var(--text-muted)]">
@@ -661,7 +706,7 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
 
             <section aria-labelledby="review-travellers-title">
               <h2 id="review-travellers-title" className="mb-4 text-lg font-semibold sm:text-xl">
-                Traveler information
+                Traveller information
               </h2>
               {retrieved && (
                 <p className="mb-4 text-sm text-[var(--text-muted)]">
@@ -669,17 +714,24 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
                 </p>
               )}
               <div className="space-y-4">
-                {travellers.map((t, i) => (
-                  <TravellerReview
-                    key={i}
-                    index={i}
-                    ageGroup={travellerViews[i]?.ageGroup ?? 'adult'}
-                    t={t}
-                    masked={retrieved}
-                    addonNames={(t.selectedAddons ?? []).map((c) => addonNameMap[c] || c)}
-                    proposalNo={memberProposalByIndex.get(i)}
-                  />
-                ))}
+                {sortByDisplayIndex(travellerViews).map((tv) => {
+                  const i = tv.index
+                  const t = travellers[i]
+                  if (!t) return null
+                  return (
+                    <TravellerReview
+                      key={tv.id || i}
+                      index={i}
+                      displayIndex={tv.displayIndex}
+                      isLead={tv.isLead}
+                      ageGroup={tv.ageGroup ?? 'adult'}
+                      t={t}
+                      masked={retrieved}
+                      addonNames={(t.selectedAddons ?? []).map((c) => addonNameMap[c] || c)}
+                      proposalNo={memberProposalByIndex.get(i)}
+                    />
+                  )
+                })}
               </div>
             </section>
           </div>
@@ -757,7 +809,7 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
       >
         <div className="shrink-0">
           <p className="whitespace-nowrap text-base font-semibold text-[var(--text-main)]">PHP {money(totalPremium)}</p>
-          <p className="text-xs text-[var(--text-muted)]">for {plural(total, 'traveler')}</p>
+          <p className="text-xs text-[var(--text-muted)]">for {plural(total, 'traveller')}</p>
         </div>
         {expired ? (
           <button
@@ -808,7 +860,7 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
             to generate a new quote.
           </li>
           <li>
-            Generated proposals cannot be edited. To change your trip, plan or traveler details, create a new quote.
+            Generated proposals cannot be edited. To change your trip, plan or traveller details, create a new quote.
             The premium and proposal number may change.
           </li>
         </ol>
@@ -831,6 +883,8 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
 
 function TravellerReview({
   index,
+  displayIndex,
+  isLead: isLeadProp,
   ageGroup,
   t,
   masked,
@@ -838,13 +892,15 @@ function TravellerReview({
   proposalNo,
 }: {
   index: number
+  displayIndex?: number
+  isLead?: boolean
   ageGroup: AgeGroup | null
   t: PersonalInfoFormData
   masked: boolean
   addonNames?: string[]
   proposalNo?: string
 }) {
-  const isLead = index === 0
+  const isLead = isLeadProp ?? index === 0
   const ageGroupLabel = ageGroup === 'child' ? 'Child' : 'Adult'
   const name = [t.firstName, t.middleName, t.lastName].filter(Boolean).join(' ') +
     (t.suffix && t.suffix !== 'No Suffix' ? `, ${t.suffix}` : '')
@@ -900,7 +956,7 @@ function TravellerReview({
           </span>
           <span className="min-w-0">
             <span className="travel-review-person__caption flex flex-wrap items-center gap-1.5">
-              <span>Traveler {index + 1}</span>
+              <span>Traveller {displayIndex ?? index + 1}</span>
               {isLead && (
                 <span className="rounded-full bg-[#e2eddb] px-2 py-0.5 text-[11px] font-semibold text-[#006838] dark:bg-[#1c3020] dark:text-[#d0e3c8]">
                   Lead

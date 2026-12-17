@@ -3589,3 +3589,25 @@ input.ui-number-field::-webkit-inner-spin-button {
   font-weight: 600;
   color: var(--text-main);
 }
+
+
+/* ── Traveller table animations ───────────────────────────────────────────── */
+@keyframes tt-fade-slide-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to   { opacity: 1; transform: translateY(0);    }
+}
+@keyframes tt-row-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: translateY(0);    }
+}
+/* Table wrapper — plays when the whole table first mounts */
+.tt-mount {
+  animation: tt-fade-slide-in 220ms ease-out both;
+}
+/* Individual row — plays when a row's key is first inserted into the DOM */
+.tt-row-mount {
+  animation: tt-row-in 180ms ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tt-mount, .tt-row-mount { animation: none; }
+}

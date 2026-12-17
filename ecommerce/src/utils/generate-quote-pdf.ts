@@ -364,7 +364,7 @@ export async function generateQuotePDF(data: QuotePDFData) {
   const { doc, proposalNo, proposalNos } = await createQuotePDF(data)
   doc.save(
     proposalNos && proposalNos.length > 1
-      ? `Travel-Insurance-Proposals-${proposalNos.length}-travelers.pdf`
+      ? `Travel-Insurance-Proposals-${proposalNos.length}-travellers.pdf`
       : `Travel-Insurance-Proposal-${proposalNo}.pdf`
   )
 }
@@ -444,7 +444,7 @@ function renderQuote(
     departureIso
   )
   const partyLabel = formatPartyType(travelDetails.partyType ?? 'individual')
-  const counts = `${partyLabel} \u00b7 ${travellerTotal} ${travellerTotal === 1 ? 'traveler' : 'travelers'} (${travelerCounts(adults, children)})`
+  const counts = `${partyLabel} \u00b7 ${travellerTotal} ${travellerTotal === 1 ? 'traveller' : 'travellers'} (${travelerCounts(adults, children)})`
   const destinations =
     [...new Set(travelDetails.travelDetailList.map((t) => clean(countryLabel(t.TravelCountry))).filter(Boolean))].join(', ') || 'N/A'
   const origin = clean(countryLabel(travelDetails.travelDetailList[0]?.PlaceOfOrgin)) || 'N/A'
@@ -454,7 +454,7 @@ function renderQuote(
 
   const holder = getPrincipal(travelersInfo)
   const risks = d?.PolicyLobList?.[0]?.PolicyRiskList ?? []
-  const travelers = risks.length
+  const travellers = risks.length
     ? risks.map((r) => {
         const age = r.Age || 0
         const adult = age > 0 ? age >= 18 : r.IsAdultTraveller === 'Y' || r.IsAdultTraveller === '1'
@@ -472,8 +472,8 @@ function renderQuote(
         type: i < adults ? 'Adult' : 'Child',
       }))
   const holderName = holder ? fullName(holder.firstName, holder.middleName, holder.lastName, holder.suffix) : ''
-  const sameAsTraveler = !!holder && travelers.length === 1 && travelers[0].name.toLowerCase() === holderName.toLowerCase()
-  const primaryTraveler = holderName || travelers[0]?.name || 'N/A'
+  const sameAsTraveler = !!holder && travellers.length === 1 && travellers[0].name.toLowerCase() === holderName.toLowerCase()
+  const primaryTraveler = holderName || travellers[0]?.name || 'N/A'
 
   // ---------- document metadata / accessibility ----------
   doc.setProperties({
@@ -726,7 +726,7 @@ function renderQuote(
         secondary: `${days} ${days === 1 ? 'day' : 'days'} (inclusive)`,
       },
       {
-        label: 'Traveler',
+        label: 'Traveller',
         primary: wrap(primaryTraveler, cw - 3, FS.body, 'bold').slice(0, 2),
         secondary: counts,
       },
@@ -862,7 +862,7 @@ function renderQuote(
     const idLabel = PH_ID_TYPES[holder.idType as keyof typeof PH_ID_TYPES] ?? holder.idType
     const beneficiary = holder.hasBeneficiary ? holder.beneficiary : undefined
     card(
-      sameAsTraveler ? 'Policyholder & Traveler' : 'Policyholder',
+      sameAsTraveler ? 'Policyholder & Traveller' : 'Policyholder',
       () => {
         const ix = MARGIN + HPAD
         const iw = W - 2 * HPAD
@@ -914,8 +914,8 @@ function renderQuote(
   const proposalByTraveller = new Map(
     (d?.GroupMembers ?? []).map((m) => [m.travellerIndex, m.proposalNo])
   )
-  if (!sameAsTraveler && travelers.length > 0) {
-    card('Travelers', () => {
+  if (!sameAsTraveler && travellers.length > 0) {
+    card('Travellers', () => {
       const w = [10, innerW - 10 - 24 - 36 - 16, 24, 36, 16]
       table(
         [
@@ -925,37 +925,44 @@ function renderQuote(
           { label: 'Date of birth', w: w[3] },
           { label: 'Age', w: w[4], align: 'right' },
         ],
-        travelers.map((t, i) => {
-          const info = travelersInfo?.[i]
-          const addonText = info?.selectedAddons?.length
-            ? ` · Add-ons: ${info.selectedAddons.join(', ')}`
-            : ''
-          const leadSuffix = i === 0 ? ' (Lead)' : ''
-          const memberNo = proposalByTraveller.get(i)
-          const nameCell = memberNo
-            ? `${t.name}${leadSuffix}${addonText}\nProposal ${memberNo}`
-            : `${t.name}${leadSuffix}${addonText}`
-          return {
-            cells: [
-              String(i + 1),
-              nameCell,
-              t.type,
-              t.dob,
-              t.age,
-            ],
-          }
-        })
+        travellers
+          .map((t, i) => ({
+            t,
+            i,
+            displayNo: travelDetails.travellers?.[i]?.displayIndex ?? i + 1,
+          }))
+          .sort((a, b) => a.displayNo - b.displayNo)
+          .map(({ t, i, displayNo }) => {
+            const info = travelersInfo?.[i]
+            const addonText = info?.selectedAddons?.length
+              ? ` · Add-ons: ${info.selectedAddons.join(', ')}`
+              : ''
+            const leadSuffix = i === 0 ? ' (Lead)' : ''
+            const memberNo = proposalByTraveller.get(i)
+            const nameCell = memberNo
+              ? `${t.name}${leadSuffix}${addonText}\nProposal ${memberNo}`
+              : `${t.name}${leadSuffix}${addonText}`
+            return {
+              cells: [
+                String(displayNo),
+                nameCell,
+                t.type,
+                t.dob,
+                t.age,
+              ],
+            }
+          })
       )
     })
   }
 
   const otherBeneficiaries = (travelersInfo ?? []).filter((t) => t !== holder && t.hasBeneficiary && t.beneficiary?.firstName)
   if (otherBeneficiaries.length > 0) {
-    card('Other travelers\u2019 beneficiaries', () => {
+    card('Other travellers\u2019 beneficiaries', () => {
       const w = [innerW * 0.35, innerW * 0.4, innerW * 0.25]
       table(
         [
-          { label: 'Traveler', w: w[0] },
+          { label: 'Traveller', w: w[0] },
           { label: 'Beneficiary', w: w[1] },
           { label: 'Relationship', w: w[2] },
         ],
@@ -984,18 +991,26 @@ function renderQuote(
         ? travellerTotal >= 2
           ? '1 shared policy'
           : '1 policy'
-        : `One policy for ${travellerTotal} travelers`
+        : `One policy for ${travellerTotal} travellers`
 
     const rows: { cells: string[]; bold?: boolean }[] = []
 
     if (isMalayanGroup) {
-      groupMembers.forEach((m, idx) => {
-        const name = travelers[m.travellerIndex]?.name || `Traveler ${m.travellerIndex + 1}`
-        const leadTag = idx === 0 ? ' (Lead)' : ''
-        rows.push({
-          cells: [`${name}${leadTag} · ${m.proposalNo}`, money(Number(m.premium) || 0)],
+      groupMembers
+        .map((m) => ({
+          m,
+          displayNo: travelDetails.travellers?.[m.travellerIndex]?.displayIndex ?? m.travellerIndex + 1,
+        }))
+        .sort((a, b) => a.displayNo - b.displayNo)
+        .forEach(({ m, displayNo }) => {
+          const name =
+            travellers[m.travellerIndex]?.name ||
+            `Traveller ${displayNo}`
+          const leadTag = m.travellerIndex === 0 ? ' (Lead)' : ''
+          rows.push({
+            cells: [`${name}${leadTag} · ${m.proposalNo}`, money(Number(m.premium) || 0)],
+          })
         })
-      })
     } else {
       rows.push({ cells: [`Base premium \u00b7 ${counts}`, money(before)] })
     }

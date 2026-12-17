@@ -4,9 +4,11 @@ import { useEffect, useState } from 'react'
 import { format } from 'date-fns'
 import { Loader2 } from 'lucide-react'
 import { PH_ID_TYPES, PersonalInfoFormData } from '@/types/travel-insurance/travel-insurance-request'
+import type { TravellerView } from '@/types/travel-insurance/travellers'
 import { getCityNameByCityCode, getProvinceNameByProvCode } from '@/utils/address-util'
 import { titleCase } from '@/utils/trip-summary'
 import { ScrollableModal } from '@/components/ui/scrollable-modal'
+import { sortByDisplayIndex } from '@/utils/travel/travellers'
 
 const outlineBtn =
   'inline-flex min-h-11 items-center justify-center rounded-md border border-[#006838] px-4 py-2 text-sm font-semibold text-[#006838] hover:bg-[#f1f2f0] dark:border-[#707873] dark:text-[var(--text-main)] dark:hover:bg-[#303232]'
@@ -31,7 +33,7 @@ export function DataSharingDialog({ open, onClose }: { open: boolean; onClose: (
         <li><strong>Recipients.</strong> Relevant information may be shared with the selected insurer and authorised service providers only as needed for these purposes or as required by law.</li>
         <li><strong>Protection.</strong> Information should be handled securely and retained only for the applicable service and legal requirements.</li>
         <li><strong>Your choices.</strong> You may request access or corrections, or ask about withdrawing consent, by contacting One Insurance. Withdrawal may affect the services that can be provided.</li>
-        <li><strong>Other travelers.</strong> When providing information for another person, you confirm that you have their authority or are authorised to act for a minor.</li>
+        <li><strong>Other travellers.</strong> When providing information for another person, you confirm that you have their authority or are authorised to act for a minor.</li>
       </ol>
       <div className="mt-6 flex justify-end sm:justify-start">
         <button type="button" onClick={onClose} className={outlineBtn}>
@@ -53,14 +55,14 @@ export function EditTravellersDialog({ open, onClose, onConfirm }: EditTraveller
     <ScrollableModal
       open={open}
       onClose={onClose}
-      title="Edit travelers?"
+      title="Edit travellers?"
       titleId="edit-travellers-title"
       maxWidth="max-w-md"
-      closeLabel="Close edit travelers dialog"
+      closeLabel="Close edit travellers dialog"
     >
       <p className="text-base leading-6 text-[var(--text-sub)]">
         You&apos;ll go back to Step 1 to change your search and compare plans again.
-        All traveler details you&apos;ve entered will be lost.
+        All traveller details you&apos;ve entered will be lost.
       </p>
       <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
         <button type="button" onClick={onClose} className={outlineBtn}>
@@ -99,6 +101,8 @@ interface ReviewDialogProps {
   insurer: string
   planName: string
   addons: string[]
+  leftOutIndices?: ReadonlySet<number>
+  travellerViews?: readonly TravellerView[]
 }
 
 const Row = ({ label, value, wide }: { label: string; value?: string | null; wide?: boolean }) => (
@@ -199,6 +203,8 @@ export function ReviewDialog({
   insurer,
   planName,
   addons,
+  leftOutIndices,
+  travellerViews,
 }: ReviewDialogProps) {
   // Prevent backdrop-click dismissal while a submission is in flight
   const handleClose = () => !submitting && onClose()
@@ -222,16 +228,41 @@ export function ReviewDialog({
             <Row label="Route" value={trip.route} />
             <Row label="Travel dates" value={trip.dates} />
             <Row label="Duration" value={trip.duration} />
-            <Row label="Travelers" value={trip.travellers} />
+            <Row label="Travellers" value={trip.travellers} />
             <Row label="Trip type" value={trip.tripType} />
             <Row label="Plan type" value={trip.planType} />
           </dl>
         </section>
 
         <section aria-labelledby="review-kyc-title" className="border-t border-[#dfe7df] pt-6 dark:border-[#3d4140]">
-          <h3 id="review-kyc-title" className={sectionTitle}>Traveler KYC details</h3>
+          <h3 id="review-kyc-title" className={sectionTitle}>Traveller KYC details</h3>
           <div className="mt-4 space-y-4">
-            {travellers.map((t, i) => {
+            {sortByDisplayIndex(travellers.map((t, i) => ({ t, i, displayIndex: t.displayIndex ?? i + 1 }))).map(({ t, i, displayIndex }) => {
+              const isLeftOut = leftOutIndices?.has(i) ?? false
+              const view = travellerViews?.find((tv) => tv.index === i)
+              const ageLabel = view?.ageGroup
+                ? view.ageGroup === 'child'
+                  ? 'Child'
+                  : 'Adult'
+                : i < adults
+                  ? 'Adult'
+                  : 'Child'
+              if (isLeftOut) {
+                return (
+                  <div key={i} className="rounded-md border border-[#dfe7df] bg-[#f1f2f0] p-4 dark:border-[#3d4140] dark:bg-[#303232]">
+                    <h4 className="font-semibold">
+                      Traveller {displayIndex} · {ageLabel} · Not covered
+                    </h4>
+                    <p className="mt-1 text-sm text-[var(--text-muted)]">
+                      Not covered by this plan — not included in the quote.
+                    </p>
+                    <dl className="mt-3 grid gap-4 text-sm sm:grid-cols-2">
+                      <Row label="Date of birth" value={t.dateOfBirth ? format(t.dateOfBirth, 'MMM d, yyyy') : ''} />
+                      {i === 0 && <Row label="Lead contact email" value={t.email} />}
+                    </dl>
+                  </div>
+                )
+              }
               const name = [t.firstName, t.middleName, t.lastName, t.suffix && t.suffix !== 'No Suffix' ? t.suffix : '']
                 .filter(Boolean)
                 .join(' ')
@@ -247,7 +278,7 @@ export function ReviewDialog({
               return (
                 <div key={i} className="rounded-md border border-[#dfe7df] bg-[#f1f2f0] p-4 dark:border-[#3d4140] dark:bg-[#303232]">
                   <h4 className="font-semibold">
-                    Traveler {i + 1} · {i < adults ? 'Adult' : 'Child'}
+                    Traveller {displayIndex} · {ageLabel}
                   </h4>
                   <dl className="mt-3 grid gap-4 text-sm sm:grid-cols-2">
                     <Row label="Full name" value={name} />

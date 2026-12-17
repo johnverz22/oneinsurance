@@ -1,12 +1,13 @@
 'use client'
 
-import { useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { ArrowUpRight, ChevronDown, CircleHelp, Clock, CreditCard, FileCheck2, FileText, FileX, Mail, Receipt } from 'lucide-react'
 import { Header } from '@/components/layout/header'
 import { idFilesStore, useFullQuoteResponseStore, useTravelInsuranceStore } from '@/store/travel-insurance-store'
-import { selectCounts } from '@/store/travel-selectors'
+import { hydrateCompletedFromResume } from '@/utils/proposal-loader'
+import { selectCoveredCounts } from '@/store/travel-selectors'
 import { COMPANIES, CARRIER_BRAND_COLORS } from '@/constants/companies'
 import { COUNTRIES } from '@/constants/countries'
 import { groupPlanBenefits } from '@/utils/travel-benefits-helpers'
@@ -214,23 +215,99 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
   const [pdfError, setPdfError] = useState('')
 
   const groups = useMemo(() => {
-    if (!plan) return []
-    const g = groupBenefits(plan)
-    const chosenCodes = new Set(travelersInfo.flatMap((t) => t.selectedAddons ?? []))
-    const addons = Object.entries(groupPlanBenefits(plan).groupedAddonBenefits)
-      .filter(([code, a]) => a.children.length > 0 && chosenCodes.has(code))
-      .flatMap(([, a]) => a.children)
-      .map((b) => ({ label: b.BenefitDesc, value: formatBenefitLimit(b), note: benefitNote(b) }))
-    return addons.length ? [...g, { title: 'Selected add-ons', rows: addons }] : g
-  }, [plan, travelersInfo])
+    if (plan) {
+      const g = groupBenefits(plan)
+      const chosenCodes = new Set(travelersInfo.flatMap((t) => t.selectedAddons ?? []))
+      const addons = Object.entries(groupPlanBenefits(plan).groupedAddonBenefits)
+        .filter(([code, a]) => a.children.length > 0 && chosenCodes.has(code))
+        .flatMap(([, a]) => a.children)
+        .map((b) => ({ label: b.BenefitDesc, value: formatBenefitLimit(b), note: benefitNote(b) }))
+      if (g.length > 0 || addons.length > 0) {
+        return addons.length ? [...g, { title: 'Selected add-ons', rows: addons }] : g
+      }
+    }
+
+    // Fallback: build benefit groups from issued.coverages[] when plan is absent (e.g. recovered session)
+    const rawCoverages = (issued as { coverages?: Array<Record<string, unknown>> } | undefined)?.coverages
+    if (!Array.isArray(rawCoverages) || rawCoverages.length === 0) return []
+
+    const byCategory = new Map<string, { label: string; value: string; note?: string }[]>()
+    const addonRows: { label: string; value: string; note?: string }[] = []
+
+    for (const c of rawCoverages) {
+      if (c.is_included === false) continue
+      const label = typeof c.name === 'string' ? c.name.trim() : ''
+      if (!label) continue
+      const lim = c.limit as { notes?: unknown; amount?: unknown; sub_limit_amount?: unknown } | string | undefined
+      let value = 'Included'
+      if (lim && typeof lim === 'object') {
+        const notes = typeof lim.notes === 'string' && lim.notes.trim() && lim.notes.trim() !== '0' ? lim.notes.trim() : ''
+        const amt = lim.amount ?? lim.sub_limit_amount
+        const num = typeof amt === 'number' ? amt : typeof amt === 'string' ? Number(amt.replace(/,/g, '')) : NaN
+        value = notes || (Number.isFinite(num) && num > 0 ? `₱${num.toLocaleString('en-PH', { maximumFractionDigits: 2 })}` : 'Included')
+      } else if (typeof lim === 'string' && lim.trim()) {
+        value = lim.trim() === '0' ? '—' : lim.trim()
+      }
+
+      if (c.addon_code || c.insurer_addon_code) {
+        addonRows.push({ label, value })
+      } else {
+        const cat = (typeof c.category === 'string' && c.category.trim()) || 'Benefits'
+        const list = byCategory.get(cat) ?? []
+        list.push({ label, value })
+        byCategory.set(cat, list)
+      }
+    }
+
+    const result = Array.from(byCategory, ([title, rows]) => ({ title, rows }))
+    if (addonRows.length) result.push({ title: 'Selected add-ons', rows: addonRows })
+    return result
+  }, [plan, travelersInfo, issued])
 
   // The issue-quote response is the source of truth — a policy exists once
   // the IGW returns a policy_no. We deliberately do NOT cross-check against
   // apiData.ProposalNo: the quote store can hold a stale/absent proposal in
   // recovered sessions while the issued payload is always authoritative.
-  const hasPolicy = !!issued?.policy_no
+  const hasPolicy = !!(issued && (issued.policy_no || issued.quotes?.some((q) => q.policy_no)))
+  const [recovering, setRecovering] = useState(false)
+  const recoveryAttempted = useRef(false)
 
-  if (!hasPolicy) {
+  useEffect(() => {
+    if (hasPolicy || !proposalNo || recoveryAttempted.current) return
+    recoveryAttempted.current = true
+    let cancelled = false
+    setRecovering(true)
+    fetch(`/api/travel-insurance/full-quote/${encodeURIComponent(proposalNo)}`, {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+    })
+      .then((res) => res.json().catch(() => null))
+      .then((body) => {
+        if (cancelled) return
+        if (body?.data?.state === 'completed') {
+          hydrateCompletedFromResume(body, proposalNo)
+        }
+      })
+      .catch(() => {
+        /* ignore — falls through to empty-policy message */
+      })
+      .finally(() => {
+        if (!cancelled) setRecovering(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [hasPolicy, proposalNo])
+
+  if (recovering && !hasPolicy) {
+    return (
+      <main id="main" className="travel-results" aria-busy="true">
+        <div className="travel-applicant-card mx-auto h-80 max-w-2xl animate-pulse" />
+      </main>
+    )
+  }
+
+  if (!issued || !hasPolicy) {
     return (
       <main id="main" className="travel-results">
         <section className="travel-applicant-card mx-auto max-w-xl text-center" aria-labelledby="no-policy">
@@ -256,7 +333,7 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
   // wasn't hydrated (e.g. recovered session). Store data is the fallback.
   const issuedTrip = issued.trip
   const issuedLead = issued.travellers?.find((t) => t.is_principal_applicant) || issued.travellers?.[0]
-  const counts = selectCounts({ travelDetails })
+  const counts = selectCoveredCounts({ travelDetails, coverageOption })
   const adults = counts.adults
   const children = counts.children
   const departure = new Date(issuedTrip?.departure_date || travelDetails.departureDate)
@@ -306,15 +383,20 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
     [lead?.firstName, lead?.lastName].filter(Boolean).join(' ') ||
     [issuedLead?.first_name, issuedLead?.last_name].filter(Boolean).join(' ')
   const email = paymentBillingDetails?.email || customer?.Email || lead?.email || ''
-  const policyNo = issued.policy_no || 'Pending'
-  const proposalNumber = proposalNo || issued.proposal_number
+  const policyNo = issued.policy_no || issued.quotes?.[0]?.policy_no || 'Pending'
+  const proposalNumber =
+    proposalNo ||
+    issued.proposal_number ||
+    issued.lead_proposal_number ||
+    issued.quotes?.[0]?.proposal_number ||
+    ''
   const paymentRef = paymentSubmitResponse?.data?.merchant_transaction_id || issued.external_reference || ''
   const total = Number(apiData?.DuePremium) || Number(issued.premium?.amount) || 0
   const method = selectedPaymentBrand?.value || '—'
   const paidAt = fmtPaidAt(issued.issued_at || paymentSubmitResponse?.data?.timestamp)
   const dates = formatTripRange(departure, returning)
 
-  // Build a structured traveller list for the PDF so the "Covered travelers"
+  // Build a structured traveller list for the PDF so the "Covered travellers"
   // table shows each person's name, age group and eCOC number.
   //
   // Source priority:
@@ -330,7 +412,7 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
           name,
           ageGroup: t?.age_group ?? '—',
           certificateNumber: t?.certificate_number ?? null,
-          isLead: q.proposal_number === issued.proposal_number,
+          isLead: q.proposal_number === (issued.proposal_number ?? issued.lead_proposal_number),
         }
       })
     : issued.travellers && issued.travellers.length > 0
@@ -541,7 +623,7 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
                     <dd>{docData.route}</dd>
                   </div>
                   <div>
-                    <dt>Travelers</dt>
+                    <dt>Travellers</dt>
                     <dd>{travellers}</dd>
                   </div>
                   <div>
@@ -707,7 +789,7 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
                   <dd>{formatDays(days)}</dd>
                 </div>
                 <div>
-                  <dt>Travelers</dt>
+                  <dt>Travellers</dt>
                   <dd>{travellers}</dd>
                 </div>
                 <div>

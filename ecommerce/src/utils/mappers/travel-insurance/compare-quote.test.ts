@@ -1,17 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import {
   malayanIndividualX2Card,
-  malayanViewOnlyLead78Card,
+  malayanPartialIndividualX3Card,
+  malayanFullRefusalUninsurableEntry,
+  malayanPartialUninsurableEntry,
   oonaCardWithAddons,
 } from '../../../../tests/fixtures/travel'
 import { mapIgwResponseToInternal } from './compare-quote'
 
 describe('mapIgwResponseToInternal', () => {
-  it('maps Malayan Individual x2 and view-only card fields', () => {
+  it('maps Malayan Individual x2 and partial Individual x3 card fields', () => {
     const res = mapIgwResponseToInternal({
       success: true,
       message: 'Successful',
-      data: [malayanIndividualX2Card, malayanViewOnlyLead78Card],
+      data: [malayanIndividualX2Card, malayanPartialIndividualX3Card],
     })
 
     expect(res.data).toHaveLength(1)
@@ -22,9 +24,40 @@ describe('mapIgwResponseToInternal', () => {
     expect(plans[0].IsViewOnly).toBe(false)
     expect(plans[0].TravellerPremiums).toHaveLength(2)
 
-    expect(plans[1].IsViewOnly).toBe(true)
-    expect(plans[1].ViewOnlyReason).toContain('Traveler(s) 0')
-    expect(plans[1].TravellerPremiums?.[0].is_insurable).toBe(false)
+    // Step 18 partial card: left-out row carries is_insurable:false with
+    // premium and age_band null; the card is still purchasable (no view-only).
+    expect(plans[1].IsViewOnly).toBe(false)
+    const premiums = plans[1].TravellerPremiums ?? []
+    expect(premiums).toHaveLength(3)
+    expect(premiums[0].is_insurable).toBe(true)
+    expect(premiums[1].is_insurable).toBe(false)
+    expect(premiums[1].premium).toBeNull()
+    expect(premiums[1].age_band).toBeNull()
+    expect(premiums[2].is_insurable).toBe(true)
+  })
+
+  it('passes uninsurable entries through with is_partial and travellers intact', () => {
+    const res = mapIgwResponseToInternal({
+      success: true,
+      message: 'Successful',
+      data: [],
+      uninsurable: [malayanPartialUninsurableEntry, malayanFullRefusalUninsurableEntry],
+    })
+
+    expect(res.uninsurable).toHaveLength(2)
+    expect(res.uninsurable[0].is_partial).toBe(true)
+    expect(res.uninsurable[0].travellers?.[0].index).toBe(1)
+    expect(res.uninsurable[1].is_partial).toBe(false)
+    expect(res.uninsurable[1].travellers?.[0].age).toBe(80)
+  })
+
+  it('treats a missing uninsurable list as []', () => {
+    const res = mapIgwResponseToInternal({
+      success: true,
+      message: 'Successful',
+      data: [oonaCardWithAddons],
+    })
+    expect(res.uninsurable).toEqual([])
   })
 
   it('classifies Oona coverages into main, switchable addon groups, and non-selectable optional rows', () => {

@@ -5,12 +5,17 @@ import Link from 'next/link'
 import { Info } from 'lucide-react'
 import { COMPANIES } from '@/constants/companies'
 import type { InsurancePlan } from '@/utils/travel/plan-view-model'
-import { buildPlanViewModel, formatTravellerRowLabel } from '@/utils/travel/plan-view-model'
+import {
+  buildPlanViewModel,
+  formatTravellerRowLabel,
+  getLeftOutTravellerIndices,
+} from '@/utils/travel/plan-view-model'
 import { carrierCodeForInsurer } from '@/utils/insurer-codes'
 import { resolveInsurerLogo } from '@/utils/travel/insurer-logo'
 import { InsurerLogo } from '@/components/travel-insurance/insurer-logo'
 import type { PartyType, TravellerView } from '@/types/travel-insurance/travellers'
 import { formatPHP, toCents } from '@/utils/travel/money'
+import { sortByDisplayIndex } from '@/utils/travel/travellers'
 import { formatPartyType } from '@/utils/trip-summary'
 import { ScrollableModal } from '@/components/ui/scrollable-modal'
 
@@ -62,15 +67,34 @@ export function PremiumSummary({
     [plan, travellers, partyType]
   )
 
+  const leftOutIndices = useMemo(() => getLeftOutTravellerIndices(plan), [plan])
+
+  const displayTravellers = useMemo(() => {
+    if (!isPostFullQuote || leftOutIndices.size === 0) return travellers
+    const covered = travellers.filter((t) => !leftOutIndices.has(t.index))
+    return covered.length > 0 ? covered : travellers
+  }, [isPostFullQuote, leftOutIndices, travellers])
+
+  const displayRows = useMemo(
+    () => (isPostFullQuote ? vm.rows.filter((r) => r.isInsurable) : vm.rows),
+    [isPostFullQuote, vm.rows]
+  )
+
   const carrierCode = carrierCodeForInsurer({ code: plan.InsurerCode || '' })
   const provider = COMPANIES.find((c) => c.carrierCode === carrierCode)
   const insurer = provider?.companyName || plan.CarrierProductName || carrierCode
   const logo = resolveInsurerLogo(carrierCode, provider?.image || plan.LogoUrl)
   const planName = (plan.CarrierPlanDesc || plan.CarrierProductName || '').trim()
-  const count = travellers.length
+  const coveredCount = useMemo(() => {
+    if (vm.showBreakdown) {
+      const insurableCount = vm.rows.filter((r) => r.isInsurable).length
+      if (insurableCount > 0) return insurableCount
+    }
+    return displayTravellers.length
+  }, [vm.showBreakdown, vm.rows, displayTravellers.length])
   const isOona = plan.InsurerCode === 'OONA'
   const isMalayanIndividualGroup =
-    partyType === 'individual' && count >= 2 && !isOona && vm.showBreakdown
+    partyType === 'individual' && coveredCount >= 2 && !isOona && vm.showBreakdown
 
   const cardTotal = String(plan.DuePremium ?? vm.total ?? '0')
   const authoritativeTotal =
@@ -90,12 +114,14 @@ export function PremiumSummary({
   }, [isPostFullQuote, fullQuoteTotal, cardTotal])
 
   const policyPill =
-    vm.policyPill ??
-    (isOona && count >= 2
-      ? '1 shared policy'
-      : count >= 2
-        ? `One policy for ${count} travelers`
-        : '1 policy')
+    isPostFullQuote && coveredCount === 1
+      ? '1 policy'
+      : vm.policyPill ??
+        (isOona && coveredCount >= 2
+          ? '1 shared policy'
+          : coveredCount >= 2
+            ? `One policy for ${coveredCount} travellers`
+            : '1 policy')
 
   const totalLabel = isPostFullQuote
     ? 'Total'
@@ -106,7 +132,7 @@ export function PremiumSummary({
   return (
     <div className={className}>
       <p className="text-xs font-semibold uppercase tracking-wider text-[var(--primary)] dark:text-[#d0e3c8]">
-        Your plan · {formatPartyType(partyType)} × {count}
+        Your plan · {formatPartyType(partyType)} × {coveredCount}
       </p>
 
       {logo && <InsurerLogo logo={logo} alt={insurer} className="my-4" />}
@@ -133,13 +159,15 @@ export function PremiumSummary({
       {/* Traveller rows */}
       <ul
         className="mt-5 space-y-3 border-t border-[var(--border)] pt-4 text-sm"
-        aria-label="Traveler premium breakdown"
+        aria-label="Traveller premium breakdown"
       >
         {isMalayanIndividualGroup
-          ? vm.rows.map((row) => {
+          ? displayRows.map((row) => {
               const member = groupMembers?.find((m) => m.travellerIndex === row.index)
               const rowAmount =
                 isPostFullQuote && member?.premium ? member.premium : row.premium
+              const coveredLeadView = displayTravellers.find((t) => t.isLead)
+              const isRowLead = coveredLeadView ? row.index === coveredLeadView.index : row.isLead
               return (
                 <li
                   key={row.index}
@@ -150,7 +178,7 @@ export function PremiumSummary({
                       <span className="font-medium text-[var(--text-main)]">
                         {formatTravellerRowLabel(row)}
                       </span>
-                      {row.isLead && (
+                      {isRowLead && (
                         <span className="rounded-full bg-[#e2eddb] px-2 py-0.5 text-[11px] font-semibold text-[#006838] dark:bg-[#1c3020] dark:text-[#d0e3c8]">
                           Lead
                         </span>
@@ -162,23 +190,29 @@ export function PremiumSummary({
                       </p>
                     )}
                   </div>
-                  <span className="shrink-0 font-semibold text-[var(--text-main)]">
-                    {formatPHP(rowAmount)}
-                  </span>
+                  {row.isInsurable && rowAmount !== null ? (
+                    <span className="shrink-0 font-semibold text-[var(--text-main)]">
+                      {formatPHP(rowAmount)}
+                    </span>
+                  ) : (
+                    <span className="shrink-0 text-xs font-semibold text-[var(--warn-text)]">
+                      Not covered
+                    </span>
+                  )}
                 </li>
               )
             })
-          : travellers.map((t, i) => {
-              const codes = travellerAddons[i] ?? []
+          : sortByDisplayIndex(displayTravellers).map((t) => {
+              const codes = travellerAddons[t.index] ?? []
               const ageGroupText =
                 t.ageGroup === 'child' ? 'Child' : t.ageGroup === 'adult' ? 'Adult' : ''
               return (
-                <li key={t.id || i} className="space-y-1.5">
+                <li key={t.id || t.index} className="space-y-1.5">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="font-medium text-[var(--text-main)]">
-                      Traveler {i + 1}
+                      Traveller {t.displayIndex}
                     </span>
-                    {i === 0 && (
+                    {t.isLead && (
                       <span className="rounded-full bg-[#e2eddb] px-2 py-0.5 text-[11px] font-semibold text-[#006838] dark:bg-[#1c3020] dark:text-[#d0e3c8]">
                         Lead
                       </span>
@@ -227,7 +261,7 @@ export function PremiumSummary({
           {formatPHP(authoritativeTotal)}
         </p>
         <p className="mt-1 text-xs text-[var(--text-muted)]">
-          {count === 1 ? 'For 1 traveler' : `For ${count} travelers`}
+          {coveredCount === 1 ? 'For 1 traveller' : `For ${coveredCount} travellers`}
         </p>
         {isOona && !isPostFullQuote && (
           <p className="mt-3 flex items-start gap-1.5 text-xs leading-5 text-[var(--text-muted)]">

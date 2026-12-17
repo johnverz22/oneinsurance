@@ -1,6 +1,5 @@
 'use client'
 
-import { PlanBadge } from '@/components/ui/plan-badge'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Image from 'next/image'
 import {
@@ -23,7 +22,7 @@ import {
 import { formatAmount as money } from '@/utils/currency'
 import { formatFreeTextMoney } from '@/utils/fx'
 import type { InsuranceBenefit, InsurancePlan } from '@/types/plan'
-import { HIDE_PLAN_PRICES } from '@/lib/feature-flags'
+import { useHidePlanPrices } from '@/hooks/use-hide-plan-prices'
 
 export const MAX_COMPARE = 3
 
@@ -145,6 +144,7 @@ export function CompareGrid({
   onRemove,
   onChoose,
 }: { plans: ComparePlan[]; onRemove: (id: string) => void } & ChooseProps) {
+  const hidePlanPrices = useHidePlanPrices()
   const { rows, maps } = useCompareRows(plans)
   return (
     <section className="travel-comparison" aria-labelledby="compare-title">
@@ -171,7 +171,7 @@ export function CompareGrid({
                 </button>
               </div>
               <p className="my-4 text-lg font-bold">
-                {!HIDE_PLAN_PRICES && `${plan.currency} ${money(plan.duePremium)}`}
+                {!hidePlanPrices && `${plan.currency} ${money(plan.duePremium)}`}
               </p>
               <dl>
                 {rows.map((row) => (
@@ -186,15 +186,9 @@ export function CompareGrid({
                   </div>
                 ))}
               </dl>
-              {plan.rawPlan.IsViewOnly ? (
-                <PlanBadge tone="warning" className="mt-4">
-                  View only
-                </PlanBadge>
-              ) : (
-                <button type="button" onClick={() => onChoose(plan.id)} className="travel-apply mt-4">
-                  Choose this plan <span aria-hidden>→</span>
-                </button>
-              )}
+              <button type="button" onClick={() => onChoose(plan.id)} className="travel-apply mt-4">
+                Choose this plan <span aria-hidden>→</span>
+              </button>
             </article>
           ))}
         </div>
@@ -242,6 +236,7 @@ export function CompareSheet({
   const closeRef = useRef<HTMLButtonElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const [active, setActive] = useState(0)
+  const hidePlanPrices = useHidePlanPrices()
   const { rows, maps } = useCompareRows(plans)
 
   const onScroll = () => {
@@ -323,24 +318,18 @@ export function CompareSheet({
                   <th key={plan.id} scope="col">
                     <CompareLogo plan={plan} />
                     <span className="travel-compare-matrix__name">{plan.planName}</span>
-                    {!HIDE_PLAN_PRICES && (
+                    {!hidePlanPrices && (
                       <span className="travel-compare-matrix__price">
                         {plan.currency} {money(plan.duePremium)}
                       </span>
                     )}
-                    {plan.rawPlan.IsViewOnly ? (
-                      <PlanBadge tone="warning" className="travel-compare-matrix__choose">
-                        View only
-                      </PlanBadge>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => onChoose(plan.id)}
-                        className="travel-apply travel-compare-matrix__choose"
-                      >
-                        Choose
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => onChoose(plan.id)}
+                      className="travel-apply travel-compare-matrix__choose"
+                    >
+                      Choose
+                    </button>
                   </th>
                 ))}
               </tr>

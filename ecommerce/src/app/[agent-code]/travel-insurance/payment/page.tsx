@@ -32,7 +32,8 @@ import { storePaymentBrand } from '@/utils/custom-fields-storage'
 import { mapToHostedCheckoutRequest, pesosToDltString, type BillingFormData } from '@/utils/payment-mappers'
 import type { PaymentBrand } from '@/types/payment'
 import { idFilesStore, useFullQuoteResponseStore, useTravelInsuranceStore } from '@/store/travel-insurance-store'
-import { selectCounts, selectTravellerViews } from '@/store/travel-selectors'
+import { selectCoveredCounts, selectCoveredTravellerViews } from '@/store/travel-selectors'
+import { sortByDisplayIndex } from '@/utils/travel/travellers'
 import { COMPANIES, CARRIER_BRAND_COLORS } from '@/constants/companies'
 import { getCityNameByCityCode, getProvinceNameByProvCode } from '@/utils/address-util'
 import { groupPlanBenefits } from '@/utils/travel-benefits-helpers'
@@ -178,12 +179,12 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
   const proposalNo = apiData.ProposalNo
 
   const travellerViews = useMemo(
-    () => selectTravellerViews({ travelDetails }),
-    [travelDetails],
+    () => selectCoveredTravellerViews({ travelDetails, coverageOption }),
+    [travelDetails, coverageOption],
   )
   const counts = useMemo(
-    () => selectCounts({ travelDetails }),
-    [travelDetails],
+    () => selectCoveredCounts({ travelDetails, coverageOption }),
+    [travelDetails, coverageOption],
   )
   const total = counts.total
   const expired = isProposalExpired(apiData)
@@ -210,9 +211,9 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
     return map
   }, [plan])
   const selectedAddons = useMemo(() => {
-    const codes = Array.from(new Set(travellerAddons.flat()))
+    const codes = Array.from(new Set(travellerViews.flatMap((tv) => travellerAddons[tv.index] ?? [])))
     return codes.map((code) => ({ code, name: addonNameMap[code] || code }))
-  }, [travellerAddons, addonNameMap])
+  }, [travellerAddons, addonNameMap, travellerViews])
 
   const planPremium = toPHP(
     Number(plan.DuePremium || plan.GrossPremium || plan.BeforeVatPremium) || 0,
@@ -228,7 +229,10 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
   const destinations = travelDetails.travelDetailList.map((d) => countryLabel(d.TravelCountry)).join(', ')
 
   const customer = apiData.PolicyCustomerList?.[0]
-  const lead = getPrincipal(travelersInfo)
+  const coveredLeadView = travellerViews.find((tv) => tv.isLead) ?? travellerViews[0]
+  const lead =
+    (coveredLeadView ? travelersInfo[coveredLeadView.index] : undefined) ??
+    getPrincipal(travelersInfo)
   const leadAddress = useMemo(
     () => ({
       country: 'PH',
@@ -279,8 +283,8 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
   const [payer, setPayer] = useState<Payer>({
     firstName: customer?.FirstName ?? lead?.firstName ?? '',
     lastName: customer?.LastName ?? lead?.lastName ?? '',
-    email: customer?.Email ?? lead?.email ?? '',
-    phone: lead?.mobileNumber ?? '',
+    email: customer?.Email || lead?.email || getPrincipal(travelersInfo)?.email || '',
+    phone: lead?.mobileNumber || customer?.Mobile?.replace(/^\+63/, '') || '',
     ...leadAddress,
   })
   const [useLeadAddress, setUseLeadAddress] = useState(true)
@@ -501,11 +505,12 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
     }
   }
 
-  const travellerNames = travelersInfo
-    .map((t, i) => {
-      const n = [t.firstName, t.middleName, t.lastName].filter(Boolean).join(' ') || 'Name not provided'
-      const ageLabel = travellerViews[i]?.ageGroup === 'child' ? 'Child' : 'Adult'
-      return `${n} (${ageLabel}${i === 0 && travelersInfo.length > 1 ? ', Lead' : ''})`
+  const travellerNames = sortByDisplayIndex(travellerViews)
+    .map((tv) => {
+      const t = travelersInfo[tv.index]
+      const n = [t?.firstName, t?.middleName, t?.lastName].filter(Boolean).join(' ') || 'Name not provided'
+      const ageLabel = tv.ageGroup === 'child' ? 'Child' : 'Adult'
+      return `${n} (${ageLabel}${tv.isLead && travellerViews.length > 1 ? ', Lead' : ''})`
     })
     .join(', ')
 
@@ -742,7 +747,7 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
                   Payer details
                 </h3>
                 <p className="mt-1 text-base leading-6 text-[var(--text-muted)]">
-                  Prefilled from the lead traveler. All fields are required. You will be redirected to the secure
+                  Prefilled from the lead traveller. All fields are required. You will be redirected to the secure
                   payment page to complete payment.
                 </p>
                 <div className="mt-4 grid gap-5 sm:grid-cols-2">
@@ -831,7 +836,7 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
                     onChange={(e) => toggleLeadAddress(e.target.checked)}
                     className="size-4 shrink-0 accent-[var(--primary)]"
                   />
-                  Use principal traveler’s address
+                  Use principal traveller’s address
                 </label>
                 <div className="mt-3 grid gap-5 sm:grid-cols-6">
                   <Field id="billing-country" label="Country" className="sm:col-span-4" error={errors.country}>
@@ -965,16 +970,14 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
 
             <div className="no-print">
               {hasPaymentReference ? (
-                <div className="mt-6 rounded-lg border border-[var(--border)] bg-[var(--subtle)] p-4 text-sm text-[var(--text-sub)]">
-                  <p className="font-semibold text-[var(--text-main)]">Payment received, being processed</p>
-                  <button
-                    type="button"
-                    onClick={() => router.push(`/${agentCode}/travel-insurance/issuance`)}
-                    className="btn-primary mt-3 inline-flex min-h-11 w-full items-center justify-center px-5 py-3 text-base font-semibold"
-                  >
-                    View issuance status →
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  disabled
+                  className="btn-primary mt-6 inline-flex min-h-11 w-full cursor-not-allowed items-center justify-center gap-2 px-5 py-3 text-base font-semibold opacity-80"
+                >
+                  <Loader2 className="size-5 animate-spin" aria-hidden />
+                  Redirecting to payment…
+                </button>
               ) : expired ? (
                 <button
                   type="button"
@@ -1042,7 +1045,7 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
             to generate a new quote.
           </li>
           <li>
-            Generated proposals cannot be edited. To change your trip, plan or traveler details, create a new quote.
+            Generated proposals cannot be edited. To change your trip, plan or traveller details, create a new quote.
           </li>
         </ol>
         <div className="mt-6 flex flex-wrap gap-3">

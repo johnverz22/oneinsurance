@@ -161,7 +161,7 @@ export function TripDateRangeField({
     <div>
       {/* Label row — on mobile the badge lives here (top-right) so the trigger keeps all its width */}
       {label !== undefined && (
-        <div className="flex min-h-6 items-center justify-between gap-2">
+        <div className="flex min-h-5 items-center justify-between gap-2">
           <label htmlFor={id} className="block text-sm font-medium text-[var(--text-main)]">
             {label}
           </label>

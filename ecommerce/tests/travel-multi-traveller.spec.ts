@@ -2,8 +2,10 @@ import { expect, test, type Page } from '@playwright/test'
 import { mapIgwResponseToInternal } from '../src/utils/mappers/travel-insurance/compare-quote'
 import {
   malayanFamilyCard,
+  malayanFullRefusalUninsurableEntry,
   malayanIndividualX2Card,
-  malayanViewOnlyLead78Card,
+  malayanPartialIndividualX3Card,
+  malayanPartialUninsurableEntry,
   oonaCardWithAddons,
 } from './fixtures/travel/compare-cards'
 
@@ -125,27 +127,16 @@ test.describe('Travel multi-traveller E2E matrix (T8.1 & T8.2)', () => {
     await expect(leadRadio2).toBeEnabled()
   })
 
-  test('Plans page: Malayan Individual x2 breakdown, Oona shared, view-only sorts last & has no Buy button, no Pacific Cross', async ({
+  test('Plans page: Malayan Individual x2 breakdown, Oona shared, partial notice beside plans, no Pacific Cross', async ({
     page,
   }) => {
-    const distinctViewOnly = {
-      ...malayanViewOnlyLead78Card,
-      plan_code: 'TMPHPC3',
-      plan_name: 'TM CSL ASIAN SENIOR',
-    }
     const internalPayload = mapIgwResponseToInternal({
       success: true,
       message: 'OK',
-      data: [distinctViewOnly, malayanIndividualX2Card, oonaCardWithAddons] as never,
+      data: [malayanPartialIndividualX3Card, malayanIndividualX2Card, oonaCardWithAddons] as never,
+      uninsurable: [malayanPartialUninsurableEntry] as never,
     })
 
-    await page.route('**/api/travel-insurance/init-compare*', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ success: true, data: { client_request_id: 'req-e2e-1' } }),
-      })
-    })
     await page.route('**/api/travel-insurance/init-compare*', async (route) => {
       await route.fulfill({
         status: 200,
@@ -164,33 +155,38 @@ test.describe('Travel multi-traveller E2E matrix (T8.1 & T8.2)', () => {
     await seedStoreAndGo(page, PLANS_URL, {
       partyType: 'individual',
       travellers: [
-        { id: 't-0', dateOfBirth: '1948-01-01', isLead: true },
-        { id: 't-1', dateOfBirth: '2018-02-20', isLead: false },
+        { id: 't-0', dateOfBirth: '1986-05-01', isLead: true },
+        { id: 't-1', dateOfBirth: '1950-01-01', isLead: false },
+        { id: 't-2', dateOfBirth: '1996-02-02', isLead: false },
       ],
     })
 
-    // Result line with view-only count
-    await expect(page.getByText(/3 plans match your trip · 1 view only/i)).toBeVisible({
+    // Result line counts every plan; view-only count is gone
+    await expect(page.getByText(/3 plans match your trip/i)).toBeVisible({
       timeout: 15000,
     })
 
     // No Pacific Cross plan
     await expect(page.getByText(/Pacific Cross/i)).toHaveCount(0)
 
-    // Malayan Individual x2 pill & Oona shared pill
+    // Malayan Individual x3 partial card counts only covered travellers
     await expect(page.getByText(/2 policies · paid once/i)).toBeVisible()
-    await expect(page.getByText(/1 shared policy/i)).toBeVisible()
+    await expect(page.getByText(/Total for 2 travellers/i)).toBeVisible()
 
-    // View-only card: shows FE-built reason naming Traveler 1, no button inside card
-    const viewOnlyCard = page.locator('.travel-plan-card', { hasText: /View only/i }).first()
-    await expect(viewOnlyCard).toBeVisible()
-    await expect(viewOnlyCard.getByText(/Traveler 1 \(78 yrs\)/i)).toBeVisible()
-    await expect(viewOnlyCard.getByRole('button', { name: /Choose|Buy/i })).toHaveCount(0)
+    // Left-out traveller renders as Not covered with no price on their row
+    const partialCard = page.locator('.travel-plan-card', { hasText: /TM CSL ASIAN 500K/i }).first()
+    await expect(partialCard.getByText(/Traveller 2 · Adult/i)).toBeVisible()
+    await expect(partialCard.getByText(/Not covered/i)).toBeVisible()
 
-    // View-only sorts last even under Lowest price
-    const allCards = page.locator('.travel-plan-card')
-    const lastCardText = await allCards.last().innerText()
-    expect(lastCardText).toMatch(/View only/i)
+    // Partial entry message appears beside the plans, not instead of them
+    await expect(
+      page.getByText(/Malayan Insurance will insure the other travellers only/i)
+    ).toBeVisible()
+    await expect(page.getByText(/Traveller 2 not covered by these plans/i)).toBeVisible()
+
+    // Every card keeps a working Choose button — view-only cards are gone
+    const chooseButtons = page.getByRole('button', { name: /Choose this plan/i })
+    await expect(chooseButtons).toHaveCount(3)
 
     // No horizontal overflow
     const overflow = await page.evaluate(
@@ -199,11 +195,14 @@ test.describe('Travel multi-traveller E2E matrix (T8.1 & T8.2)', () => {
     expect(overflow).toBe(false)
   })
 
-  test('Plans page: all-view-only banner appears when no plan is purchasable', async ({ page }) => {
+  test('Plans page: full-refusal entry explains an empty result instead of a generic message', async ({
+    page,
+  }) => {
     const internalPayload = mapIgwResponseToInternal({
       success: true,
       message: 'OK',
-      data: [malayanViewOnlyLead78Card] as never,
+      data: [],
+      uninsurable: [malayanFullRefusalUninsurableEntry] as never,
     })
 
     await page.route('**/api/travel-insurance/init-compare*', async (route) => {
@@ -224,14 +223,16 @@ test.describe('Travel multi-traveller E2E matrix (T8.1 & T8.2)', () => {
     await seedStoreAndGo(page, PLANS_URL, {
       partyType: 'individual',
       travellers: [
-        { id: 't-0', dateOfBirth: '1948-01-01', isLead: true },
+        { id: 't-0', dateOfBirth: '1946-01-01', isLead: true },
         { id: 't-1', dateOfBirth: '2018-02-20', isLead: false },
       ],
     })
 
-    await expect(
-      page.getByText(/None of these plans can insure every traveler/i)
-    ).toBeVisible({ timeout: 15000 })
+    await expect(page.getByText(/No plans are available for your trip/i)).toBeVisible({
+      timeout: 15000,
+    })
+    await expect(page.getByText(/Not insurable by Malayan Insurance/i)).toBeVisible()
+    await expect(page.getByText(/Affects Traveller 1/i)).toBeVisible()
   })
 
   test('Plans page: Family party shows total-only policy label', async ({ page }) => {

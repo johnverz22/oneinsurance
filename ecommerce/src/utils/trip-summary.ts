@@ -69,7 +69,7 @@ export const formatDays = (days: number) =>
 
 export const formatTravelers = (adults: number, children: number) => {
   const total = adults + children
-  return `${total} ${total === 1 ? 'traveler' : 'travelers'}`
+  return `${total} ${total === 1 ? 'traveller' : 'travellers'}`
 }
 
 export const formatPartyType = (partyType?: string) => {

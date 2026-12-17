@@ -247,7 +247,9 @@ export const IssueQuoteTravellerSchema = z.object({
 
 export const IssueQuoteDataSchema = z.object({
   id: z.string().optional(),
-  proposal_number: z.string(),
+  party_type: z.string().optional(),
+  proposal_number: z.string().nullable().optional(),
+  lead_proposal_number: z.string().nullable().optional(),
   status: z.string().optional(),
   policy_no: z.string().nullable().optional(),
   external_reference: z.string().nullable().optional(),

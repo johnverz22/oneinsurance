@@ -420,7 +420,8 @@ class Writer {
     this.y += contact.length * lh(FS.body)
   }
 
-  save(name: string) {
+  /** Stamps the footer (divider, disclaimer, support contacts, page numbers) onto every page. */
+  stampFooter() {
     const d = this.doc
     const total = d.getNumberOfPages()
     for (let i = 1; i <= total; i++) {
@@ -433,13 +434,14 @@ class Writer {
       this.font(FS.min, false, MUTED)
       d.text(lines, MARGIN, this.base(top + 1.5, FS.min))
       const fy = top + 1.5 + lines.length * lh(FS.min) + 0.8
-      const left = [SUPPORT_EMAIL, SUPPORT_PHONE, SUPPORT_WEB, `${this.refLabel}: ${this.refValue}`]
-        .filter(Boolean)
-        .join('  |  ')
-      d.text(left, MARGIN, this.base(fy, FS.min))
+      d.text([SUPPORT_EMAIL, SUPPORT_PHONE, SUPPORT_WEB].join('  |  '), MARGIN, this.base(fy, FS.min))
       d.text(`Page ${i} of ${total}`, MARGIN + W, this.base(fy, FS.min), { align: 'right' })
     }
-    d.save(name)
+  }
+
+  save(name: string) {
+    this.stampFooter()
+    this.doc.save(name)
   }
 }
 
@@ -480,7 +482,7 @@ export async function buildCoverageSummaryDoc(d: PolicyDocData): Promise<jsPDF> 
   w.band(d.planName, `${d.insurer}  \u00b7  Policy issued`, 'Policy premium', money(policyPremium), 'Includes taxes and fees', [
     { label: 'Route', value: d.route.replace(/ - /g, ' -> ') },
     { label: 'Travel dates', value: `${d.dates} (${d.duration})` },
-    { label: 'Travelers', value: travellersSummary },
+    { label: 'Travellers', value: travellersSummary },
   ])
   const policyFields: Field[] = [
     { label: 'Policy number', value: d.policyNo },
@@ -495,8 +497,8 @@ export async function buildCoverageSummaryDoc(d: PolicyDocData): Promise<jsPDF> 
 
   if (Array.isArray(d.travellers) && d.travellers.length > 0) {
     w.table(
-      'Covered travelers',
-      ['Traveler', 'eCOC'],
+      'Covered travellers',
+      ['Traveller', 'eCOC'],
       d.travellers.map((t) => ({
         label: `${t.name}${t.isLead ? ' (Lead)' : ''}`,
         value: t.certificateNumber ? `eCOC ${t.certificateNumber}` : '—',
@@ -508,6 +510,7 @@ export async function buildCoverageSummaryDoc(d: PolicyDocData): Promise<jsPDF> 
   w.note(
     'This summary is for easy reference only. It is not the official eCOC, which is delivered by email. The insurer’s official eCOC and policy wording govern your cover. Amounts are in Philippine pesos unless stated otherwise; conditions and exclusions apply.',
   )
+  w.stampFooter()
   return w.doc
 }
 
@@ -560,6 +563,7 @@ export async function buildReceiptDoc(d: PolicyDocData): Promise<jsPDF> {
 
   w.table('Charges', ['Description', 'Amount'], chargeRows)
   w.note('This acknowledgement records payment. It does not replace the insurer’s invoice or your eCOC.')
+  w.stampFooter()
   return w.doc
 }
 

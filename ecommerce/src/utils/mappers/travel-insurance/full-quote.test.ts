@@ -100,15 +100,19 @@ describe('full-quote mapper', () => {
     )
 
     expect(req.travellers).toHaveLength(2)
-    expect(req.travellers[0].is_principal_applicant).toBe(true)
-    expect(req.travellers[0].date_of_birth).toBe('1956-03-12')
-    expect(req.travellers[0].email).toBe('maria.santos@example.com')
-    expect(req.travellers[0].selected_addons).toEqual(['covid19'])
+    expect(req.travellers[0]).toMatchObject({
+      is_principal_applicant: true,
+      date_of_birth: '1956-03-12',
+      email: 'maria.santos@example.com',
+      selected_addons: ['covid19'],
+    })
 
-    expect(req.travellers[1].is_principal_applicant).toBe(false)
-    expect(req.travellers[1].date_of_birth).toBe('2018-02-20')
-    expect(req.travellers[1].email).toBeNull()
-    expect(req.travellers[1].selected_addons).toEqual([])
+    expect(req.travellers[1]).toMatchObject({
+      is_principal_applicant: false,
+      date_of_birth: '2018-02-20',
+      email: null,
+      selected_addons: [],
+    })
   })
 
   it('stores lead proposal number, group total, and GroupMembers from group response', () => {
@@ -129,5 +133,190 @@ describe('full-quote mapper', () => {
       { proposalNo: 'MIC-TMPHPC2-261210-000042', premium: '390.00', travellerIndex: 0 },
       { proposalNo: 'MIC-TMPHPC2-261210-000043', premium: '258.00', travellerIndex: 1 },
     ])
+  })
+
+  it('sends shortened left-out rows in compare order while keeping lead email when lead is left out (Step 18)', () => {
+    const partialCoverage: CoverageOptionFormData = {
+      carrierCode: 'MALAYAN',
+      selectedPlan: {
+        ...baseCoverageOption.selectedPlan!,
+        TravellerPremiums: [
+          {
+            index: 0,
+            is_lead: true,
+            age_group: 'adult',
+            age: 76,
+            age_band: null,
+            premium: null,
+            is_insurable: false,
+          },
+          {
+            index: 1,
+            is_lead: false,
+            age_group: 'adult',
+            age: 70,
+            age_band: { min_age: 68, max_age: 70 },
+            premium: '408.00',
+            is_insurable: true,
+          },
+          {
+            index: 2,
+            is_lead: false,
+            age_group: 'adult',
+            age: 30,
+            age_band: { min_age: 1, max_age: 64 },
+            premium: '408.00',
+            is_insurable: true,
+          },
+        ],
+      },
+    }
+
+    const travelDetails3: TravelInsuranceFormData = {
+      ...baseTravelDetails,
+      travellers: [
+        { id: '1', dateOfBirth: '1950-12-23', isLead: true },
+        { id: '2', dateOfBirth: '1956-03-12', isLead: false },
+        { id: '3', dateOfBirth: '1996-02-02', isLead: false },
+      ],
+    }
+
+    const travelersInfo3 = [
+      {
+        ...emptyTraveller(),
+        dateOfBirth: new Date(1950, 11, 23),
+        isPrincipalApplicant: true,
+        email: 'lead76@example.com',
+      },
+      baseTravelersInfo[0],
+      { ...baseTravelersInfo[1], dateOfBirth: new Date(1996, 1, 2) },
+    ]
+
+    const req = mapToIgwFullQuoteRequest(
+      {
+        travelDetails: travelDetails3,
+        coverageOption: partialCoverage,
+        travelersInfo: travelersInfo3,
+      },
+      'req-partial',
+      'AGT-0001'
+    )
+
+    expect(req.travellers).toHaveLength(3)
+    expect(req.travellers[0]).toEqual({
+      is_principal_applicant: true,
+      date_of_birth: '1950-12-23',
+      email: 'lead76@example.com',
+    })
+    expect((req.travellers[1] as { first_name: string }).first_name).toBe('Maria')
+    expect(req.travellers[1].is_principal_applicant).toBe(false)
+    expect((req.travellers[2] as { first_name: string }).first_name).toBe('Luis')
+    expect(req.travellers[2].is_principal_applicant).toBe(false)
+  })
+
+  it('excludes left-out travellers from PolicyCustomerList, PolicyRiskList, and counts for group and single responses (Step 18)', () => {
+    const partialCoverage: CoverageOptionFormData = {
+      carrierCode: 'MALAYAN',
+      selectedPlan: {
+        ...baseCoverageOption.selectedPlan!,
+        TravellerPremiums: [
+          { index: 0, is_lead: true, age_group: 'adult', age: 76, age_band: null, premium: null, is_insurable: false },
+          { index: 1, is_lead: false, age_group: 'adult', age: 70, age_band: { min_age: 68, max_age: 70 }, premium: '408.00', is_insurable: true },
+          { index: 2, is_lead: false, age_group: 'adult', age: 30, age_band: { min_age: 1, max_age: 64 }, premium: '408.00', is_insurable: true },
+        ],
+      },
+    }
+    const travelDetails3: TravelInsuranceFormData = {
+      ...baseTravelDetails,
+      travellers: [
+        { id: '1', dateOfBirth: '1950-12-23', isLead: true },
+        { id: '2', dateOfBirth: '1956-03-12', isLead: false },
+        { id: '3', dateOfBirth: '1996-02-02', isLead: false },
+      ],
+    }
+    const travelersInfo3 = [
+      { ...emptyTraveller(), dateOfBirth: new Date(1950, 11, 23), isPrincipalApplicant: true, email: 'lead76@example.com' },
+      { ...baseTravelersInfo[0], email: '' }, // covered lead omitted email -> falls back to original lead's email
+      { ...baseTravelersInfo[1], dateOfBirth: new Date(1996, 1, 2) },
+    ]
+
+    // Group answer (2 covered travellers: 70 and 30)
+    const groupPolicy = igwFullQuoteToPolicyData(
+      {
+        ...fullQuoteGroup201.data,
+        proposal_number: 'MIC-TMPHPC2-261210-000042',
+        premium: { amount: '816.00', currency: 'PHP' },
+        quotes: [
+          {
+            id: 'q-1',
+            proposal_number: 'MIC-TMPHPC2-261210-000042',
+            status: 'draft',
+            premium: { amount: '408.00', currency: 'PHP' },
+            travellers: [{ is_principal_applicant: true, first_name: 'Maria', last_name: 'Santos', date_of_birth: '1956-03-12' }],
+          },
+          {
+            id: 'q-2',
+            proposal_number: 'MIC-TMPHPC2-261210-000043',
+            status: 'draft',
+            premium: { amount: '408.00', currency: 'PHP' },
+            travellers: [{ is_principal_applicant: true, first_name: 'Luis', last_name: 'Santos', date_of_birth: '1996-02-02' }],
+          },
+        ],
+      },
+      { travelDetails: travelDetails3, coverageOption: partialCoverage, travelersInfo: travelersInfo3 }
+    )
+
+    expect(groupPolicy.NoOfTravellers).toBe(2)
+    expect(groupPolicy.NoOfAdults).toBe(2)
+    expect(groupPolicy.NoOfChildren).toBe(0)
+    expect(groupPolicy.PolicyCustomerList).toHaveLength(2)
+    expect(groupPolicy.PolicyCustomerList[0].FirstName).toBe('Maria')
+    expect(groupPolicy.PolicyCustomerList[0].IsPolicyHolder).toBe('Y')
+    expect(groupPolicy.PolicyCustomerList[0].Email).toBe('lead76@example.com')
+    expect(groupPolicy.PolicyLobList[0].PolicyRiskList).toHaveLength(2)
+    expect(groupPolicy.GroupMembers).toEqual([
+      { proposalNo: 'MIC-TMPHPC2-261210-000042', premium: '408.00', travellerIndex: 1 },
+      { proposalNo: 'MIC-TMPHPC2-261210-000043', premium: '408.00', travellerIndex: 2 },
+    ])
+
+    // Single-quote answer (1 covered traveller: 30)
+    const singleCoverage: CoverageOptionFormData = {
+      carrierCode: 'MALAYAN',
+      selectedPlan: {
+        ...baseCoverageOption.selectedPlan!,
+        TravellerPremiums: [
+          { index: 0, is_lead: true, age_group: 'adult', age: 76, age_band: null, premium: null, is_insurable: false },
+          { index: 1, is_lead: false, age_group: 'adult', age: 30, age_band: { min_age: 1, max_age: 64 }, premium: '408.00', is_insurable: true },
+        ],
+      },
+    }
+    const singlePolicy = igwFullQuoteToPolicyData(
+      {
+        id: 'single-1',
+        proposal_number: 'MIC-TMPHPC2-261210-000099',
+        party_type: 'individual',
+        status: 'draft',
+        insurer: { code: 'MIC', name: 'Malayan Insurance' },
+        product: { code: 'MIC-TRAVEL-MASTER', name: 'Travel Master' },
+        plan: { code: 'TMPHPC2', name: 'TM CSL ASIAN W/ COVID 500K' },
+        premium: { amount: '408.00', currency: 'PHP' },
+        trip: { traveler_count: 1, party_type: 'individual' },
+        travellers: [{ is_principal_applicant: true, first_name: 'Luis', last_name: 'Santos', date_of_birth: '1996-02-02' }],
+        expires_at: '2026-12-15T02:00:00.000000Z',
+      },
+      {
+        travelDetails: { ...baseTravelDetails, travellers: [travelDetails3.travellers[0], travelDetails3.travellers[2]] },
+        coverageOption: singleCoverage,
+        travelersInfo: [travelersInfo3[0], travelersInfo3[2]],
+      }
+    )
+
+    expect(singlePolicy.GroupMembers).toBeUndefined()
+    expect(singlePolicy.NoOfTravellers).toBe(1)
+    expect(singlePolicy.PolicyCustomerList).toHaveLength(1)
+    expect(singlePolicy.PolicyCustomerList[0].FirstName).toBe('Luis')
+    expect(singlePolicy.PolicyCustomerList[0].IsPolicyHolder).toBe('Y')
+    expect(singlePolicy.PolicyCustomerList[0].Email).toBe('lead76@example.com')
+    expect(singlePolicy.PolicyLobList[0].PolicyRiskList).toHaveLength(1)
   })
 })

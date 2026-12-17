@@ -5,7 +5,7 @@ import { ScrollableModal } from '@/components/ui/scrollable-modal'
 const SECTIONS: { title: string; body: React.ReactNode }[] = [
   {
     title: 'Online Booking Terms and Conditions',
-    body: 'You agree to provide accurate and complete information during the booking process. All bookings are subject to availability and confirmation. You are responsible for ensuring that all traveler information is correct before submission.',
+    body: 'You agree to provide accurate and complete information during the booking process. All bookings are subject to availability and confirmation. You are responsible for ensuring that all traveller information is correct before submission.',
   },
   {
     title: 'Conditions of Carriage',
@@ -54,7 +54,7 @@ const SECTIONS: { title: string; body: React.ReactNode }[] = [
   },
   {
     title: 'Third-Party Booking Authorization',
-    body: 'If you are booking for third parties and/or co-passengers, you attest that you have the authority to disclose and share their Personal Information to us and our service providers in accordance with our Data Privacy Policy. You confirm that you have obtained the necessary consent from all travelers to share their information for the purposes of processing their travel insurance.',
+    body: 'If you are booking for third parties and/or co-passengers, you attest that you have the authority to disclose and share their Personal Information to us and our service providers in accordance with our Data Privacy Policy. You confirm that you have obtained the necessary consent from all travellers to share their information for the purposes of processing their travel insurance.',
   },
   {
     title: 'Payment Terms',

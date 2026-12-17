@@ -26,6 +26,10 @@ export type ProposalLoadResult =
       message: string
       policyNo?: string
       paymentRef?: string
+      /** Resume state when handing off to /issuance. */
+      resumeState?: 'paid' | 'issue_in_progress' | 'paid_not_issued'
+      /** Optional SSE stream path when state is issue_in_progress. */
+      streamPath?: string
       /** Where the caller should send the user: policy page, issuance, or just show the notice. */
       next?: 'policy' | 'issuance' | 'notice'
     }
@@ -38,6 +42,8 @@ export type ProposalLoadResult =
 /** State-only resumption check — never touches the stores. */
 export type ProposalStateKind =
   | 'resumable'
+  | 'paid'
+  | 'issue_in_progress'
   | 'completed'
   | 'paid_not_issued'
   | 'expired'
@@ -52,6 +58,8 @@ export interface ProposalStateCheck {
   state: ProposalStateKind
   policyNo?: string
   paymentRef?: string
+  streamPath?: string
+  rawBody?: Raw
 }
 
 export const proposalCreatedAt = (data?: { ProposalDate?: string } | null) => {
@@ -258,7 +266,13 @@ const storedPaymentRef = (): string | undefined =>
   undefined
 
 const pickPolicyNo = (d: Raw | undefined | null): string | undefined =>
-  d?.policy_number ?? d?.quote?.policy_number ?? undefined
+  d?.policy_no ??
+  d?.policy_number ??
+  d?.quote?.policy_no ??
+  d?.quote?.policy_number ??
+  d?.quotes?.[0]?.policy_no ??
+  d?.quotes?.[0]?.policy_number ??
+  undefined
 
 /**
  * checkProposalState — the cheap half of the resumption check: classifies the
@@ -282,12 +296,19 @@ export async function checkProposalState(proposalNo: string): Promise<ProposalSt
   const state: string | undefined = body?.data?.state
   const paymentRef = pickPaymentRef(body?.data) ?? storedPaymentRef()
   const policyNo = pickPolicyNo(body?.data)
+  const streamPath =
+    typeof body?.data?.stream_path === 'string' ? body.data.stream_path : undefined
   const base = { paymentRef, policyNo }
 
   if (status === 503 || state === 'unavailable') return { state: 'unavailable', ...base }
   if (status === 410 || state === 'expired') return { state: 'expired', ...base }
-  if (status === 409 || state === 'completed' || state === 'paid_not_issued') {
-    return { state: state === 'paid_not_issued' ? 'paid_not_issued' : 'completed', ...base }
+  if (state === 'paid') return { state: 'paid', ...base }
+  if (state === 'issue_in_progress') {
+    return { state: 'issue_in_progress', ...(streamPath ? { streamPath } : {}), ...base }
+  }
+  if (state === 'paid_not_issued') return { state: 'paid_not_issued', ...base }
+  if (status === 409 || state === 'completed') {
+    return { state: 'completed', rawBody: body, ...base }
   }
   // With the resume-token switch on, a 404 is either an unknown proposal or a
   // missing/expired token — the caller must fall back to email verification.
@@ -297,54 +318,62 @@ export async function checkProposalState(proposalNo: string): Promise<ProposalSt
 }
 
 /**
- * recoverIssuedPolicy
+ * hydrateCompletedFromResume
  *
- * POST /api/travel-insurance/issue-quote is idempotent: for an already-issued
- * proposal the IGW returns the full policy payload (policy_no, certificate
- * numbers, quote echoes) instead of creating anything.  We piggyback on that
- * to recover the issued policy when the resumption check reports `completed`
- * or `paid_not_issued`.  `single_attempt` keeps this probe fast — a real
- * issuance retry flow lives on the issuance page, not here.
+ * Hydrates the quote and issued-policy stores directly from a `completed`
+ * resume response (`GET /api/v1/travel/full-quote/{proposalNo}`) without
+ * calling `POST /api/travel-insurance/issue-quote`.
  *
- * Returns the policy number on success (stores hydrated + issue state set),
- * otherwise null so the caller can fall back.
+ * Returns the policy number when present, otherwise null so the caller can
+ * fall back to a read-only notice.
  */
-export async function recoverIssuedPolicy(
-  proposalNo: string,
-  paymentRef?: string
-): Promise<string | null> {
-  try {
-    const res = await fetch('/api/travel-insurance/issue-quote', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        proposal_number: proposalNo,
-        payment: { reference: paymentRef || proposalNo },
-        single_attempt: true,
-      }),
-    })
-    const body: Raw = await res.json().catch(() => null)
-    const data: Raw | undefined = body?.data
-    if (!res.ok || !data?.policy_no) return null
+export function hydrateCompletedFromResume(
+  body: Raw | undefined | null,
+  proposalNo: string
+): string | null {
+  const data: Raw | undefined = body?.data
+  const policyNo = pickPolicyNo(data)
+  if (!data || !policyNo) return null
 
-    const pno = String(data.proposal_number || proposalNo)
-    if (!hydrateFromQuotePayload(data, pno)) {
-      // Policy exists but the payload couldn't be mapped — still give
-      // downstream pages the proposal number they key off.
-      useFullQuoteResponseStore.getState().setApiResponse({
-        success: true,
-        message: String(body?.message || ''),
-        data: { ProposalNo: pno },
-      } as unknown as FullQuoteResponse)
-    }
-    const store = useTravelInsuranceStore.getState()
-    store.setIssueQuoteResponse(body as unknown as IssueQuoteResponse)
-    store.setPolicyNo(String(data.policy_no))
-    store.setStep(7)
-    return String(data.policy_no)
-  } catch {
-    return null
+  const pno = String(data.proposal_number || data.lead_proposal_number || proposalNo)
+  if (!hydrateFromQuotePayload(data, pno)) {
+    // Policy exists but the payload couldn't be mapped — still give
+    // downstream pages the proposal number they key off.
+    useFullQuoteResponseStore.getState().setApiResponse({
+      success: true,
+      message: String(body?.message || ''),
+      data: { ProposalNo: pno },
+    } as unknown as FullQuoteResponse)
   }
+
+  const quote: Raw = data.quote && typeof data.quote === 'object' ? data.quote : {}
+  const rawQuotes: Raw[] | undefined = Array.isArray(data.quotes)
+    ? data.quotes
+    : Array.isArray(quote.quotes)
+      ? quote.quotes
+      : undefined
+  const normalizedQuotes = rawQuotes?.map((q) => ({
+    ...q,
+    policy_no: q.policy_no ?? q.policy_number,
+  }))
+
+  const issueData = {
+    ...quote,
+    ...data,
+    proposal_number: pno,
+    policy_no: policyNo,
+    ...(normalizedQuotes ? { quotes: normalizedQuotes } : {}),
+  }
+
+  const store = useTravelInsuranceStore.getState()
+  store.setIssueQuoteResponse({
+    success: true,
+    message: String(body?.message || ''),
+    data: issueData,
+  } as unknown as IssueQuoteResponse)
+  store.setPolicyNo(policyNo)
+  store.setStep(7)
+  return policyNo
 }
 
 /**
@@ -352,18 +381,19 @@ export async function recoverIssuedPolicy(
  *
  *  1. GET /api/travel-insurance/full-quote/{proposalNumber}
  *     → OI's resumption check (local transaction layer + IGW re-validation).
- *     → Handles: resumable | expired | completed | paid_not_issued |
- *       needs_verification (404) | invalid | unavailable
+ *     → Handles: resumable | paid | issue_in_progress | expired | completed |
+ *       paid_not_issued | needs_verification (404) | invalid | unavailable
  *  2. If resumable, the response's `data.quote` carries everything needed to
  *     refill the flow (insurer/product/plan, premium, trip, traveller names
  *     and birth dates, selected add-ons, expires_at).  With a valid resume
  *     token it also carries each traveller's contact details and a *masked*
  *     ID number; without one those fields stay empty ("Not provided").
- *  3. `completed`/`paid_not_issued` (409) are recovered through the idempotent
- *     issue-quote endpoint — see recoverIssuedPolicy.  `completed` resolves to
- *     `next: 'policy'` (policy already issued) and `paid_not_issued` to
- *     `next: 'issuance'` when recovery fails, so the caller can continue the
- *     post-payment journey instead of showing a dead end.
+ *  3. `paid` and `issue_in_progress` (202) and `paid_not_issued` (409) hand off
+ *     to `/issuance` with their `resumeState` so `/issuance` either calls
+ *     issue once (`paid`), waits via SSE/polling (`issue_in_progress`), or
+ *     shows the support-alerted warning (`paid_not_issued`).
+ *  4. `completed` (409) hydrates the policy store directly from `data` without
+ *     calling `issue-quote`, and resolves to `next: 'policy'`.
  *
  * The "unavailable" state (503) is never treated as an error — the FE should
  * offer a retry button, not a hard failure.
@@ -399,35 +429,62 @@ export async function loadProposalIntoStore(proposalNo: string): Promise<Proposa
     return { status: 'expired', message: checkBody?.message || EXPIRED_MESSAGE }
   }
 
-  // 409 → completed (paid & issued) or paid but not yet issued.
-  // Try to recover the issued policy first — issue-quote is idempotent and
-  // returns the full policy payload when one exists.
-  if (checkResponse.status === 409 || state === 'completed' || state === 'paid_not_issued') {
+  // 202 → paid (issue not called yet) or issue_in_progress (issuing in background)
+  if (state === 'paid' || state === 'issue_in_progress') {
     const paymentRef = pickPaymentRef(checkBody?.data) ?? storedPaymentRef()
-    const recovered = await recoverIssuedPolicy(proposalNo, paymentRef)
-    if (recovered) {
+    const streamPath =
+      typeof checkBody?.data?.stream_path === 'string' ? checkBody.data.stream_path : undefined
+    if (!hydrateFromQuotePayload(checkBody.data ?? {}, proposalNo)) {
+      useFullQuoteResponseStore.getState().setApiResponse({
+        success: true,
+        message: '',
+        data: { ProposalNo: proposalNo },
+      } as unknown as FullQuoteResponse)
+    }
+    return {
+      status: 'issued',
+      next: 'issuance',
+      resumeState: state,
+      paymentRef,
+      ...(streamPath ? { streamPath } : {}),
+      message:
+        checkBody?.message ||
+        (state === 'paid'
+          ? 'Payment received. Issuing your policy.'
+          : 'Your policy is being issued.'),
+    }
+  }
+
+  // 409 → paid_not_issued (genuine failure — support alerted, never call issue or offer payment)
+  if (state === 'paid_not_issued') {
+    const paymentRef = pickPaymentRef(checkBody?.data) ?? storedPaymentRef()
+    if (!hydrateFromQuotePayload(checkBody.data ?? {}, proposalNo)) {
+      useFullQuoteResponseStore.getState().setApiResponse({
+        success: true,
+        message: '',
+        data: { ProposalNo: proposalNo },
+      } as unknown as FullQuoteResponse)
+    }
+    return {
+      status: 'issued',
+      next: 'issuance',
+      resumeState: 'paid_not_issued',
+      paymentRef,
+      message:
+        checkBody?.message ||
+        'Payment received, but your policy could not be issued automatically. Our support team has been alerted.',
+    }
+  }
+
+  // 409 → completed (paid & issued) — hydrate directly from resume data without calling issue-quote
+  if (checkResponse.status === 409 || state === 'completed') {
+    const hydratedPolicyNo = hydrateCompletedFromResume(checkBody, proposalNo)
+    if (hydratedPolicyNo) {
       return {
         status: 'issued',
         next: 'policy',
-        policyNo: recovered,
+        policyNo: hydratedPolicyNo,
         message: checkBody?.message || 'This proposal has already been issued.',
-      }
-    }
-    if (state === 'paid_not_issued') {
-      // Payment is recorded server-side but no policy exists yet — hand off to
-      // the issuance page, which finishes the post-payment journey.
-      if (!hydrateFromQuotePayload(checkBody.data ?? {}, proposalNo)) {
-        useFullQuoteResponseStore.getState().setApiResponse({
-          success: true,
-          message: '',
-          data: { ProposalNo: proposalNo },
-        } as unknown as FullQuoteResponse)
-      }
-      return {
-        status: 'issued',
-        next: 'issuance',
-        paymentRef,
-        message: checkBody?.message || 'This proposal is already paid and is being issued.',
       }
     }
     const policyNo = pickPolicyNo(checkBody?.data)
@@ -449,7 +506,7 @@ export async function loadProposalIntoStore(proposalNo: string): Promise<Proposa
       status: 'needs_verification',
       message:
         checkBody?.message ||
-        'Verify your identity with a code sent to the main traveler’s email.',
+        'Verify your identity with a code sent to the main traveller’s email.',
     }
   }
   if (checkResponse.status === 422 || state === 'invalid') {
@@ -734,7 +791,8 @@ function extractCoveragesFromPayload(payload: Raw, quote: Raw): Raw[] {
  */
 function hydrateFromQuotePayload(payload: Raw, proposalNo: string): boolean {
   const quote: Raw = payload.quote ?? payload
-  const proposalNumber: string = payload.proposal_number || proposalNo
+  const proposalNumber: string =
+    payload.proposal_number || payload.lead_proposal_number || proposalNo
 
   const insurerName = insurerDisplayName(quote.insurer)
   const insurerCode = codeOf(quote.insurer)

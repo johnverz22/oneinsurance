@@ -18,21 +18,21 @@ describe('mapCompare422Errors', () => {
     )
   })
 
-  it('maps party_type and generic travelers errors to Check your travelers banner', () => {
+  it('maps party_type and generic travellers errors to Check your travellers banner', () => {
     const res = mapCompare422Errors({
-      party_type: ['A trip with one traveler is an Individual party.'],
+      party_type: ['A trip with one traveller is an Individual party.'],
     })
-    expect(res.banner).toBe('Check your travelers')
+    expect(res.banner).toBe('Check your travellers')
   })
 
-  it('maps lead error on travelers to travellers.lead', () => {
+  it('maps lead error on travellers to travellers.lead', () => {
     const res = mapCompare422Errors({
-      travellers: ['Exactly one traveler must be the lead.'],
+      travellers: ['Exactly one traveller must be the lead.'],
     })
     expect(res.fieldErrors['travellers.lead']).toBe(
-      'Exactly one traveler must be the lead.'
+      'Exactly one traveller must be the lead.'
     )
-    expect(res.banner).toBe('Exactly one traveler must be the lead.')
+    expect(res.banner).toBe('Exactly one traveller must be the lead.')
   })
 })
 
