@@ -171,6 +171,7 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
       try {
         const res = await fetch(`/api/travel-insurance/full-quote/${encodeURIComponent(proposalNo!)}`, {
           headers: { Accept: 'application/json' },
+          cache: 'no-store',
         })
         const body = await res.json()
         const state: string = body?.data?.state

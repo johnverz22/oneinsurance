@@ -430,17 +430,23 @@ export async function loadProposalIntoStore(proposalNo: string): Promise<Proposa
   }
 
   // 202 → paid (issue not called yet) or issue_in_progress (issuing in background)
+  //
+  // The backend 202 envelope is minimal: { proposal_number, state, resumable,
+  // payment_reference?, stream_path? }.  It never carries a quote/plan sub-object,
+  // so hydrateFromQuotePayload will always fail on it.  Just record the
+  // ProposalNo so downstream pages have a reference, and forward the real
+  // paymentRef (a DLT transaction ID) separately.  The issuance page uses
+  // paymentRef as the payment.reference sent to issue-quote; it must NOT fall
+  // back to the proposal number as a DLT reference.
   if (state === 'paid' || state === 'issue_in_progress') {
     const paymentRef = pickPaymentRef(checkBody?.data) ?? storedPaymentRef()
     const streamPath =
       typeof checkBody?.data?.stream_path === 'string' ? checkBody.data.stream_path : undefined
-    if (!hydrateFromQuotePayload(checkBody.data ?? {}, proposalNo)) {
-      useFullQuoteResponseStore.getState().setApiResponse({
-        success: true,
-        message: '',
-        data: { ProposalNo: proposalNo },
-      } as unknown as FullQuoteResponse)
-    }
+    useFullQuoteResponseStore.getState().setApiResponse({
+      success: true,
+      message: '',
+      data: { ProposalNo: proposalNo },
+    } as unknown as FullQuoteResponse)
     return {
       status: 'issued',
       next: 'issuance',
@@ -456,15 +462,14 @@ export async function loadProposalIntoStore(proposalNo: string): Promise<Proposa
   }
 
   // 409 → paid_not_issued (genuine failure — support alerted, never call issue or offer payment)
+  // Same minimal envelope as paid/issue_in_progress — no quote sub-object.
   if (state === 'paid_not_issued') {
     const paymentRef = pickPaymentRef(checkBody?.data) ?? storedPaymentRef()
-    if (!hydrateFromQuotePayload(checkBody.data ?? {}, proposalNo)) {
-      useFullQuoteResponseStore.getState().setApiResponse({
-        success: true,
-        message: '',
-        data: { ProposalNo: proposalNo },
-      } as unknown as FullQuoteResponse)
-    }
+    useFullQuoteResponseStore.getState().setApiResponse({
+      success: true,
+      message: '',
+      data: { ProposalNo: proposalNo },
+    } as unknown as FullQuoteResponse)
     return {
       status: 'issued',
       next: 'issuance',
