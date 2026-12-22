@@ -23,7 +23,6 @@ import { getInitials } from '@/lib/utils'
 export const ADMIN_NAV_ITEMS = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutGrid },
   { href: '/products', label: 'Products', icon: FileCheck2 },
-  { href: '/commissions', label: 'Commissions', icon: CreditCard },
   { href: '/agents', label: 'Agents', icon: Users },
   { href: '/payments', label: 'Payments', icon: Wallet },
   { href: '/transactions', label: 'Transactions', icon: TextSearch },

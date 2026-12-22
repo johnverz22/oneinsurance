@@ -37,36 +37,40 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  if (!body?.payment?.reference) {
-    return NextResponse.json(
-      { success: false, message: 'payment.reference is required' },
-      { status: 400 }
-    )
+  if (body?.payment !== undefined && body?.payment !== null) {
+    if (!body.payment.reference) {
+      return NextResponse.json(
+        { success: false, message: 'payment.reference is required when payment is provided' },
+        { status: 400 }
+      )
+    }
+
+    if (typeof body.payment.reference === 'string' && body.payment.reference.length > 100) {
+      return NextResponse.json(
+        { success: false, message: 'payment.reference must not exceed 100 characters' },
+        { status: 400 }
+      )
+    }
   }
 
-  if (typeof body.payment.reference === 'string' && body.payment.reference.length > 100) {
-    return NextResponse.json(
-      { success: false, message: 'payment.reference must not exceed 100 characters' },
-      { status: 400 }
-    )
-  }
-
-  // Build the payment object — only the fields the new contract accepts.
-  // payment.status is optional and unchecked upstream; session_id,
-  // coc_number, coc_status, coc_auth are no longer sent.
-  const payment: Record<string, string> = {
-    reference: body.payment.reference,
-  }
-  if (typeof body.payment.status === 'string' && body.payment.status) {
-    payment.status = body.payment.status
-  }
-  if (typeof body.payment.paid_at === 'string' && body.payment.paid_at) {
-    payment.paid_at = body.payment.paid_at
+  // Build the payment object when provided — QR Ph payments omit `payment`
+  // because OI uses the payment it confirmed itself.
+  let payment: Record<string, string> | undefined
+  if (body?.payment?.reference) {
+    payment = {
+      reference: body.payment.reference,
+    }
+    if (typeof body.payment.status === 'string' && body.payment.status) {
+      payment.status = body.payment.status
+    }
+    if (typeof body.payment.paid_at === 'string' && body.payment.paid_at) {
+      payment.paid_at = body.payment.paid_at
+    }
   }
 
   const requestBody = {
     proposal_number: body.proposal_number,
-    payment,
+    ...(payment ? { payment } : {}),
     ...(body.custom_field ? { custom_field: body.custom_field } : {}),
   }
 
@@ -136,7 +140,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json(data, { status })
       }
 
-      if (status >= 400) {
+      if (status >= 400 && data?.code !== 'payment_not_confirmed') {
         console.error('[issue-quote][SUPPORT-ALERT] issuance failed after payment —',
           JSON.stringify({ proposal_number: body.proposal_number, status, message }))
       }

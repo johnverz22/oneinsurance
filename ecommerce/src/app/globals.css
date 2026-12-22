@@ -63,6 +63,8 @@
   --warn-bg: #fff4e5;
   --warn-border: #f59e0b;
   --warn-text: #7c2d12;
+  /* Modal body horizontal padding on desktop (~1 inch at standard 96 dpi) */
+  --modal-body-padding: 96px;
 }
 
 .dark {

@@ -285,6 +285,15 @@ export const IssueQuoteDataSchema = z.object({
       currency: z.string().optional(),
     })
     .optional(),
+  payment: z
+    .object({
+      status: z.string().optional(),
+      reference: z.string().nullable().optional(),
+      amount: z.string().optional(),
+      paid_at: z.string().nullable().optional(),
+    })
+    .passthrough()
+    .optional(),
   trip: z
     .object({
       origin_country: z.string().optional(),
@@ -353,8 +362,8 @@ export interface FullQuoteRequest {
 
 export type IssueQuoteRequest = {
   proposal_number: string
-  payment: {
-    /** Merchant reference number from the payment provider. Required, max 100 chars. */
+  payment?: {
+    /** Merchant reference number from the payment provider. Required when payment is sent, max 100 chars. */
     reference: string
     /** Status returned by the payment provider. Optional — the API does not check it. */
     status?: string

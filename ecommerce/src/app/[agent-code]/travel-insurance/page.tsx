@@ -98,6 +98,13 @@ export default function TravelInsuranceLandingPage({ params }: PageProps) {
   const { 'agent-code': rawAgentCode } = use(params)
   const agentCode = resolveAgentCode(rawAgentCode)
   const [retrieveOpen, setRetrieveOpen] = useState(false)
+  const [showBackToTop, setShowBackToTop] = useState(false)
+
+  useEffect(() => {
+    const onScroll = () => setShowBackToTop(window.scrollY > 400)
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
 
   // FAQ Accordion State with Deep-linking support
   const [openFaqs, setOpenFaqs] = useState<Record<string, boolean>>({})
@@ -792,6 +799,19 @@ export default function TravelInsuranceLandingPage({ params }: PageProps) {
         onClose={() => setRetrieveOpen(false)}
         agentCode={agentCode}
       />
+
+      {/* Back to top */}
+      <button
+        type="button"
+        aria-label="Back to top"
+        onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+        className={cn(
+          'fixed bottom-6 right-6 z-50 inline-flex size-12 items-center justify-center rounded-full bg-[#006838] text-white shadow-lg transition-all duration-200 hover:bg-[#00552e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#006838]',
+          showBackToTop ? 'opacity-100 translate-y-0 pointer-events-auto' : 'opacity-0 translate-y-4 pointer-events-none'
+        )}
+      >
+        <ArrowUp className="size-5" aria-hidden="true" />
+      </button>
     </div>
   )
 }

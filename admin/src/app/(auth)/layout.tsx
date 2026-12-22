@@ -25,5 +25,8 @@ export default function AuthGroupLayout({
     }
   }, [hasHydrated, isAuthenticated, router])
 
+  // Don't render the login UI while redirecting to prevent flash
+  if (!hasHydrated || isAuthenticated) return null
+
   return <AuthLayout>{children}</AuthLayout>
 }

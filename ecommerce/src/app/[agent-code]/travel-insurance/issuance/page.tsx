@@ -32,6 +32,7 @@ import { formatAmount } from '@/utils/currency'
 import { getPrincipal } from '@/utils/traveller-form'
 import { cn } from '@/lib/utils'
 import { resolveAgentCode } from '@/lib/agent-code'
+import { resolveOiStreamUrl } from '@/lib/oi-stream'
 import { hydrateCompletedFromResume } from '@/utils/proposal-loader'
 
 type Stage = 'verifying' | 'issuing' | 'pending' | 'rejected' | 'unknown' | 'issueError' | 'groupProcessing' | 'issueUnconfirmed' | 'noPayment' | 'noSession'
@@ -92,10 +93,13 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
   const submitted = useTravelInsuranceStore((s) => s.paymentSubmitResponse)
   const issued = useTravelInsuranceStore((s) => s.issueQuoteResponse)
   const selectedPaymentBrand = useTravelInsuranceStore((s) => s.selectedPaymentBrand)
+  const qrphPayment = useTravelInsuranceStore((s) => s.qrphPayment)
   const proposalNo = apiData?.ProposalNo
 
   const returnTxn = searchParams.get('txn') || searchParams.get('reference_id')
   const returnStatus = searchParams.get('status') || (searchParams.get('reference_id') ? 'success' : null)
+  const sourceParam = searchParams.get('source')
+  const isQrph = sourceParam === 'qrph' || (!returnTxn && !!proposalNo && qrphPayment?.proposalNo === proposalNo)
   // `paid=1`: the resumption check already confirmed payment server-side
   // (paid_not_issued) — skip DLT sync and go straight to issuance.  There may
   // be no local merchant_transaction_id (external payment), so fall back to
@@ -205,13 +209,11 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
   // Falls back to pollResume on CLOSED onerror.
   // ---------------------------------------------------------------------------
   const openIssueStream = (streamPath: string, paidTxn: string) => {
-    // stream_path is an absolute path from the domain root e.g. /api/v1/travel/issue-quote/{id}/stream.
-    // NEXT_PUBLIC_BASE_URL includes /api/v1, so we extract only the origin to avoid doubling the prefix.
-    let oiOrigin = ''
-    try {
-      oiOrigin = new URL(process.env.NEXT_PUBLIC_BASE_URL ?? '').origin
-    } catch { /* fall through — oiOrigin stays '' and stream opens relative */ }
-    const url = /^https?:\/\//i.test(streamPath) ? streamPath : `${oiOrigin}${streamPath}`
+    const url = resolveOiStreamUrl(streamPath)
+    if (!url) {
+      void pollResume(paidTxn)
+      return
+    }
     let es: EventSource
     try {
       es = new EventSource(url)
@@ -281,15 +283,21 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
     try { sessionStorage.setItem(attemptKey, paidTxn) } catch { /* ignore */ }
 
     const state = useTravelInsuranceStore.getState()
+    const omitPayment = isQrph || !paidTxn || paidTxn === proposalNo
+    const paymentBrandLabel = isQrph ? 'QR Ph' : state.selectedPaymentBrand?.value
     const issueQuoteRequest = {
       proposal_number: proposalNo!,
-      payment: {
-        reference: paidTxn,
-        status: paymentStatus,
-      },
+      ...(omitPayment
+        ? {}
+        : {
+            payment: {
+              reference: paidTxn,
+              status: paymentStatus,
+            },
+          }),
       custom_field: {
         plan_name: plan?.CarrierPlanDesc?.trim() || apiData?.ProductName || apiData?.ProductCode || '',
-        ...(state.selectedPaymentBrand?.value ? { payment_brand: state.selectedPaymentBrand.value } : {}),
+        ...(paymentBrandLabel ? { payment_brand: paymentBrandLabel } : {}),
       },
     }
 
@@ -303,6 +311,20 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
       const status = err instanceof IssueQuoteError ? err.status : undefined
       const code = err instanceof IssueQuoteError ? err.code : undefined
       const streamPath = err instanceof IssueQuoteError ? err.streamPath : undefined
+
+      // payment_not_confirmed: QR Ph wasn't confirmed yet — nothing was sent to the insurer.
+      // Clear the attempt key and return to /payment so the stream can wait for `paid`.
+      if (code === 'payment_not_confirmed') {
+        try { sessionStorage.removeItem(attemptKey) } catch { /* ignore */ }
+        router.replace(`${base}/payment`)
+        return
+      }
+
+      // payment_underpaid: support is alerted, never retry or offer payment again.
+      if (code === 'payment_underpaid') {
+        setGroupProcessingReason('paid_not_issued')
+        return setStage('groupProcessing')
+      }
 
       // issue_unconfirmed: insurer didn't confirm — do not retry, do not pay again
       if (code === 'issue_unconfirmed') {
@@ -445,7 +467,7 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
   }, [plan, travelersInfo])
   const lgt = Number(apiData?.LGT) || 0
   const beforeVat = Number(apiData?.BeforeVatPremium) || 0
-  const paymentMethod = selectedPaymentBrand?.value || ''
+  const paymentMethod = selectedPaymentBrand?.value || (isQrph ? 'QR Ph' : '')
 
   // Payment date from submitted response timestamp
   const paymentDate = submitted?.data?.timestamp
@@ -472,7 +494,7 @@ function IssuanceContent({ agentCode }: { agentCode: string }) {
     planName,
     paymentDateStr,
     paymentMethod,
-    paymentRef: txn,
+    paymentRef: txn || (isQrph ? qrphPayment?.paymentId ?? null : null),
     addons: selectedAddons,
     lgt,
     basePremium: beforeVat || totalPremium - lgt,

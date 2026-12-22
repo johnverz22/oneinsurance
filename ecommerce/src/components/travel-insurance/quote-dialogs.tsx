@@ -21,7 +21,7 @@ export function DataSharingDialog({ open, onClose }: { open: boolean; onClose: (
       title="Data sharing agreement"
       titleId="data-sharing-title"
       descriptionId="data-sharing-intro"
-      maxWidth="max-w-7xl"
+      maxWidth="max-w-4xl"
       closeLabel="Close data sharing agreement"
     >
       <p id="data-sharing-intro" className="text-base leading-6">

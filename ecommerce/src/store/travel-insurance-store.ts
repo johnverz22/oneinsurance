@@ -33,6 +33,15 @@ export type ClientRequest = {
   errorMessage?: string
 }
 
+export type QrphPaymentRecord = {
+  proposalNo: string
+  paymentId: string
+  streamPath: string
+  amount: string
+  currency: string
+  expiresAt: string | null
+}
+
 export type TravelInsuranceStoreState = {
   step: number
   highestVisitedStep: number
@@ -45,6 +54,7 @@ export type TravelInsuranceStoreState = {
   isFormModified: boolean // Track if form has been modified since last search
   insurancePlans: TravelInsuranceApiResponse | null
   paymentSubmitResponse: PaymentSubmitResponse | null
+  qrphPayment: QrphPaymentRecord | null
   issueQuoteResponse: IssueQuoteResponse | null
   selectedPaymentBrand: PaymentBrand | null
   paymentBillingDetails?: PaymentSubmitRequest | null
@@ -68,6 +78,7 @@ export type TravelInsuranceStoreActions = {
   setFormModified: (modified: boolean) => void
   setInsurancePlans: (plans: TravelInsuranceApiResponse | null) => void
   setPaymentSubmitResponse: (response: PaymentSubmitResponse | null) => void
+  setQrphPayment: (payment: QrphPaymentRecord | null) => void
   incrementQuoteRefetchCount: () => void
   resetQuoteRefetchCount: () => void
   setIssueQuoteResponse: (response: IssueQuoteResponse | null) => void
@@ -153,6 +164,7 @@ const initialState = {
   isFormModified: false,
   insurancePlans: null,
   paymentSubmitResponse: null,
+  qrphPayment: null,
   issueQuoteResponse: null,
   selectedPaymentBrand: null,
   paymentBillingDetails: null,
@@ -317,6 +329,7 @@ export const useTravelInsuranceStore = create<TravelInsuranceStore>()(
           coverageOption: initialState.coverageOption,
           travelersInfo: [createEmptyPersonalInfo()],
           paymentSubmitResponse: initialState.paymentSubmitResponse,
+          qrphPayment: initialState.qrphPayment,
           clientRequest: initialState.clientRequest,
           insurancePlans: initialState.insurancePlans,
         })
@@ -333,6 +346,7 @@ export const useTravelInsuranceStore = create<TravelInsuranceStore>()(
       setInsurancePlans: (plans) => set({ insurancePlans: plans }),
       setPaymentSubmitResponse: (response) =>
         set({ paymentSubmitResponse: response }),
+      setQrphPayment: (payment) => set({ qrphPayment: payment }),
       incrementQuoteRefetchCount: () =>
         set((state) => ({ quoteRefetchCount: state.quoteRefetchCount + 1 })),
       resetQuoteRefetchCount: () => set({ quoteRefetchCount: 0 }),

@@ -24,6 +24,13 @@ interface BirthDateFieldProps {
   /** Extra classes for the trigger (e.g. `mt-0` when the field sits inside a row) */
   className?: string
   /**
+   * Latest selectable date (ISO yyyy-MM-dd). Dates after this are disabled.
+   * Defaults to yesterday. Use to enforce minimum-age rules — e.g. pass
+   * `departure - 18 years` for adult-only fields, or `today - 1 year` for
+   * fields that require the traveller to be at least 1 year old.
+   */
+  maxDate?: string
+  /**
    * Inline badge rendered inside the trigger, right-aligned after the date text
    * — visible on large screens only (lg+), e.g. the traveller "Adult · 24 yrs"
    * pill in TravellerList. Mirrors the days/+1yr badge inside TripDateRangeField.
@@ -51,8 +58,9 @@ function fmtDisplay(isoStr: string): string {
  *
  * - Custom DayPicker popover, consistent across all browsers (no native date input).
  * - Min date: 100 years before today.
- * - Max date: yesterday (must be born before today).
- * - Default calendar view: 25 years before today, so adults are immediately visible.
+ * - Max date: `maxDate` prop if provided, otherwise yesterday.
+ * - Default calendar view: lands on the maxDate month so the nearest valid
+ *   year is immediately visible (adults for single-traveller, ≥1 yr for multi).
  */
 export function BirthDateField({
   id = 'birth-date',
@@ -63,6 +71,7 @@ export function BirthDateField({
   required,
   disabled,
   className,
+  maxDate: maxDateProp,
   badge,
 }: BirthDateFieldProps) {
   const [open, setOpen] = useState(false)
@@ -70,10 +79,18 @@ export function BirthDateField({
   const yesterday = useMemo(() => subDays(new Date(), 1), [])
   const minDate = useMemo(() => addYears(new Date(), -100), [])
 
-  // Default month shown when no value is selected: 25 years ago
+  // Effective upper bound: caller-supplied maxDate, falling back to yesterday.
+  const maxDate = useMemo(() => {
+    if (!maxDateProp) return yesterday
+    const parsed = parseIso(maxDateProp)
+    return parsed && parsed < yesterday ? parsed : yesterday
+  }, [maxDateProp, yesterday])
+
+  // Default month shown when no value is selected: land on the maxDate month
+  // so the nearest allowed year is immediately in view.
   const defaultMonth = useMemo(
-    () => startOfMonth(addYears(new Date(), -25)),
-    []
+    () => startOfMonth(maxDate),
+    [maxDate]
   )
 
   const selected = parseIso(value)
@@ -143,8 +160,8 @@ export function BirthDateField({
             defaultMonth={selected ? startOfMonth(selected) : defaultMonth}
             {...tripCalendarProps}
             startMonth={startOfMonth(minDate)}
-            endMonth={startOfMonth(new Date())}
-            disabled={[{ before: minDate }, { after: yesterday }]}
+            endMonth={startOfMonth(maxDate)}
+            disabled={[{ before: minDate }, { after: maxDate }]}
             classNames={tripCalendarClassNames}
             components={tripCalendarComponents}
           />

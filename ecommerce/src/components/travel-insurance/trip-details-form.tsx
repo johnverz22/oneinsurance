@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect, useMemo, useSyncExternalStore, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
-import { addDays, parseISO } from 'date-fns'
+import { addDays, format, parseISO, subYears } from 'date-fns'
 import { ArrowRight, Info, Minus, Plus } from 'lucide-react'
 import { TripDateRangeField } from '@/components/travel-insurance/trip-date-range-field'
 import { BirthDateField } from '@/components/travel-insurance/birth-date-field'
@@ -1049,6 +1049,11 @@ function TripDetailsFormInner({
                     error={Boolean(fieldErrors['travellers.0.dateOfBirth'])}
                     describedBy={fieldErrors['travellers.0.dateOfBirth'] ? 'trip-birth-error' : undefined}
                     required
+                    maxDate={
+                      departure
+                        ? format(subYears(parseISO(departure), 18), 'yyyy-MM-dd')
+                        : format(subYears(new Date(), 18), 'yyyy-MM-dd')
+                    }
                   />
                   {fieldErrors['travellers.0.dateOfBirth'] ? (
                     <p id="trip-birth-error" className="mt-1 text-xs text-red-600 dark:text-red-400" role="alert">
@@ -1124,9 +1129,9 @@ function TripDetailsFormInner({
                 </p>
               )}
 
-              <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
-                {/* Left: checkbox + "Already started?" stacked */}
-                <div className="flex min-w-0 flex-col gap-1.5">
+              <div className="flex flex-col gap-4">
+                {/* Row 1: I agree checkbox */}
+                <div>
                   <label
                     className={cn(
                       'flex items-start gap-2.5 text-sm leading-snug cursor-pointer sm:items-center',
@@ -1157,12 +1162,16 @@ function TripDetailsFormInner({
                     </span>
                   </label>
                   {fieldErrors.agreedToTerms && (
-                    <p id="trip-terms-error" className="pl-6 text-xs text-red-600 dark:text-red-400" role="alert">
+                    <p id="trip-terms-error" className="pl-6 text-xs text-red-600 dark:text-red-400 mt-1" role="alert">
                       {fieldErrors.agreedToTerms}
                     </p>
                   )}
+                </div>
+
+                {/* Row 2: Already started? + Find plans button */}
+                <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
                   {variant !== 'modal' && (
-                    <p className="pl-6 text-xs text-[var(--text-sub)]">
+                    <p className="text-sm text-[var(--text-sub)]">
                       Already started?{' '}
                       <button
                         type="button"
@@ -1179,23 +1188,21 @@ function TripDetailsFormInner({
                       </button>
                     </p>
                   )}
+                  <button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className="btn-primary shrink-0 w-full sm:w-auto px-8 py-2.5 text-base font-semibold disabled:opacity-50"
+                  >
+                    <span>
+                      {isSubmitting
+                        ? 'Searching plans...'
+                        : variant === 'modal'
+                        ? 'Update search'
+                        : 'Find plans'}
+                    </span>
+                    {variant !== 'modal' && <ArrowRight className="size-4" aria-hidden="true" />}
+                  </button>
                 </div>
-
-                {/* Right: CTA */}
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="btn-primary shrink-0 w-full sm:w-auto px-8 py-2.5 text-base font-semibold disabled:opacity-50"
-                >
-                  <span>
-                    {isSubmitting
-                      ? 'Searching plans...'
-                      : variant === 'modal'
-                      ? 'Update search'
-                      : 'Find plans'}
-                  </span>
-                  {variant !== 'modal' && <ArrowRight className="size-4" aria-hidden="true" />}
-                </button>
               </div>
             </div>
           </form>

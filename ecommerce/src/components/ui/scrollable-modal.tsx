@@ -28,7 +28,7 @@
  *     eyebrow="Optional · label"       // optional small label above the title
  *     titleId="my-modal-title"         // forwarded to aria-labelledby
  *     descriptionId="my-modal-desc"    // forwarded to aria-describedby
- *     maxWidth="max-w-2xl"            // Tailwind max-width class, default "max-w-7xl"
+ *     maxWidth="max-w-2xl"            // Tailwind max-width class, default "max-w-4xl"
  *     closeLabel="Close My Modal"      // aria-label on the X button
  *   >
  *     {children}
@@ -50,7 +50,7 @@ export interface ScrollableModalProps {
   titleId?: string
   /** id applied to the scrollable body — use as aria-describedby on the caller if needed */
   descriptionId?: string
-  /** Tailwind max-width class. Defaults to max-w-7xl */
+  /** Tailwind max-width class. Defaults to max-w-4xl */
   maxWidth?: string
   /** aria-label on the close (X) button. Defaults to "Close" */
   closeLabel?: string
@@ -68,7 +68,7 @@ export function ScrollableModal({
   eyebrow,
   titleId,
   descriptionId,
-  maxWidth = 'max-w-7xl',
+  maxWidth = 'max-w-4xl',
   closeLabel = 'Close',
   children,
 }: ScrollableModalProps) {
@@ -128,7 +128,7 @@ export function ScrollableModal({
       </div>
 
       {/* ── Sticky header ──────────────────────────────────────────────────── */}
-      <div className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-[#dfe7df] bg-white px-4 py-3 dark:border-[#3d4140] dark:bg-[#1c1e1e] sm:px-8 sm:py-4">
+      <div className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-[#dfe7df] bg-white px-4 py-3 dark:border-[#3d4140] dark:bg-[#1c1e1e] sm:px-[var(--modal-body-padding)] sm:py-4">
         <div className="min-w-0">
           {eyebrow && (
             <p className="truncate text-xs font-bold uppercase tracking-wider text-[#006838] dark:text-[#d0e3c8]">
@@ -147,7 +147,7 @@ export function ScrollableModal({
           type="button"
           onClick={onClose}
           aria-label={closeLabel}
-          className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[#f1f2f0] hover:text-[var(--text-main)] focus-visible:outline-2 focus-visible:outline-[#006838] dark:hover:bg-[#303232] dark:hover:text-[var(--text-main)]"
+          className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[#f1f2f0] hover:text-[var(--text-main)] focus-visible:outline-2 focus-visible:outline-[#006838] dark:hover:bg-[#303232] dark:hover:text-[var(--text-main)] sm:-mr-[calc(var(--modal-body-padding)-1rem)]"
         >
           <X className="size-5" aria-hidden />
         </button>
@@ -156,11 +156,8 @@ export function ScrollableModal({
       {/* ── Scrollable body ─────────────────────────────────────────────────── */}
       <div
         id={descriptionId}
-        className="overflow-y-auto overscroll-contain px-4 pt-5 sm:px-8 sm:pt-6"
+        className="overflow-y-auto overscroll-contain px-4 pt-5 sm:px-[var(--modal-body-padding)] sm:pt-6"
         style={{
-          // Mobile: 92dvh − drag handle − header, with safe-area bottom padding
-          // Desktop (via JS media, but CSS handles it via min): 90dvh − header
-          // We add bottom padding via paddingBottom instead so safe-area is honoured.
           maxHeight: `calc(92dvh - ${HANDLE_H + HEADER_H}px)`,
           paddingBottom: `max(2.5rem, calc(1.5rem + env(safe-area-inset-bottom, 0px)))`,
         }}

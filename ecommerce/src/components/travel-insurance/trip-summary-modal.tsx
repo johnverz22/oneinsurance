@@ -84,76 +84,79 @@ export function TripSummaryModal({
         </div>
         <div className="px-4 pb-[max(2.5rem,calc(1.5rem+env(safe-area-inset-bottom,0px)))] pt-5 sm:p-0">
 
-        <section aria-label="Travel route" className="rounded-lg bg-[#f1f2f0] p-4 dark:bg-[#303232] sm:mt-6">
-          <ol className="m-0 list-none p-0">
-            {stops.map((stop, i) => {
-              const first = i === 0
-              const last = i === stops.length - 1
-              return (
-                <li key={`${stop.kind}-${i}`} className="relative flex gap-3 pb-4 last:pb-0">
-                  {!last && (
+          <section aria-label="Travel route" className="rounded-lg bg-[#f1f2f0] p-4 dark:bg-[#303232] sm:mt-6">
+            <ol className="m-0 list-none p-0">
+              {stops.map((stop, i) => {
+                const first = i === 0
+                const last = i === stops.length - 1
+                return (
+                  <li key={`${stop.kind}-${i}`} className="relative flex gap-3 pb-4 last:pb-0">
+                    {!last && (
+                      <span
+                        aria-hidden
+                        className="absolute top-5 left-[7px] h-[calc(100%-12px)] w-0.5 bg-[#c7d4c9] dark:bg-[#565c58]"
+                      />
+                    )}
                     <span
                       aria-hidden
-                      className="absolute top-5 left-[7px] h-[calc(100%-12px)] w-0.5 bg-[#c7d4c9] dark:bg-[#565c58]"
+                      className={cn(
+                        'relative mt-1 size-4 shrink-0 rounded-full border-2 border-[#006838] dark:border-[#d0e3c8]',
+                        first || last
+                          ? 'bg-[#006838] dark:bg-[#d0e3c8]'
+                          : 'bg-[#f1f2f0] dark:bg-[#303232]',
+                      )}
                     />
-                  )}
-                  <span
-                    aria-hidden
-                    className={cn(
-                      'relative mt-1 size-4 shrink-0 rounded-full border-2 border-[#006838] dark:border-[#d0e3c8]',
-                      first || last
-                        ? 'bg-[#006838] dark:bg-[#d0e3c8]'
-                        : 'bg-[#f1f2f0] dark:bg-[#303232]',
-                    )}
-                  />
-                  <div className="min-w-0">
-                    <p className="text-xs font-medium text-[var(--text-sub)] dark:text-[var(--text-sub)]">{stop.kind}</p>
-                    <p className="text-base font-semibold break-words">{stop.name}</p>
-                  </div>
-                </li>
-              )
-            })}
-          </ol>
-        </section>
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-[var(--text-sub)] dark:text-[var(--text-sub)]">{stop.kind}</p>
+                      <p className="text-base font-semibold break-words">{stop.name}</p>
+                    </div>
+                  </li>
+                )
+              })}
+            </ol>
+          </section>
 
-        <section
-          aria-label="Travel dates"
-          className="mt-4 flex items-center gap-3 rounded-lg border border-[#dfe7df] p-4 dark:border-[#3d4140]"
-        >
-          <CalendarDays className="size-5 shrink-0 text-[#006838] dark:text-[#d0e3c8]" aria-hidden />
-          <div className="min-w-0 flex-1">
-            <p className="text-xs font-medium text-[var(--text-sub)] dark:text-[var(--text-sub)]">Travel dates</p>
-            <p className="text-base font-semibold break-words">{dates}</p>
-          </div>
-          <span className="shrink-0 rounded-full bg-[#e2eddb] px-3 py-1 text-sm font-semibold text-[#006838] dark:bg-[#303232] dark:text-[#d0e3c8]">
-            {days}
-          </span>
-        </section>
-
-        <dl className="mt-4 grid grid-cols-1 gap-4 text-base min-[420px]:grid-cols-3">
-          {rows.map((row) => (
-            <div key={row.label} className="min-w-0">
-              <dt className="text-xs font-medium text-[var(--text-sub)] dark:text-[var(--text-sub)]">{row.label}</dt>
-              <dd className="mt-1 font-medium break-words">{row.value}</dd>
+          <section
+            aria-label="Travel dates"
+            className="mt-4 flex items-center gap-3 rounded-lg border border-[#dfe7df] p-4 dark:border-[#3d4140]"
+          >
+            <CalendarDays className="size-5 shrink-0 text-[#006838] dark:text-[#d0e3c8]" aria-hidden />
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-medium text-[var(--text-sub)] dark:text-[var(--text-sub)]">Travel dates</p>
+              <p className="text-base font-semibold break-words">{dates}</p>
             </div>
-          ))}
-        </dl>
+            <span className="shrink-0 rounded-full bg-[#e2eddb] px-3 py-1 text-sm font-semibold text-[#006838] dark:bg-[#303232] dark:text-[#d0e3c8]">
+              {days}
+            </span>
+          </section>
 
-        <button
-          type="button"
-          onClick={onContinue}
-          disabled={isSubmitting}
-          className="mt-7 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-md bg-[#006838] px-5 py-3 text-base font-semibold text-white hover:bg-[#00552e] active:bg-[#004525] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#006838] disabled:opacity-50"
-        >
-          Find plans →
-        </button>
-        <button
-          type="button"
-          onClick={onClose}
-          className="mt-3 inline-flex min-h-11 w-full items-center justify-center rounded-md border border-[#006838] px-4 py-2 text-sm font-semibold text-[#006838] hover:bg-[#f1f2f0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#006838] dark:border-[#707873] dark:text-[var(--text-main)] dark:hover:bg-[#303232]"
-        >
-          Back to my trip
-        </button>
+          <dl className="mt-4 grid grid-cols-1 gap-4 text-base min-[420px]:grid-cols-3">
+            {rows.map((row) => (
+              <div key={row.label} className="min-w-0">
+                <dt className="text-xs font-medium text-[var(--text-sub)] dark:text-[var(--text-sub)]">{row.label}</dt>
+                <dd className="mt-1 font-medium break-words">{row.value}</dd>
+              </div>
+            ))}
+          </dl>
+
+          <div className="mt-7 flex gap-3">
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex min-h-11 flex-1 items-center justify-center rounded-md border border-[#006838] px-4 py-2 text-sm font-semibold text-[#006838] hover:bg-[#f1f2f0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#006838] dark:border-[#707873] dark:text-[var(--text-main)] dark:hover:bg-[#303232]"
+            >
+              Back to my trip
+            </button>
+            <button
+              type="button"
+              onClick={onContinue}
+              disabled={isSubmitting}
+              className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-md bg-[#006838] px-5 py-3 text-base font-semibold text-white hover:bg-[#00552e] active:bg-[#004525] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#006838] disabled:opacity-50"
+            >
+              Find plans →
+            </button>
+          </div>
+
         </div>
       </div>
     </div>

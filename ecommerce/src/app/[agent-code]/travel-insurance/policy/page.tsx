@@ -228,7 +228,7 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
   const router = useRouter()
   const base = `/${agentCode}/travel-insurance`
   const apiData = useFullQuoteResponseStore((s) => s.apiResponse.data)
-  const { travelDetails, coverageOption, travelersInfo, issueQuoteResponse, paymentSubmitResponse, paymentBillingDetails, selectedPaymentBrand } =
+  const { travelDetails, coverageOption, travelersInfo, issueQuoteResponse, paymentSubmitResponse, paymentBillingDetails, selectedPaymentBrand, qrphPayment } =
     useTravelInsuranceStore()
   const plan = coverageOption.selectedPlan
   const issued = issueQuoteResponse?.data
@@ -471,13 +471,19 @@ function PolicyContent({ agentCode }: { agentCode: string }) {
   const policyNo = active.policyNo
   const proposalNumber = active.proposalNo
   // Shared across every policy in this purchase.
-  const paymentRef = paymentSubmitResponse?.data?.merchant_transaction_id || issued.external_reference || ''
+  const isQrphPurchase = !!qrphPayment && qrphPayment.proposalNo === (proposalNo || issued.proposal_number || issued.lead_proposal_number)
+  const paymentRef =
+    issued.payment?.reference ||
+    paymentSubmitResponse?.data?.merchant_transaction_id ||
+    issued.external_reference ||
+    (isQrphPurchase ? qrphPayment?.paymentId : '') ||
+    ''
   const quotesTotal = policies.reduce((sum, p) => sum + p.premium, 0)
   const total = isMulti
     ? quotesTotal || Number(issued.premium?.amount) || Number(apiData?.DuePremium) || 0
     : active.premium || Number(apiData?.DuePremium) || 0
-  const method = selectedPaymentBrand?.value || '—'
-  const paidAt = fmtPaidAt(issued.issued_at || paymentSubmitResponse?.data?.timestamp)
+  const method = selectedPaymentBrand?.value || (isQrphPurchase ? 'QR Ph' : '—')
+  const paidAt = fmtPaidAt(issued.payment?.paid_at || issued.issued_at || paymentSubmitResponse?.data?.timestamp)
   const dates = formatTripRange(departure, returning)
 
   // Single policy keeps the structured list from issued.travellers[]

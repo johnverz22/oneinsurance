@@ -3,7 +3,7 @@ import { CalendarDays, MapPin, Users } from 'lucide-react'
 const HIGHLIGHTS = [
   { icon: MapPin, label: 'Your destination' },
   { icon: CalendarDays, label: 'Your travel dates' },
-  { icon: Users, label: 'Who’s traveling' },
+  { icon: Users, label: 'Who\u2019s traveling' },
 ] as const
 
 /**
@@ -21,7 +21,7 @@ export function QuoteCoverPanel() {
     >
       <div aria-hidden="true" className="absolute inset-0">
         <div className="h-full bg-[url('/images/travel-insurance/quote-cover.webp')] bg-cover bg-[position:50%_30%] bg-no-repeat lg:sticky lg:top-0 lg:h-dvh">
-          <div className="size-full bg-gradient-to-b from-[#0a2618]/80 via-[#0a2618]/55 to-[#0a2618]/85" />
+          <div className="size-full bg-gradient-to-b from-[#0a2618]/70 via-[#0a2618]/30 to-[#0a2618]/60" />
         </div>
       </div>
 
@@ -31,7 +31,7 @@ export function QuoteCoverPanel() {
             Get a quote
           </h2>
           <p className="mt-2 hidden max-w-sm text-sm leading-relaxed text-white/95 sm:block">
-            Tell us where you’re going. Start your travel insurance journey with your trip details.
+            Tell us where you're going. Start your travel insurance journey with your trip details.
           </p>
 
           <ul className="mt-8 hidden space-y-4 lg:block" aria-label="What you will enter">

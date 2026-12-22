@@ -148,3 +148,49 @@ export type PaymentConfirmationResponse = {
   code: number
   timestamp: string
 }
+
+// ---------------------------------------------------------------------------
+// Travel Payments API — POST /api/v1/travel/payments (QR Ph)
+// ---------------------------------------------------------------------------
+export type TravelPaymentState =
+  | 'awaiting_payment'
+  | 'processing'
+  | 'paid'
+  | 'expired'
+  | 'rejected'
+  | 'needs_review'
+
+export type TravelPaymentAction = {
+  type: 'qr'
+  mime_type: string
+  base64: string
+}
+
+export type TravelPaymentData = {
+  payment_id: string
+  proposal_number: string
+  provider: 'xchange' | 'dlt'
+  method: string | null
+  state: TravelPaymentState
+  amount: string
+  currency: string
+  expires_at: string | null
+  action: TravelPaymentAction | null
+  stream_path: string
+}
+
+export type TravelPaymentResponse = {
+  success: boolean
+  code?: string
+  message: string
+  data?: TravelPaymentData
+}
+
+export type TravelPaymentStreamEvent = {
+  state: TravelPaymentState
+  payment_id: string
+  proposal_number: string
+  provider: 'xchange' | 'dlt'
+  expires_at: string | null
+  message: string
+}

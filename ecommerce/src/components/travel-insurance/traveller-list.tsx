@@ -1,5 +1,6 @@
 'use client'
 
+import { format, parseISO, subYears } from 'date-fns'
 import { Info, Plus, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { AgeGroup, PartyType, TravellerEntry } from '@/types/travel-insurance/travellers'
@@ -45,6 +46,12 @@ export function TravellerList({
   const minCount = minTravellers(partyType)
   const canRemove = travellers.length > minCount
   const canAdd = travellers.length < MAX_TRAVELLERS
+
+  // Latest allowed DOB for multi-traveller: the traveller must be at least
+  // 1 year old on the departure date.
+  const maxDobForMulti = departureIso
+    ? format(subYears(parseISO(departureIso), 1), 'yyyy-MM-dd')
+    : format(subYears(new Date(), 1), 'yyyy-MM-dd')
 
   return (
     <section aria-labelledby="traveller-list-label" className="mt-5">
@@ -123,6 +130,7 @@ export function TravellerList({
                       error={Boolean(dobError)}
                       describedBy={dobError ? dobErrorId : undefined}
                       className="mt-0"
+                      maxDate={maxDobForMulti}
                       badge={
                         traveller.dateOfBirth ? (
                           <span

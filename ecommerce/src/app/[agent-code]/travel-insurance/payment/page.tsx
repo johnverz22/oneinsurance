@@ -14,12 +14,15 @@ import axios from 'axios'
 import Image from 'next/image'
 import {
   AlertCircle,
+  AlertTriangle,
   CalendarDays,
   Check,
   ChevronDown,
+  Clock,
   CreditCard,
   Loader2,
   MapPin,
+  QrCode,
   ShieldCheck,
   Users,
   X,
@@ -30,7 +33,15 @@ import { usePaymentSubmit } from '@/app/data/mutations/payment'
 import { COUNTRIES } from '@/constants/countries'
 import { storePaymentBrand } from '@/utils/custom-fields-storage'
 import { mapToHostedCheckoutRequest, pesosToDltString, type BillingFormData } from '@/utils/payment-mappers'
-import type { PaymentBrand } from '@/types/payment'
+import type {
+  PaymentBrand,
+  TravelPaymentAction,
+  TravelPaymentResponse,
+  TravelPaymentState,
+  TravelPaymentStreamEvent,
+} from '@/types/payment'
+import { useTravelPaymentStream } from '@/hooks/use-travel-payment-stream'
+import { checkProposalState, hydrateCompletedFromResume, isProposalExpired, PROPOSAL_VALIDITY_HOURS } from '@/utils/proposal-loader'
 import { idFilesStore, useFullQuoteResponseStore, useTravelInsuranceStore } from '@/store/travel-insurance-store'
 import { selectCoveredCounts, selectCoveredTravellerViews } from '@/store/travel-selectors'
 import { sortByDisplayIndex } from '@/utils/travel/travellers'
@@ -43,7 +54,6 @@ import { formatAmount as money } from '@/utils/currency'
 import { getPrincipal } from '@/utils/traveller-form'
 import { toTitleCase } from '@/lib/utils'
 import { formatDays, formatTripRange, getTripDays, countryLabel } from '@/utils/trip-summary'
-import { isProposalExpired, PROPOSAL_VALIDITY_HOURS } from '@/utils/proposal-loader'
 import { resolveAgentCode } from '@/lib/agent-code'
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
@@ -188,11 +198,7 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
   )
   const total = counts.total
   const expired = isProposalExpired(apiData)
-  const paymentSubmitResponse = useTravelInsuranceStore((s) => s.paymentSubmitResponse)
-  const hasPaymentReference = Boolean(
-    paymentSubmitResponse?.data?.merchant_transaction_id ||
-      paymentSubmitResponse?.data?.payment_url,
-  )
+  const [redirectingDlt, setRedirectingDlt] = useState(false)
 
   const provider = COMPANIES.find((c) => c.carrierCode === coverageOption.carrierCode)
   const brand = CARRIER_BRAND_COLORS[coverageOption.carrierCode]
@@ -253,12 +259,24 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
     error: brandsError,
     refetch: refetchBrands,
   } = useGetPaymentBrands()
-  const brands = brandsResponse?.success ? brandsResponse.data : []
-  const selectedBrand = useTravelInsuranceStore((s) => s.selectedPaymentBrand)
+  const isQrphBrand = (b: PaymentBrand) =>
+    /qr[\s_-]*ph/i.test(b.value) ||
+    /qr[\s_-]*ph/i.test(b.code) ||
+    /qr[\s_-]*ph/i.test(b.image) ||
+    /\bqr\b/i.test(b.value)
+
+  const brands = useMemo(
+    () => (brandsResponse?.success ? brandsResponse.data : []).filter((b) => !isQrphBrand(b)),
+    [brandsResponse],
+  )
+  const storedBrand = useTravelInsuranceStore((s) => s.selectedPaymentBrand)
+  const selectedBrand = storedBrand && !isQrphBrand(storedBrand) ? storedBrand : null
+  const qrphPayment = useTravelInsuranceStore((s) => s.qrphPayment)
   const {
     setSelectedPaymentBrand,
     setPaymentBillingDetails,
     setPaymentSubmitResponse,
+    setQrphPayment,
   } = useTravelInsuranceStore.getState()
 
   const { mutateAsync: submitPayment } = usePaymentSubmit()
@@ -289,6 +307,23 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
   })
   const [useLeadAddress, setUseLeadAddress] = useState(true)
   const manualAddress = useRef<Partial<Payer> | null>(null)
+  const [activeSection, setActiveSection] = useState<'qrph' | 'other'>('qrph')
+  const [qrState, setQrState] = useState<'idle' | TravelPaymentState>('idle')
+  const [qrLoading, setQrLoading] = useState(false)
+  const [qrAction, setQrAction] = useState<TravelPaymentAction | null>(null)
+  const [qrAmount, setQrAmount] = useState<string | null>(null)
+  const [qrExpiresAt, setQrExpiresAt] = useState<string | null>(null)
+  const [qrStreamPath, setQrStreamPath] = useState<string | null>(null)
+  const [qrPaymentId, setQrPaymentId] = useState<string | null>(null)
+  const [qrMessage, setQrMessage] = useState<string | null>(null)
+  const [qrRemainingSec, setQrRemainingSec] = useState<number | null>(null)
+  const [qrUnavailable, setQrUnavailable] = useState(false)
+  const [qrNeedsAuth, setQrNeedsAuth] = useState(false)
+  const [qrQuoteExpired, setQrQuoteExpired] = useState(false)
+  const [switchConfirmOpen, setSwitchConfirmOpen] = useState(false)
+  const switchConfirmRef = useRef<HTMLDialogElement>(null)
+  const qrResumeChecked = useRef(false)
+
   const [attempted, setAttempted] = useState(false)
   const [processing, setProcessing] = useState(false)
   const [cancelOpen, setCancelOpen] = useState(false)
@@ -392,6 +427,197 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
   }
 
 
+  const forwardFromConflict = useCallback(async () => {
+    const check = await checkProposalState(proposalNo)
+    if (check.state === 'completed') {
+      const policyNo = hydrateCompletedFromResume(check.rawBody, proposalNo)
+      if (policyNo) {
+        router.replace(`/${agentCode}/travel-insurance/policy`)
+        return
+      }
+    }
+    if (
+      check.state === 'paid' ||
+      check.state === 'issue_in_progress' ||
+      check.state === 'paid_not_issued'
+    ) {
+      const qs = new URLSearchParams({ paid: '1', state: check.state })
+      if (check.paymentRef) qs.set('txn', check.paymentRef)
+      if (check.streamPath) qs.set('stream', check.streamPath)
+      router.replace(`/${agentCode}/travel-insurance/issuance?${qs.toString()}`)
+      return
+    }
+    router.replace(`/${agentCode}/travel-insurance/review?proposal=${encodeURIComponent(proposalNo)}`)
+  }, [proposalNo, router, agentCode])
+
+  const startQrphPayment = useCallback(async () => {
+    if (!proposalNo || expired || qrQuoteExpired || qrLoading) return
+    setQrLoading(true)
+    setNotice(null)
+    setQrNeedsAuth(false)
+    try {
+      const res = await fetch('/api/travel-insurance/payments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          proposal_number: proposalNo,
+          provider: 'xchange',
+          method: 'qrph',
+        }),
+        cache: 'no-store',
+      })
+      const body = (await res.json().catch(() => null)) as TravelPaymentResponse | null
+
+      if (res.ok && body?.data) {
+        const d = body.data
+        setQrphPayment({
+          proposalNo,
+          paymentId: d.payment_id,
+          streamPath: d.stream_path,
+          amount: d.amount,
+          currency: d.currency,
+          expiresAt: d.expires_at,
+        })
+        setQrPaymentId(d.payment_id)
+        setQrStreamPath(d.stream_path)
+        setQrAmount(d.amount)
+        setQrExpiresAt(d.expires_at)
+        setQrAction(d.action)
+        setQrMessage(body.message || null)
+
+        if (d.state === 'paid') {
+          setQrState('paid')
+          router.replace(`/${agentCode}/travel-insurance/issuance?paid=1&source=qrph`)
+          return
+        }
+        setQrState(d.state)
+        return
+      }
+
+      if (res.status === 404 || body?.code === 'not_found') {
+        setQrNeedsAuth(true)
+        setNotice({
+          kind: 'error',
+          text: 'Your quote session needs verification before paying with QR Ph. Please verify with a code sent to your email.',
+        })
+        return
+      }
+
+      if (res.status === 409) {
+        if (body?.code === 'request_in_progress') {
+          setNotice({ kind: 'info', text: body.message || 'Preparing your QR Ph code. Please try again in a moment.' })
+          return
+        }
+        await forwardFromConflict()
+        return
+      }
+
+      if (res.status === 410 || body?.code === 'expired') {
+        setQrQuoteExpired(true)
+        setNotice({
+          kind: 'error',
+          text: body?.message || 'This quotation has expired or is about to expire. Please start a new quote.',
+        })
+        return
+      }
+
+      if (res.status === 422 && (body?.code === 'provider_not_available' || body?.code === 'not_payable')) {
+        setQrUnavailable(true)
+        setActiveSection('other')
+        setNotice({
+          kind: 'info',
+          text: body?.message || 'QR Ph is currently unavailable for this quote. Please choose another payment method.',
+        })
+        return
+      }
+
+      setNotice({
+        kind: 'error',
+        text:
+          res.status === 429
+            ? 'Too many QR requests. Please wait a minute before trying again.'
+            : body?.message || 'We could not create a QR Ph code right now. Please try again.',
+      })
+    } catch {
+      setNotice({
+        kind: 'error',
+        text: 'We could not reach the payment service. Check your connection and try again.',
+      })
+    } finally {
+      setQrLoading(false)
+    }
+  }, [proposalNo, expired, qrQuoteExpired, qrLoading, setQrphPayment, router, agentCode, forwardFromConflict])
+
+  // If the customer already opened a QR Ph payment for this proposal and reloaded,
+  // re-fetch its current state and reopen the stream automatically.
+  useEffect(() => {
+    if (qrResumeChecked.current) return
+    qrResumeChecked.current = true
+    if (qrphPayment && qrphPayment.proposalNo === proposalNo && !expired && !returnTxn) {
+      void startQrphPayment()
+    }
+  }, [qrphPayment, proposalNo, expired, returnTxn, startQrphPayment])
+
+  // Live countdown to QR expiry
+  useEffect(() => {
+    if (!qrExpiresAt || qrState !== 'awaiting_payment') {
+      setQrRemainingSec(null)
+      return
+    }
+    const update = () => {
+      const diff = Math.max(0, Math.floor((new Date(qrExpiresAt).getTime() - Date.now()) / 1000))
+      setQrRemainingSec(Number.isFinite(diff) ? diff : null)
+    }
+    update()
+    const timer = window.setInterval(update, 1000)
+    return () => window.clearInterval(timer)
+  }, [qrExpiresAt, qrState])
+
+  useTravelPaymentStream({
+    streamPath: qrStreamPath,
+    enabled:
+      activeSection === 'qrph' &&
+      Boolean(qrStreamPath) &&
+      (qrState === 'awaiting_payment' || qrState === 'processing'),
+    onEvent: (ev: TravelPaymentStreamEvent) => {
+      if (ev.message) setQrMessage(ev.message)
+      if (ev.expires_at) setQrExpiresAt(ev.expires_at)
+      if (ev.state === 'paid') {
+        setQrState('paid')
+        router.replace(`/${agentCode}/travel-insurance/issuance?paid=1&source=qrph`)
+        return
+      }
+      if (ev.state === 'processing') {
+        setQrState('processing')
+        setQrAction(null)
+        return
+      }
+      if (ev.state === 'expired') {
+        setQrState('expired')
+        setQrAction(null)
+        return
+      }
+      if (ev.state === 'needs_review') {
+        setQrState('needs_review')
+        setQrAction(null)
+        return
+      }
+      setQrState(ev.state)
+    },
+    onStreamClosed: () => {
+      if (qrState === 'awaiting_payment' || qrState === 'processing') {
+        void startQrphPayment()
+      }
+    },
+  })
+
+  useEffect(() => {
+    const el = switchConfirmRef.current
+    if (!el) return
+    if (switchConfirmOpen && !el.open) el.showModal()
+    if (!switchConfirmOpen && el.open) el.close()
+  }, [switchConfirmOpen])
+
   useEffect(() => {
     const el = cancelRef.current
     if (!el) return
@@ -471,6 +697,7 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
         const url = result.data?.payment_url
         if (url) {
           setPaymentSubmitResponse(result)
+          setRedirectingDlt(true)
           window.location.assign(url)
           return
         }
@@ -490,6 +717,7 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
         return
       }
       setPaymentSubmitResponse(result)
+      setRedirectingDlt(true)
       window.location.assign(result.data.payment_url)
     } catch (err) {
       const res = (err as { response?: { status?: number; data?: { message?: string } } }).response
@@ -514,11 +742,34 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
     })
     .join(', ')
 
+  const formatCountdown = (sec: number) => {
+    const m = Math.floor(sec / 60)
+    const s = sec % 60
+    return `${m}:${String(s).padStart(2, '0')}`
+  }
+
+  const handleSelectSection = (next: 'qrph' | 'other') => {
+    if (next === activeSection) return
+    if (next === 'other' && (qrState === 'processing' || qrState === 'needs_review')) {
+      return
+    }
+    if (next === 'other' && qrState === 'awaiting_payment' && qrAction) {
+      setSwitchConfirmOpen(true)
+      return
+    }
+    if (next === 'qrph' && qrUnavailable) return
+    setActiveSection(next)
+    setNotice(null)
+  }
+
+  const qrLocked = qrState === 'processing' || qrState === 'needs_review'
+  const effectiveExpired = expired || qrQuoteExpired
+
   const payButton = (
     <button
       type="submit"
       form="travel-payment-form"
-      disabled={processing || expired || !txnId}
+      disabled={processing || effectiveExpired || !txnId || qrLocked}
       className="btn-primary inline-flex min-h-11 items-center justify-center gap-2 px-5 py-3 text-base font-semibold disabled:opacity-60"
     >
       {processing ? (
@@ -629,7 +880,18 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
                 : 'mt-6 rounded-md border border-[var(--field-border)] bg-[var(--subtle)] p-4 text-sm'
             }
           >
-            {notice.text}
+            <p>{notice.text}</p>
+            {qrNeedsAuth && (
+              <button
+                type="button"
+                onClick={() =>
+                  router.push(`/${agentCode}/travel-insurance/review?proposal=${encodeURIComponent(proposalNo)}`)
+                }
+                className="mt-2 font-semibold underline underline-offset-4"
+              >
+                Verify proposal to continue
+              </button>
+            )}
           </div>
         )}
 
@@ -691,55 +953,252 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
                 id="payment-method-title"
                 className="text-lg font-semibold text-[var(--primary)] sm:text-xl dark:text-[#d0e3c8]"
               >
-                Payment method
+                Payment method <span aria-hidden className="text-red-600">*</span>
               </h2>
               <p className="mt-1 text-base leading-6 text-[var(--text-muted)]">Select one payment option.</p>
-              <fieldset className="mt-4">
-                <legend className="sr-only">Select a payment method</legend>
-                {brandsLoading ? (
-                  <div className="travel-payment-brands" role="status" aria-label="Loading payment options">
-                    {Array.from({ length: 6 }, (_, i) => (
-                      <div key={i} className="h-[52px] animate-pulse rounded-lg bg-[var(--border)]" />
-                    ))}
-                  </div>
-                ) : brands.length === 0 ? (
-                  <div
-                    role="alert"
-                    className="rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-800/40 dark:bg-red-900/10 dark:text-red-300"
-                  >
-                    {brandsError
-                      ? 'We could not load the payment options.'
-                      : 'No payment options are available right now.'}{' '}
-                    <button type="button" onClick={() => refetchBrands()} className="font-semibold underline">
-                      Try again
+
+              <div className="mt-5 divide-y divide-[var(--border)] overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--card)]">
+                {/* ── Option 1: Pay via QRPh ── */}
+                {!qrUnavailable && (
+                  <div>
+                    <button
+                      type="button"
+                      aria-expanded={activeSection === 'qrph'}
+                      aria-controls="payment-qrph-panel"
+                      onClick={() => handleSelectSection('qrph')}
+                      className="flex min-h-12 w-full items-center justify-between gap-3 px-4 py-3.5 text-left sm:px-5"
+                    >
+                      <span className="flex items-center gap-2.5 text-base font-semibold text-[var(--primary)] dark:text-[#d0e3c8]">
+                        <QrCode className="size-5 shrink-0" aria-hidden />
+                        Pay via QRPh
+                      </span>
+                      <ChevronDown
+                        className={`size-5 shrink-0 text-[var(--primary)] transition-transform dark:text-[#d0e3c8] ${
+                          activeSection === 'qrph' ? 'rotate-180' : ''
+                        }`}
+                        aria-hidden
+                      />
                     </button>
-                  </div>
-                ) : (
-                  <div className="travel-payment-brands">
-                    {brands.map((b) => (
-                      <label key={b.code} className="travel-payment-brand">
-                        <input
-                          type="radio"
-                          name="payment_method"
-                          value={b.code}
-                          checked={selectedBrand?.code === b.code}
-                          onChange={() => selectBrand(b)}
-                          required
-                          className="sr-only"
-                        />
-                        <span title={b.value}>
-                          <Image src={b.image} alt={b.value} width={80} height={50} unoptimized />
-                          <span className="travel-payment-brand__check" aria-hidden>
-                            <Check className="size-3" strokeWidth={3} />
-                          </span>
-                        </span>
-                      </label>
-                    ))}
+
+                    {activeSection === 'qrph' && (
+                      <div id="payment-qrph-panel" className="border-t border-[var(--border)] px-4 pb-6 pt-5 sm:px-5">
+                        {qrLoading && !qrAction ? (
+                          <div className="flex flex-col items-center justify-center py-10 text-center" role="status">
+                            <Loader2 className="size-8 animate-spin text-[var(--primary)] dark:text-[#d0e3c8]" aria-hidden />
+                            <p className="mt-3 text-base font-medium">Generating your QR Ph code…</p>
+                            <p className="mt-1 text-sm text-[var(--text-muted)]">Please wait a moment.</p>
+                          </div>
+                        ) : qrState === 'processing' ? (
+                          <div
+                            role="status"
+                            className="flex flex-col items-center rounded-lg border border-[var(--field-border)] bg-[var(--subtle)] px-5 py-8 text-center"
+                          >
+                            <Loader2 className="size-8 animate-spin text-[var(--primary)] dark:text-[#d0e3c8]" aria-hidden />
+                            <p className="mt-3 text-lg font-semibold text-[var(--primary)] dark:text-[#d0e3c8]">
+                              Payment detected — confirming…
+                            </p>
+                            <p className="mt-1.5 max-w-md text-sm leading-6 text-[var(--text-sub)]">
+                              {qrMessage || 'A payment was seen and is being confirmed. Please keep this page open.'}
+                            </p>
+                          </div>
+                        ) : qrState === 'needs_review' ? (
+                          <div
+                            role="alert"
+                            className="rounded-lg border border-amber-200 bg-amber-50 p-5 text-sm dark:border-amber-700/40 dark:bg-amber-900/20"
+                          >
+                            <p className="font-semibold text-amber-900 dark:text-amber-300">
+                              Payment requires support review
+                            </p>
+                            <p className="mt-1.5 leading-6 text-amber-800 dark:text-amber-400">
+                              {qrMessage || 'Our support team has been alerted. Please do not make another payment.'}
+                            </p>
+                          </div>
+                        ) : qrState === 'expired' ? (
+                          <div className="rounded-lg border border-[var(--border)] bg-[var(--subtle)] p-5 text-center">
+                            <p className="text-base font-semibold">This QR Ph code has expired</p>
+                            <p className="mt-1.5 text-sm text-[var(--text-sub)]">
+                              Generate a fresh QR Ph code to complete your payment.
+                            </p>
+                            <button
+                              type="button"
+                              disabled={qrLoading || effectiveExpired}
+                              onClick={startQrphPayment}
+                              className="btn-primary mt-4 inline-flex min-h-11 items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold"
+                            >
+                              <QrCode className="size-4" aria-hidden />
+                              Generate new QR Ph code
+                            </button>
+                          </div>
+                        ) : qrState === 'awaiting_payment' && qrAction?.base64 ? (
+                          <div className="grid gap-6 md:grid-cols-[1fr_auto] md:items-start">
+                            <div className="space-y-4">
+                              <p className="text-base leading-7 text-[var(--text-sub)]">
+                                Scan the code with any e-wallet or banking app that supports QR Ph. Confirm the payment
+                                in your app, then return to this page. Once we confirm your payment, we&rsquo;ll take
+                                you to the policy issuance page.
+                              </p>
+
+                              {qrRemainingSec !== null && (
+                                <div
+                                  className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-semibold tabular-nums ${
+                                    qrRemainingSec <= 120
+                                      ? 'border-red-300 bg-red-50 text-red-800 dark:border-red-700/50 dark:bg-red-900/25 dark:text-red-300'
+                                      : 'border-[#006838]/30 bg-[#e2eddb] text-[#006838] dark:border-[#d0e3c8]/30 dark:bg-[#006838]/25 dark:text-[#d0e3c8]'
+                                  }`}
+                                >
+                                  <Clock className="size-4 shrink-0" aria-hidden />
+                                  <span>
+                                    {qrRemainingSec > 0
+                                      ? `Expires in ${formatCountdown(qrRemainingSec)}`
+                                      : 'Checking expiry…'}
+                                  </span>
+                                </div>
+                              )}
+
+                              <div
+                                role="status"
+                                className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 dark:border-amber-700/40 dark:bg-amber-900/20"
+                              >
+                                <AlertTriangle
+                                  className="mt-0.5 size-5 shrink-0 text-amber-600 dark:text-amber-400"
+                                  aria-hidden
+                                />
+                                <div className="text-sm leading-6">
+                                  <p className="font-semibold text-amber-900 dark:text-amber-300">
+                                    Keep this page open.
+                                  </p>
+                                  <p className="mt-0.5 text-amber-800 dark:text-amber-400">
+                                    Do not refresh or close it until your QR Ph payment is confirmed. Confirmation can
+                                    take up to a minute after you pay.
+                                  </p>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-col items-center">
+                              <div className="rounded-xl border border-[var(--border)] bg-white p-2 shadow-xs">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={`data:${qrAction.mime_type || 'image/png'};base64,${qrAction.base64}`}
+                                  alt={`QR Ph payment code for proposal ${proposalNo}`}
+                                  width={240}
+                                  height={240}
+                                  className="size-56 object-contain sm:size-60"
+                                />
+                              </div>
+
+                              <div className="mt-3 text-center text-sm">
+                                {qrPaymentId && (
+                                  <p className="text-[var(--text-sub)]">
+                                    Ref:{' '}
+                                    <span className="break-all font-mono font-semibold text-[var(--text-main)]">
+                                      {qrPaymentId}
+                                    </span>
+                                  </p>
+                                )}
+                                {qrAmount && (
+                                  <p className="mt-1 text-base text-[var(--text-sub)]">
+                                    Due:{' '}
+                                    <span className="font-semibold text-[var(--text-main)]">
+                                      PHP {money(Number(qrAmount))}
+                                    </span>
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="space-y-4">
+                            <p className="text-base leading-7 text-[var(--text-sub)]">
+                              Scan or save a QR Ph code to pay with GCash, Maya, or any participating Philippine bank
+                              or e-wallet app.
+                            </p>
+                            <button
+                              type="button"
+                              disabled={qrLoading || effectiveExpired}
+                              onClick={startQrphPayment}
+                              className="btn-primary inline-flex min-h-11 items-center justify-center gap-2 px-5 py-3 text-base font-semibold"
+                            >
+                              <QrCode className="size-5" aria-hidden />
+                              Generate QR Ph code
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
-              </fieldset>
 
-              <section className="travel-payment-fields" aria-labelledby="payer-details-title">
+                {/* ── Option 2: Other payment methods (DLT) ── */}
+                <div>
+                  <button
+                    type="button"
+                    aria-expanded={activeSection === 'other'}
+                    aria-controls="payment-other-panel"
+                    disabled={qrLocked}
+                    onClick={() => handleSelectSection('other')}
+                    className="flex min-h-12 w-full items-center justify-between gap-3 px-4 py-3.5 text-left disabled:opacity-60 sm:px-5"
+                  >
+                    <span className="flex items-center gap-2.5 text-base font-semibold text-[var(--primary)] dark:text-[#d0e3c8]">
+                      <CreditCard className="size-5 shrink-0" aria-hidden />
+                      Other payment methods
+                    </span>
+                    <ChevronDown
+                      className={`size-5 shrink-0 text-[var(--primary)] transition-transform dark:text-[#d0e3c8] ${
+                        activeSection === 'other' ? 'rotate-180' : ''
+                      }`}
+                      aria-hidden
+                    />
+                  </button>
+
+                  {activeSection === 'other' && (
+                    <div id="payment-other-panel" className="border-t border-[var(--border)] px-4 pb-6 pt-5 sm:px-5">
+                      <fieldset>
+                        <legend className="sr-only">Select a payment method</legend>
+                        {brandsLoading ? (
+                          <div className="travel-payment-brands" role="status" aria-label="Loading payment options">
+                            {Array.from({ length: 6 }, (_, i) => (
+                              <div key={i} className="h-[52px] animate-pulse rounded-lg bg-[var(--border)]" />
+                            ))}
+                          </div>
+                        ) : brands.length === 0 ? (
+                          <div
+                            role="alert"
+                            className="rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-800/40 dark:bg-red-900/10 dark:text-red-300"
+                          >
+                            {brandsError
+                              ? 'We could not load the payment options.'
+                              : 'No payment options are available right now.'}{' '}
+                            <button type="button" onClick={() => refetchBrands()} className="font-semibold underline">
+                              Try again
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="travel-payment-brands">
+                            {brands.map((b) => (
+                              <label key={b.code} className="travel-payment-brand">
+                                <input
+                                  type="radio"
+                                  name="payment_method"
+                                  value={b.code}
+                                  checked={selectedBrand?.code === b.code}
+                                  onChange={() => selectBrand(b)}
+                                  required
+                                  className="sr-only"
+                                />
+                                <span title={b.value}>
+                                  <Image src={b.image} alt={b.value} width={80} height={50} unoptimized />
+                                  <span className="travel-payment-brand__check" aria-hidden>
+                                    <Check className="size-3" strokeWidth={3} />
+                                  </span>
+                                </span>
+                              </label>
+                            ))}
+                          </div>
+                        )}
+                      </fieldset>
+
+                      <section className="travel-payment-fields" aria-labelledby="payer-details-title">
                 <h3
                   id="payer-details-title"
                   className="text-lg font-semibold text-[var(--primary)] dark:text-[#d0e3c8]"
@@ -944,6 +1403,10 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
                   </Field>
                 </div>
               </section>
+                    </div>
+                  )}
+                </div>
+              </div>
             </section>
           </div>
 
@@ -969,7 +1432,7 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
             />
 
             <div className="no-print">
-              {hasPaymentReference ? (
+              {redirectingDlt ? (
                 <button
                   type="button"
                   disabled
@@ -978,7 +1441,7 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
                   <Loader2 className="size-5 animate-spin" aria-hidden />
                   Redirecting to payment…
                 </button>
-              ) : expired ? (
+              ) : effectiveExpired ? (
                 <button
                   type="button"
                   onClick={startNewQuote}
@@ -986,6 +1449,38 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
                 >
                   Start a new quote
                 </button>
+              ) : activeSection === 'qrph' ? (
+                <>
+                  {(qrState === 'idle' || qrState === 'expired') && !qrUnavailable && (
+                    <button
+                      type="button"
+                      disabled={qrLoading || effectiveExpired}
+                      onClick={startQrphPayment}
+                      className="btn-primary mt-6 inline-flex min-h-11 w-full items-center justify-center gap-2 px-5 py-3 text-base font-semibold disabled:opacity-60"
+                    >
+                      {qrLoading ? (
+                        <Loader2 className="size-5 animate-spin" aria-hidden />
+                      ) : (
+                        <QrCode className="size-5" aria-hidden />
+                      )}
+                      {qrLoading
+                        ? 'Generating QR…'
+                        : qrState === 'expired'
+                          ? 'Generate new QR Ph'
+                          : 'Pay with QR Ph'}
+                    </button>
+                  )}
+                  <button
+                    ref={cancelTrigger}
+                    type="button"
+                    disabled={qrLocked}
+                    onClick={() => setCancelOpen(true)}
+                    aria-haspopup="dialog"
+                    className="review-outline-btn mt-3 w-full disabled:opacity-60"
+                  >
+                    Cancel
+                  </button>
+                </>
               ) : (
                 <>
                   <div className="mt-6 flex [&>button]:w-full">{payButton}</div>
@@ -1005,7 +1500,7 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
         </form>
       </div>
 
-      {!expired && !hasPaymentReference && (
+      {!effectiveExpired && !redirectingDlt && activeSection === 'other' && (
         <div className="travel-payment-mobile-bar sm:hidden no-print" role="region" aria-label="Payment total and action">
           <div className="min-w-0">
             <p className="text-sm font-semibold text-[var(--text-main)]">PHP {money(totalPremium)}</p>
@@ -1014,6 +1509,54 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
           {payButton}
         </div>
       )}
+
+      <dialog
+        ref={switchConfirmRef}
+        aria-labelledby="switch-payment-title"
+        aria-describedby="switch-payment-description"
+        className="travel-plan-dialog w-full max-w-lg rounded-xl p-6 sm:p-8"
+        onClick={(e) => e.target === switchConfirmRef.current && setSwitchConfirmOpen(false)}
+        onClose={() => setSwitchConfirmOpen(false)}
+      >
+        <div className="flex items-start justify-between gap-4">
+          <h2 id="switch-payment-title" className="text-xl font-semibold">
+            Switch payment method?
+          </h2>
+          <button
+            type="button"
+            onClick={() => setSwitchConfirmOpen(false)}
+            aria-label="Close dialog"
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-md hover:bg-[var(--subtle)] focus-visible:outline-2 focus-visible:outline-[var(--primary)]"
+          >
+            <X className="size-5" aria-hidden />
+          </button>
+        </div>
+        <p id="switch-payment-description" className="mt-4 text-sm leading-7 text-[var(--text-sub)]">
+          Please confirm you have <strong>not</strong> paid the QR Ph code. A QR code that has already been shown
+          cannot be cancelled, and paying both methods will result in a duplicate charge.
+        </p>
+        <div className="mt-6 flex flex-wrap gap-3">
+          <button
+            type="button"
+            autoFocus
+            onClick={() => setSwitchConfirmOpen(false)}
+            className="btn-primary inline-flex min-h-11 items-center justify-center px-5 py-2.5 text-sm font-semibold"
+          >
+            Stay on QR Ph
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSwitchConfirmOpen(false)
+              setActiveSection('other')
+              setNotice(null)
+            }}
+            className="review-outline-btn"
+          >
+            I haven&rsquo;t paid — switch method
+          </button>
+        </div>
+      </dialog>
 
       <dialog
         ref={cancelRef}
