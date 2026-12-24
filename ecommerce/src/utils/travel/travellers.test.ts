@@ -4,6 +4,7 @@ import {
   countAdultsChildren,
   createEmptyTraveller,
   ensureLead,
+  isChildOnlyTrip,
   MAX_TRAVELLERS,
   minTravellers,
   normalizeTravellerOrder,
@@ -87,7 +88,7 @@ describe('traveller rules', () => {
       DEP,
       TODAY
     )
-    expect(childOnly['travellers.adult']).toBeTruthy()
+    expect(childOnly).toEqual({})
 
     const badDobsAndCount = validateTravellerSet(
       [makeTraveller('1', '', false)],
@@ -150,5 +151,16 @@ describe('traveller rules', () => {
     ]
     const partialViews = toTravellerViews(partialOrdered, DEP)
     expect(partialViews.map((v) => v.displayIndex)).toEqual([2, 1])
+  })
+})
+
+describe('isChildOnlyTrip', () => {
+  it('is true only when every traveller is under 18 on departure', () => {
+    expect(isChildOnlyTrip([], DEP)).toBe(false)
+    expect(isChildOnlyTrip([makeTraveller('1', '2018-02-20')], DEP)).toBe(true)
+    // Turns 18 the day after departure, then on departure day
+    expect(isChildOnlyTrip([makeTraveller('1', '2008-12-21')], DEP)).toBe(true)
+    expect(isChildOnlyTrip([makeTraveller('1', '2008-12-20')], DEP)).toBe(false)
+    expect(isChildOnlyTrip([makeTraveller('1', '2018-02-20'), makeTraveller('2', '')], DEP)).toBe(false)
   })
 })

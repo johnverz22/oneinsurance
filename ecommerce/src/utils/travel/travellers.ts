@@ -82,6 +82,15 @@ export interface EnsureLeadResult {
   reassignedToIndex: number | null
 }
 
+/** True when every traveller is a child (under 18) on the departure date. */
+export function isChildOnlyTrip(
+  travellers: readonly Pick<TravellerEntry, 'dateOfBirth'>[],
+  departureIso: string
+): boolean {
+  if (travellers.length === 0) return false
+  return travellers.every((t) => deriveAgeGroup(t.dateOfBirth, departureIso) === 'child')
+}
+
 /**
  * Ensure exactly one lead exists, and if `departureIso` is valid and the
  * current lead is not an adult (>= 18 on departure), auto-reassign to the
@@ -241,7 +250,10 @@ export function validateTravellerSet(
     }
   })
 
-  if (hasDeparture) {
+  // Child-only trips are allowed: a separate adult policy holder is collected on /quote.
+  const childOnly = isChildOnlyTrip(travellers, departureIso)
+
+  if (hasDeparture && !childOnly) {
     const hasAdult = travellers.some(
       (t) => deriveAgeGroup(t.dateOfBirth, departureIso) === 'adult'
     )
@@ -256,6 +268,7 @@ export function validateTravellerSet(
     errors['travellers.lead'] = 'Exactly one traveller must be the lead.'
   } else if (
     hasDeparture &&
+    !childOnly &&
     !errors['travellers.adult'] &&
     deriveAgeGroup(leads[0].dateOfBirth, departureIso) !== 'adult'
   ) {

@@ -5,7 +5,7 @@ import { Info, Plus, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { AgeGroup, PartyType, TravellerEntry } from '@/types/travel-insurance/travellers'
 import { ageOn, deriveAgeGroup } from '@/utils/travel/age'
-import { MAX_TRAVELLERS, minTravellers } from '@/utils/travel/travellers'
+import { MAX_TRAVELLERS, isChildOnlyTrip, minTravellers } from '@/utils/travel/travellers'
 import { BirthDateField } from '@/components/travel-insurance/birth-date-field'
 
 interface TravellerListProps {
@@ -46,6 +46,8 @@ export function TravellerList({
   const minCount = minTravellers(partyType)
   const canRemove = travellers.length > minCount
   const canAdd = travellers.length < MAX_TRAVELLERS
+  // With no adult on the trip, any child can be the lead.
+  const childOnly = isChildOnlyTrip(travellers, departureIso)
 
   // Latest allowed DOB for multi-traveller: the traveller must be at least
   // 1 year old on the departure date.
@@ -71,7 +73,7 @@ export function TravellerList({
           const displayNo = traveller.displayIndex ?? idx + 1
           const age = ageOn(traveller.dateOfBirth, departureIso)
           const derivedGroup: AgeGroup = deriveAgeGroup(traveller.dateOfBirth, departureIso) ?? 'adult'
-          const canBeLead = derivedGroup === 'adult'
+          const canBeLead = childOnly || derivedGroup === 'adult'
           const dobError = fieldErrors[`travellers.${idx}.dateOfBirth`]
           const ageGroupError = fieldErrors[`travellers.${idx}.ageGroup`]
           const isViewOnly = viewOnlyIds.has(traveller.id)

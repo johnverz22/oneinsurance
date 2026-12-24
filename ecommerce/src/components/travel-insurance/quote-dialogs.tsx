@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { format } from 'date-fns'
 import { Loader2 } from 'lucide-react'
-import { PH_ID_TYPES, PersonalInfoFormData } from '@/types/travel-insurance/travel-insurance-request'
+import { PH_ID_TYPES, PersonalInfoFormData, PolicyHolderFormData } from '@/types/travel-insurance/travel-insurance-request'
 import type { TravellerView } from '@/types/travel-insurance/travellers'
 import { getCityNameByCityCode, getProvinceNameByProvCode } from '@/utils/address-util'
 import { titleCase } from '@/utils/trip-summary'
@@ -102,6 +102,8 @@ interface ReviewDialogProps {
   planName: string
   addons: string[]
   travellerViews?: readonly TravellerView[]
+  /** Set on child-only trips. */
+  policyHolder?: PolicyHolderFormData | null
 }
 
 const Row = ({ label, value, wide }: { label: string; value?: string | null; wide?: boolean }) => (
@@ -203,6 +205,7 @@ export function ReviewDialog({
   planName,
   addons,
   travellerViews,
+  policyHolder,
 }: ReviewDialogProps) {
   // Prevent backdrop-click dismissal while a submission is in flight
   const handleClose = () => !submitting && onClose()
@@ -231,6 +234,35 @@ export function ReviewDialog({
             <Row label="Plan type" value={trip.planType} />
           </dl>
         </section>
+
+        {policyHolder && (
+          <section aria-labelledby="review-holder-title" className="border-t border-[#dfe7df] pt-6 dark:border-[#3d4140]">
+            <h3 id="review-holder-title" className={sectionTitle}>Policy holder</h3>
+            <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
+              <Row
+                label="Full name"
+                value={[policyHolder.firstName, policyHolder.middleName, policyHolder.lastName, policyHolder.suffix !== 'No Suffix' ? policyHolder.suffix : ''].filter(Boolean).join(' ')}
+              />
+              <Row label="Relationship" value={policyHolder.relationship} />
+              <Row label="Date of birth" value={policyHolder.dateOfBirth ? format(policyHolder.dateOfBirth, 'MMM d, yyyy') : ''} />
+              <Row label="Email" value={policyHolder.email} />
+              <Row label="Mobile" value={policyHolder.mobileNumber ? `+63 ${policyHolder.mobileNumber}` : ''} />
+              <Row label="ID" value={`${PH_ID_TYPES[policyHolder.idType]} · ${policyHolder.idNumber}`} />
+              <Row
+                label="Address"
+                wide
+                value={[
+                  policyHolder.address.line1,
+                  policyHolder.address.line2,
+                  titleCase(getCityNameByCityCode(policyHolder.address.city) ?? ''),
+                  titleCase(getProvinceNameByProvCode(policyHolder.address.province) ?? ''),
+                  policyHolder.address.zipCode,
+                ].filter(Boolean).join(', ')}
+              />
+              <Row label="Front of ID" value={policyHolder.idFrontUploaded ? 'Uploaded' : ''} />
+            </dl>
+          </section>
+        )}
 
         <section aria-labelledby="review-kyc-title" className="border-t border-[#dfe7df] pt-6 dark:border-[#3d4140]">
           <h3 id="review-kyc-title" className={sectionTitle}>Traveller KYC details</h3>
@@ -274,8 +306,12 @@ export function ReviewDialog({
                     <Row label="ID type" value={PH_ID_TYPES[t.idType]} />
                     <Row label="ID number" value={t.idNumber} />
                     <Row label="Address" value={address} wide />
-                    <Row label="Front of ID" value={t.idFrontUploaded ? 'Uploaded' : ''} />
-                    <Row label="Back of ID" value={t.idBackUploaded ? 'Uploaded' : 'Not provided (optional)'} />
+                    {!policyHolder && (
+                      <>
+                        <Row label="Front of ID" value={t.idFrontUploaded ? 'Uploaded' : ''} />
+                        <Row label="Back of ID" value={t.idBackUploaded ? 'Uploaded' : 'Not provided (optional)'} />
+                      </>
+                    )}
                     <Row label="Fully vaccinated against COVID-19" value={t.isCovidVaccinated ? 'Yes' : 'No'} />
                     <Row label="Data sharing agreement" value={t.is_data_sharing_consent ? 'Agreed' : 'Not agreed'} />
                     {t.hasBeneficiary && (

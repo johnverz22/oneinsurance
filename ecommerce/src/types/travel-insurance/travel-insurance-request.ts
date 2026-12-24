@@ -6,7 +6,7 @@ import {
   TravelInsuranceDataSchema,
 } from '../plan'
 import { deriveAgeGroup, parseLocalIsoDate, toLocalIsoDate } from '@/utils/travel/age'
-import { MAX_TRAVELLERS } from '@/utils/travel/travellers'
+import { isChildOnlyTrip, MAX_TRAVELLERS } from '@/utils/travel/travellers'
 
 export const TravelCoverageAreaEnum = z.enum([
   'APAC',
@@ -110,7 +110,7 @@ export const travelInsuranceSchema = z
       })
     }
 
-    if (departureIso) {
+    if (departureIso && !isChildOnlyTrip(data.travellers, departureIso)) {
       const hasAdult = data.travellers.some(
         (t) => deriveAgeGroup(t.dateOfBirth, departureIso) === 'adult'
       )
@@ -401,6 +401,59 @@ export const personalInfoSchema = z
       }
     }
   })
+
+export const POLICY_HOLDER_RELATIONSHIPS = [
+  'Parent',
+  'Guardian',
+  'Grandparent',
+  'Sibling',
+  'Aunt/Uncle',
+  'Other',
+] as const
+
+/** Adult who buys cover for a child-only trip. Not a traveller, not insured. */
+export const policyHolderSchema = z
+  .object({
+    relationship: z.string().min(1, 'Relationship is required'),
+    firstName: z.string().min(1, 'First name is required'),
+    middleName: z.string().nullable().optional(),
+    lastName: z.string().min(1, 'Last name is required'),
+    suffix: SuffixEnum.optional(),
+    dateOfBirth: z.date({ message: 'Date of birth is required' }),
+    gender: z.enum(['M', 'F'], { message: 'Gender is required' }),
+    idType: PhilippineIdType,
+    idNumber: z.string().min(1, 'ID number is required'),
+    idNumberMasked: z.boolean().optional(),
+    idFrontUploaded: z.boolean(),
+    idBackUploaded: z.boolean(),
+    email: z.string().email('Enter a valid email'),
+    mobileNumber: z.string().regex(/^9\d{9}$/, {
+      message: 'Mobile number must start with 9 and be 10 digits long',
+    }),
+    address: z.object({
+      city: z.string().min(1, 'City is required'),
+      province: z.string().min(1, 'Province is required'),
+      zipCode: z.string().min(1, 'ZIP code is required'),
+      line1: z
+        .string()
+        .min(1, 'Address Line 1 is required')
+        .max(40, 'Address Line 1 must not exceed 40 characters'),
+      line2: z.string().max(40, 'Address Line 2 must not exceed 40 characters').optional(),
+    }),
+    is_data_sharing_consent: z.boolean().refine((v) => v === true, { message: 'Required *' }),
+  })
+  .superRefine((data, ctx) => {
+    const result = formatValidators[data.idType]?.safeParse(data.idNumber)
+    if (data.idNumber && result && !result.success) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['idNumber'],
+        message: result.error.issues[0]?.message ?? `Invalid format for ${data.idType}`,
+      })
+    }
+  })
+
+export type PolicyHolderFormData = z.infer<typeof policyHolderSchema>
 
 export const reviewDataSchema = z.object({
   marketingConsent: z.boolean(),

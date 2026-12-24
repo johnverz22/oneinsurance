@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { fullQuoteGroup201 } from '../../../../tests/fixtures/travel'
-import { emptyTraveller } from '@/utils/traveller-form'
+import { emptyPolicyHolder, emptyTraveller } from '@/utils/traveller-form'
 import type {
   CoverageOptionFormData,
   TravelInsuranceFormData,
@@ -318,5 +318,65 @@ describe('full-quote mapper', () => {
     expect(singlePolicy.PolicyCustomerList[0].IsPolicyHolder).toBe('Y')
     expect(singlePolicy.PolicyCustomerList[0].Email).toBe('lead76@example.com')
     expect(singlePolicy.PolicyLobList[0].PolicyRiskList).toHaveLength(1)
+  })
+})
+
+describe('child-only trips', () => {
+  const travelDetails: TravelInsuranceFormData = {
+    ...baseTravelDetails,
+    travellers: [{ id: '2', dateOfBirth: '2018-02-20', isLead: true }],
+  }
+  const state = {
+    travelDetails,
+    coverageOption: baseCoverageOption,
+    travelersInfo: [{ ...baseTravelersInfo[1], dateOfBirth: new Date(2018, 1, 20) }],
+  }
+  const policyHolder = {
+    ...emptyPolicyHolder(),
+    relationship: 'Parent',
+    firstName: 'Ana',
+    lastName: 'Santos',
+    gender: 'F' as const,
+    dateOfBirth: new Date(1990, 4, 5),
+    idNumber: 'P7654321A',
+    email: 'ana@example.com',
+    mobileNumber: '9179876543',
+  }
+
+  it('sends the holder beside the travellers, never inside them', () => {
+    const request = mapToIgwFullQuoteRequest({ ...state, policyHolder }, 'req-1', 'AGENT')
+    expect(request.travellers).toHaveLength(1)
+    expect(request.policyholder).toMatchObject({
+      relationship: 'Parent',
+      first_name: 'Ana',
+      middle_name: null,
+      suffix: null,
+      date_of_birth: '1990-05-05',
+      gender: 'female',
+      mobile: '9179876543',
+    })
+  })
+
+  it('omits policyholder when there is none', () => {
+    expect(mapToIgwFullQuoteRequest(state, 'req-1', 'AGENT')).not.toHaveProperty('policyholder')
+  })
+
+  it('lists the holder first in PolicyCustomerList and marks no traveller as holder', () => {
+    const policy = igwFullQuoteToPolicyData(
+      {
+        id: 'q1',
+        proposal_number: 'MIC-TMPHPC2-261224-000001',
+        status: 'draft',
+        insurer: { code: 'MIC', name: 'Malayan Insurance' },
+        product: { code: 'MIC-TRAVEL-MASTER', name: 'Travel Master' },
+        plan: { code: 'TMPHPC2', name: 'TM CSL' },
+        premium: { amount: '408.00', currency: 'PHP' },
+        expires_at: '2026-12-31T00:00:00Z',
+      },
+      { ...state, policyHolder }
+    )
+    expect(policy.PolicyCustomerList.map((c) => c.IsPolicyHolder)).toEqual(['Y', 'N'])
+    expect(policy.PolicyCustomerList[0].FirstName).toBe('Ana')
+    expect(policy.PolicyLobList[0].PolicyRiskList).toHaveLength(1)
   })
 })

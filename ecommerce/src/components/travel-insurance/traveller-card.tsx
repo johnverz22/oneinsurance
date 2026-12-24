@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { format, subYears } from 'date-fns'
+import { format } from 'date-fns'
 import { AlertCircle, CheckCircle2, ChevronDown, Info } from 'lucide-react'
 import { idFilesStore } from '@/store/travel-insurance-store'
 import {
@@ -13,7 +13,6 @@ import type { AgeGroup } from '@/types/travel-insurance/travellers'
 import type { InsuranceBenefit } from '@/types/plan'
 import { formatBenefitLimit } from '@/utils/travel-benefits'
 import { formatFreeTextMoney } from '@/utils/fx'
-import { parseLocalIsoDate } from '@/utils/travel/age'
 import { formatPHPAmount } from '@/utils/currency'
 import { provinces } from '@/constants/phil-prov'
 import { citiesMunicipalities } from '@/constants/phil-city-mun'
@@ -68,19 +67,14 @@ interface TravellerCardProps {
    * Parent form should disable the submit button while any scan is in-flight.
    */
   onScanningChange?: (scanning: boolean) => void
-  /**
-   * When true (total travellers === 1), the DOB must be an adult age (≥ 18 on
-   * departure). Used to show a proactive warning and restrict the date input max.
-   */
-  isSingleTraveller?: boolean
-  /** Departure date as YYYY-MM-DD — required for child-DOB max calculation. */
-  departureIso?: string
+  /** Child-only trip: the policy holder's ID is collected instead of the travellers'. */
+  isChildOnlyTrip?: boolean
   /** Whether this traveller is the effective Lead for the quote (defaults to index === 0). */
   isLead?: boolean
 }
 
 /* ── Small helpers ── */
-function SectionHeading({ children }: { children: React.ReactNode }) {
+export function SectionHeading({ children }: { children: React.ReactNode }) {
   return (
     <div className="mb-4 flex items-center gap-3">
       <p className="min-w-0 text-xs leading-5 font-semibold uppercase tracking-wider text-[var(--primary)] dark:text-[#d0e3c8]">
@@ -107,8 +101,7 @@ export function TravellerCard({
   addonGroups = [],
   onEditTravellers,
   onScanningChange,
-  isSingleTraveller = false,
-  departureIso,
+  isChildOnlyTrip = false,
   isLead: isLeadProp,
 }: TravellerCardProps) {
   const prefix = `traveller-${index}`
@@ -301,6 +294,7 @@ export function TravellerCard({
           {/* ──────────────────── Section 1: ID ──────────────────── */}
           <SectionHeading>1 &middot; ID</SectionHeading>
 
+          {!isChildOnlyTrip && (
           <IdUpload
             label={`ID images for traveller ${displayNumber}`}
             required={rules.requiresIdFront}
@@ -311,6 +305,7 @@ export function TravellerCard({
             onOcrResult={applyOcr}
             onScanningChange={onScanningChange}
           />
+          )}
           {showErrors && err('idFrontUploaded') && (
             <p
               role="alert"
@@ -383,52 +378,28 @@ export function TravellerCard({
               </div>
               <div className="col-span-2 sm:col-span-1">
                 {lbl('dateOfBirth', 'Date of birth')}
-                {(() => {
-                  // Max adult DOB = departure date minus 18 years.
-                  const departureParsed = departureIso ? parseLocalIsoDate(departureIso) : null
-                  const maxAdultDob = departureParsed ? format(subYears(departureParsed, 18), 'yyyy-MM-dd') : undefined
-                  const isChildDob = isSingleTraveller && ageGroup === 'child'
-                  return (
-                    <>
-                      <input
-                        {...field('dateOfBirth')}
-                        type="date"
-                        readOnly
-                        aria-readonly="true"
-                        max={isSingleTraveller ? maxAdultDob : undefined}
-                        aria-describedby={`${prefix}-dateOfBirth-hint${err('dateOfBirth') ? ` ${prefix}-dateOfBirth-error` : ''}`}
-                        value={toInput(data.dateOfBirth)}
-                        className={`ui-form-field mt-1.5 block min-h-11 w-full cursor-not-allowed bg-[var(--subtle)] text-base text-[var(--text-sub)] sm:text-sm${err('dateOfBirth') || isChildDob ? ' border-red-600 outline-red-600' : ''}`}
-                      />
-                      <p id={`${prefix}-dateOfBirth-hint`} className="mt-1 text-xs leading-5">
-                        {onEditTravellers ? (
-                          isChildDob ? (
-                            <span className="text-red-700 dark:text-red-300">
-                              A solo traveller must be 18 or older.{' '}
-                              <button
-                                type="button"
-                                onClick={onEditTravellers}
-                                className="font-semibold underline underline-offset-4 hover:no-underline"
-                              >
-                                Edit travellers
-                              </button>
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={onEditTravellers}
-                              className="font-semibold text-[var(--primary)] underline underline-offset-4 hover:no-underline dark:text-[#d0e3c8]"
-                            >
-                              Edit
-                            </button>
-                          )
-                        ) : (
-                          <span className="text-[var(--text-muted)]">From your search</span>
-                        )}
-                      </p>
-                    </>
-                  )
-                })()}
+                <input
+                  {...field('dateOfBirth')}
+                  type="date"
+                  readOnly
+                  aria-readonly="true"
+                  aria-describedby={`${prefix}-dateOfBirth-hint${err('dateOfBirth') ? ` ${prefix}-dateOfBirth-error` : ''}`}
+                  value={toInput(data.dateOfBirth)}
+                  className={`ui-form-field mt-1.5 block min-h-11 w-full cursor-not-allowed bg-[var(--subtle)] text-base text-[var(--text-sub)] sm:text-sm${err('dateOfBirth') ? ' border-red-600 outline-red-600' : ''}`}
+                />
+                <p id={`${prefix}-dateOfBirth-hint`} className="mt-1 text-xs leading-5">
+                  {onEditTravellers ? (
+                    <button
+                      type="button"
+                      onClick={onEditTravellers}
+                      className="font-semibold text-[var(--primary)] underline underline-offset-4 hover:no-underline dark:text-[#d0e3c8]"
+                    >
+                      Edit
+                    </button>
+                  ) : (
+                    <span className="text-[var(--text-muted)]">From your search</span>
+                  )}
+                </p>
                 {errText('dateOfBirth')}
               </div>
             </div>

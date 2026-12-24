@@ -1,5 +1,7 @@
 'use client'
 
+import { isChildOnlyTrip } from '@/utils/travel/travellers'
+import { toLocalIsoDate } from '@/utils/travel/age'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import Image from 'next/image'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
@@ -38,7 +40,7 @@ import type { AgeGroup } from '@/types/travel-insurance/travellers'
 import { InsurerLogo } from '@/components/travel-insurance/insurer-logo'
 import { resolveInsurerLogo } from '@/utils/travel/insurer-logo'
 import { COMPANIES, CARRIER_BRAND_COLORS } from '@/constants/companies'
-import { PH_ID_TYPES, type PersonalInfoFormData } from '@/types/travel-insurance/travel-insurance-request'
+import { PH_ID_TYPES, type PersonalInfoFormData, PolicyHolderFormData } from '@/types/travel-insurance/travel-insurance-request'
 import { getCityNameByCityCode, getProvinceNameByProvCode } from '@/utils/address-util'
 import { groupPlanBenefits } from '@/utils/travel-benefits-helpers'
 import { formatBenefitLimit, groupBenefits } from '@/utils/travel-benefits'
@@ -300,7 +302,13 @@ function Disclosure({
 
 function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onStartNewQuote: () => void }) {
   const router = useRouter()
-  const { travelDetails, coverageOption, travelersInfo, setStep } = useTravelInsuranceStore()
+  const { travelDetails, coverageOption, travelersInfo, policyHolders, setStep } = useTravelInsuranceStore()
+  const policyHolder = isChildOnlyTrip(
+    travelDetails.travellers,
+    toLocalIsoDate(travelDetails.departureDate)
+  )
+    ? policyHolders[0]
+    : undefined
   const apiData = useFullQuoteResponseStore((s) => s.apiResponse.data)
   const plan = coverageOption.selectedPlan!
 
@@ -467,6 +475,7 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
       await generateQuotePDF({
         travelDetails: coveredTravelDetails,
         travelersInfo: coveredTravelersInfo,
+        policyHolder,
         apiResponse: coveredApiResponse,
         planName,
         providerName: insurer,
@@ -705,6 +714,8 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
               )}
             </Disclosure>
 
+            {policyHolder && <PolicyHolderReview holder={policyHolder} masked={retrieved} />}
+
             <section aria-labelledby="review-travellers-title">
               <h2 id="review-travellers-title" className="mb-4 text-lg font-semibold sm:text-xl">
                 Traveller information
@@ -879,6 +890,49 @@ function ReviewContent({ agentCode, onStartNewQuote }: { agentCode: string; onSt
         </div>
       </dialog>
     </>
+  )
+}
+
+/** Non-traveller holder on child-only trips. A resumed quote may only return name and relationship. */
+function PolicyHolderReview({ holder, masked }: { holder: PolicyHolderFormData; masked: boolean }) {
+  const name = [holder.firstName, holder.middleName, holder.lastName].filter(Boolean).join(' ') +
+    (holder.suffix && holder.suffix !== 'No Suffix' ? `, ${holder.suffix}` : '')
+  const idType = PH_ID_TYPES[holder.idType as keyof typeof PH_ID_TYPES] || holder.idType
+  const facts = [
+    { label: 'Relationship to traveller(s)', value: holder.relationship },
+    {
+      label: 'Email address',
+      value: masked ? holder.email.replace(/^(.{2}).*(@.*)$/, '$1•••$2') : holder.email,
+    },
+    {
+      label: 'Mobile number',
+      value: holder.mobileNumber
+        ? `+63 ${masked ? mask(holder.mobileNumber) : holder.mobileNumber}`
+        : '',
+    },
+    {
+      label: 'Identification',
+      value: holder.idNumber ? `${idType} · ${masked ? mask(holder.idNumber) : holder.idNumber}` : '',
+    },
+  ].filter((f) => f.value)
+
+  return (
+    <section aria-labelledby="review-holder-title">
+      <h2 id="review-holder-title" className="mb-4 text-lg font-semibold sm:text-xl">
+        Policy holder
+      </h2>
+      <div className="travel-applicant-card travel-coverage travel-review-person">
+        <h3 className="text-base font-semibold">{name || 'Name not provided'}</h3>
+        <dl className="travel-review-person__details">
+          {facts.map((f) => (
+            <div key={f.label}>
+              <dt>{f.label}</dt>
+              <dd>{f.value}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </section>
   )
 }
 

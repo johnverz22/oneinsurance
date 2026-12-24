@@ -38,7 +38,7 @@ describe('travelInsuranceSchema', () => {
     }
   })
 
-  it('rejects child-only parties and child leads', () => {
+  it('accepts child-only parties but rejects a child lead when an adult travels', () => {
     const childOnly = travelInsuranceSchema.safeParse({
       ...baseTrip,
       partyType: 'family',
@@ -47,7 +47,7 @@ describe('travelInsuranceSchema', () => {
         { id: '2', dateOfBirth: '2020-01-01', isLead: false },
       ],
     })
-    expect(childOnly.success).toBe(false)
+    expect(childOnly.success).toBe(true)
 
     const childLead = travelInsuranceSchema.safeParse({
       ...baseTrip,

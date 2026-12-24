@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf'
 import QRCode from 'qrcode'
 import { differenceInCalendarDays, format } from 'date-fns'
-import { TravelInsuranceFormData, PersonalInfoFormData, PH_ID_TYPES } from '@/types/travel-insurance/travel-insurance-request'
+import { TravelInsuranceFormData, PersonalInfoFormData, PolicyHolderFormData, PH_ID_TYPES } from '@/types/travel-insurance/travel-insurance-request'
 import { FullQuoteResponse } from '@/types/travel-insurance/policy-types'
 import { InsuranceBenefit } from '@/types/plan'
 import { getCityNameByCityCode, getProvinceNameByProvCode } from '@/utils/address-util'
@@ -17,6 +17,8 @@ import { toLocalIsoDate } from '@/utils/travel/age'
 interface QuotePDFData {
   travelDetails: TravelInsuranceFormData
   travelersInfo?: PersonalInfoFormData[]
+  /** Adult holder who is not a traveller (child-only trips). */
+  policyHolder?: PolicyHolderFormData
   apiResponse: FullQuoteResponse
   planName?: string
   providerName?: string
@@ -584,7 +586,11 @@ function renderQuote(
   const AREA_LABELS: Record<string, string> = { APAC: 'APAC', WORLD: 'Worldwide', SCHENGEN: 'Schengen', DOMESTIC: 'Domestic' }
   const coverageArea = coverageAreaRaw ? (AREA_LABELS[coverageAreaRaw.toUpperCase()] ?? titleCase(coverageAreaRaw)) : 'N/A'
 
-  const holder = getPrincipal(travelersInfo)
+  // Child-only trips have a separate adult holder who is not a traveller.
+  const separateHolder = data.policyHolder ?? undefined
+  const holder = separateHolder
+    ? { ...separateHolder, hasBeneficiary: false, beneficiary: undefined }
+    : getPrincipal(travelersInfo)
   const risks = d?.PolicyLobList?.[0]?.PolicyRiskList ?? []
   const travellers = risks.length
     ? risks.map((r) => {
@@ -604,7 +610,7 @@ function renderQuote(
         type: i < adults ? 'Adult' : 'Child',
       }))
   const holderName = holder ? fullName(holder.firstName, holder.middleName, holder.lastName, holder.suffix) : ''
-  const sameAsTraveler = !!holder && travellers.length === 1 && travellers[0].name.toLowerCase() === holderName.toLowerCase()
+  const sameAsTraveler = !separateHolder && !!holder && travellers.length === 1 && travellers[0].name.toLowerCase() === holderName.toLowerCase()
   const primaryTraveler = holderName || travellers[0]?.name || 'N/A'
 
   // ---------- document metadata / accessibility ----------

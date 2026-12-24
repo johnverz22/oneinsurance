@@ -11,7 +11,7 @@ import type { FullQuoteResponse, IssueQuoteResponse } from '@/types/travel-insur
 import type { PartyType, TravellerEntry } from '@/types/travel-insurance/travellers'
 import {
   PH_ID_TYPES,
-  type PersonalInfoFormData,
+  type PersonalInfoFormData, PolicyHolderFormData,
   type PhilippineIdTypeEnum,
 } from '@/types/travel-insurance/travel-insurance-request'
 import type { InsuranceBenefit, InsurancePlan } from '@/types/plan'
@@ -891,6 +891,31 @@ function hydrateFromQuotePayload(payload: Raw, proposalNo: string): boolean {
     }
   })
 
+  // Child-only trips. Without a resume token only name and relationship arrive.
+  const rawHolder: Raw | null = payload.policyholder ?? quote.policyholder ?? null
+  const policyHolders: PolicyHolderFormData[] = rawHolder
+    ? [
+        {
+          relationship: asString(rawHolder.relationship),
+          firstName: asString(rawHolder.first_name),
+          middleName: asString(rawHolder.middle_name),
+          lastName: asString(rawHolder.last_name),
+          suffix: normalizeSuffix(rawHolder.suffix),
+          gender: rawHolder.gender ? normalizeGender(rawHolder.gender) : ('' as 'M' | 'F'),
+          dateOfBirth: toValidDate(rawHolder.date_of_birth) as Date,
+          idType: normalizeIdType(rawHolder.id_type),
+          idNumber: asString(rawHolder.id_number),
+          idNumberMasked: isMaskedId(asString(rawHolder.id_number)),
+          idFrontUploaded: false,
+          idBackUploaded: false,
+          email: asString(rawHolder.email),
+          mobileNumber: normalizeMobile(rawHolder.mobile),
+          address: normalizeAddress(rawHolder.address),
+          is_data_sharing_consent: true,
+        },
+      ]
+    : []
+
   const rawParty = String(
     quote.party_type ?? payload.party_type ?? trip.party_type ?? ''
   ).toLowerCase()
@@ -1126,6 +1151,7 @@ function hydrateFromQuotePayload(payload: Raw, proposalNo: string): boolean {
     coverageOption,
     travelDetails: hydratedTravelDetails,
     travelersInfo: travellers,
+    policyHolders,
     step: 4,
     highestVisitedStep: Math.max(store.highestVisitedStep, 4),
   })
@@ -1141,6 +1167,7 @@ function hydrateFromQuotePayload(payload: Raw, proposalNo: string): boolean {
         travelDetails: hydratedTravelDetails,
         coverageOption,
         travelersInfo: travellers,
+        policyHolder: policyHolders[0],
       },
       {
         proposalDate: payload.created_at ?? quote.created_at ?? undefined,

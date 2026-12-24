@@ -5,10 +5,14 @@ import { create } from 'zustand'
 // File objects cannot be serialized to sessionStorage, so we keep them in memory here.
 export const idFilesStore = new Map<number, { frontId: File | null; backId: File | null }>()
 
+// ID images of the non-traveller policy holder (child-only trips), keyed by holder index.
+export const holderIdFilesStore = new Map<number, { frontId: File | null; backId: File | null }>()
+
 import { devtools, createJSONStorage, persist } from 'zustand/middleware'
 import {
   CoverageOptionFormData,
   PersonalInfoFormData,
+  PolicyHolderFormData,
   TravelersInfoFormData,
   TravelInsuranceFormData,
 } from '@/types/travel-insurance/travel-insurance-request'
@@ -51,6 +55,7 @@ export type TravelInsuranceStoreState = {
   clientRequest: ClientRequest
   coverageOption: CoverageOptionFormData
   travelersInfo: TravelersInfoFormData
+  policyHolders: PolicyHolderFormData[] // child-only trips only
   isFormModified: boolean // Track if form has been modified since last search
   insurancePlans: TravelInsuranceApiResponse | null
   paymentSubmitResponse: PaymentSubmitResponse | null
@@ -70,6 +75,8 @@ export type TravelInsuranceStoreActions = {
   updateTravelDetails: (details: Partial<TravelInsuranceFormData>) => void
   setClientRequest: (request: ClientRequest) => void
   updateTravelersInfo: (info: TravelersInfoFormData) => void
+  updatePolicyHolders: (holders: PolicyHolderFormData[]) => void
+  resetPolicyHolders: () => void
   setPolicyNo: (policyNo: string) => void
   resetForm: () => void
   resetAvailForm: () => void
@@ -161,6 +168,7 @@ const initialState = {
     carrierCode: '',
   },
   travelersInfo: [createEmptyPersonalInfo()],
+  policyHolders: [],
   isFormModified: false,
   insurancePlans: null,
   paymentSubmitResponse: null,
@@ -311,10 +319,17 @@ export const useTravelInsuranceStore = create<TravelInsuranceStore>()(
           travelersInfo: info,
         })),
 
+      updatePolicyHolders: (policyHolders) => set({ policyHolders }),
+      resetPolicyHolders: () => {
+        holderIdFilesStore.clear()
+        set({ policyHolders: [] })
+      },
+
       setPolicyNo: (policyNo) => set({ policyNo }),
 
       resetForm: () => {
         idFilesStore.clear()
+        holderIdFilesStore.clear()
         // Preserve issueQuoteResponse across resets — it's post-purchase data
         // that the /policy page depends on. Clearing it here means a page
         // refresh on /policy would lose the policy and show the error screen.
@@ -323,11 +338,13 @@ export const useTravelInsuranceStore = create<TravelInsuranceStore>()(
       },
       resetAvailForm: () => {
         idFilesStore.clear()
+        holderIdFilesStore.clear()
         return set({
           step: initialState.step,
           highestVisitedStep: initialState.highestVisitedStep,
           coverageOption: initialState.coverageOption,
           travelersInfo: [createEmptyPersonalInfo()],
+          policyHolders: [],
           paymentSubmitResponse: initialState.paymentSubmitResponse,
           qrphPayment: initialState.qrphPayment,
           clientRequest: initialState.clientRequest,
@@ -339,8 +356,10 @@ export const useTravelInsuranceStore = create<TravelInsuranceStore>()(
         set((state) => ({
           coverageOption: { ...state.coverageOption, ...data },
         })),
-      resetCoverageOption: () =>
-        set({ coverageOption: initialState.coverageOption }),
+      resetCoverageOption: () => {
+        holderIdFilesStore.clear()
+        set({ coverageOption: initialState.coverageOption, policyHolders: [] })
+      },
 
       setFormModified: (modified) => set({ isFormModified: modified }),
       setInsurancePlans: (plans) => set({ insurancePlans: plans }),
@@ -405,6 +424,12 @@ export const useTravelInsuranceStore = create<TravelInsuranceStore>()(
               state.travelDetails.returnDate
             )
           }
+
+          state.policyHolders?.forEach((holder) => {
+            if (typeof holder.dateOfBirth === 'string') {
+              holder.dateOfBirth = new Date(holder.dateOfBirth)
+            }
+          })
 
           // Also handle travelersInfo dates (KYC forms use Date)
           if (state.travelersInfo && Array.isArray(state.travelersInfo)) {

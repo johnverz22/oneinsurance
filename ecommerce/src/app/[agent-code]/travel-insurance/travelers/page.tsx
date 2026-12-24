@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
-import { AlertCircle, ArrowRight, Loader2 } from 'lucide-react'
+import { AlertCircle, ArrowRight, Loader2, Info } from 'lucide-react'
 import { format } from 'date-fns'
 import { Header } from '@/components/layout/header'
 import { TravellerList } from '@/components/travel-insurance/traveller-list'
@@ -15,6 +15,7 @@ import {
   createEmptyTraveller,
   ensureDisplayIndices,
   ensureLead,
+  isChildOnlyTrip,
   minTravellers,
   nextDisplayIndex,
   normalizeTravellerOrder,
@@ -417,6 +418,19 @@ function TravellersSetupContent({ agentCode }: { agentCode: string }) {
           onAdd={handleAdd}
           onRemove={handleRemove}
         />
+
+        {isChildOnlyTrip(travellers, departureIso) && (
+          <div
+            role="note"
+            className="flex items-start gap-3 rounded-lg border border-[var(--border)] bg-[var(--subtle)] px-4 py-3 text-sm"
+          >
+            <Info className="mt-0.5 size-4 shrink-0 text-[var(--primary)] dark:text-[#d0e3c8]" aria-hidden />
+            <p className="leading-5 text-[var(--text-sub)]">
+              All travellers are children. You&apos;ll be asked for a policy holder&apos;s details on the
+              quote step.
+            </p>
+          </div>
+        )}
 
         {warnings.length > 0 && (
           <div

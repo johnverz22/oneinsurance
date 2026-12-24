@@ -1,5 +1,6 @@
 import {
   CoverageOptionFormData,
+  PolicyHolderFormData,
   TravelInsuranceFormData,
   TravelersInfoFormData,
 } from '@/types/travel-insurance/travel-insurance-request'
@@ -62,6 +63,22 @@ export interface IgwLeftOutFullQuoteTraveller {
 
 export type IgwFullQuoteTravellerPayload = IgwFullQuoteTraveller | IgwLeftOutFullQuoteTraveller
 
+/** Adult buyer on a child-only trip; sent beside, never inside, `travellers[]`. */
+export interface IgwPolicyHolder {
+  relationship: string
+  first_name: string
+  middle_name: string | null
+  last_name: string
+  suffix: string | null
+  date_of_birth: string // YYYY-MM-DD
+  gender: 'male' | 'female'
+  id_type: string
+  id_number: string
+  email: string
+  mobile: string
+  address: IgwFullQuoteTraveller['address']
+}
+
 export interface IgwFullQuoteRequest {
   client_request_id: string
   agent_code: string
@@ -69,6 +86,8 @@ export interface IgwFullQuoteRequest {
   product_code: string
   plan_code: string
   travellers: IgwFullQuoteTravellerPayload[]
+  /** Only present on child-only trips. */
+  policyholder?: IgwPolicyHolder
   custom_field: {
     plan_name: string
   }
@@ -193,6 +212,32 @@ function toDate(value: Date | string): Date {
   return value instanceof Date ? value : new Date(value)
 }
 
+function toIgwPolicyHolder(h: PolicyHolderFormData): IgwPolicyHolder {
+  return {
+    relationship: h.relationship,
+    first_name: h.firstName,
+    middle_name: h.middleName || null,
+    last_name: h.lastName,
+    suffix: h.suffix && h.suffix !== 'No Suffix' ? h.suffix : null,
+    date_of_birth: formatLocalDate(toDate(h.dateOfBirth)),
+    gender: h.gender === 'F' ? 'female' : 'male',
+    id_type: h.idType,
+    id_number: h.idNumber,
+    email: h.email,
+    mobile: h.mobileNumber,
+    address: {
+      line1: h.address.line1,
+      line2: h.address.line2 || null,
+      city: h.address.city,
+      province: h.address.province,
+      city_code: h.address.city,
+      province_code: h.address.province,
+      postal_code: h.address.zipCode,
+      country: 'PH',
+    },
+  }
+}
+
 /**
  * Builds the IGW full-quote request per api_docs/travel_compare_quote_api2.md §3.1.
  * The traveller count must equal NoOfTravellers sent at compare-quote init, with
@@ -203,6 +248,7 @@ export function mapToIgwFullQuoteRequest(
     travelDetails: TravelInsuranceFormData
     coverageOption: CoverageOptionFormData
     travelersInfo: TravelersInfoFormData
+    policyHolder?: PolicyHolderFormData | null
   },
   clientRequestId: string,
   agentCode: string
@@ -271,6 +317,7 @@ export function mapToIgwFullQuoteRequest(
     product_code: plan.CarrierProductCode,
     plan_code: plan.CarrierPlanCode,
     travellers,
+    ...(state.policyHolder ? { policyholder: toIgwPolicyHolder(state.policyHolder) } : {}),
     // custom_field is used only by this API, never forwarded to the insurer.
     custom_field: {
       plan_name: plan.CarrierPlanDesc,
@@ -298,6 +345,8 @@ export function igwFullQuoteToPolicyData(
     coverageOption: CoverageOptionFormData
     travelersInfo: TravelersInfoFormData
     kycProfile?: KycProfile
+    /** Non-traveller holder (child-only trips). Takes precedence over kycProfile. */
+    policyHolder?: PolicyHolderFormData | null
   },
   overrides?: {
     proposalDate?: string
@@ -395,7 +444,30 @@ export function igwFullQuoteToPolicyData(
 
   const policyCustomerList: PolicyCustomer[] = []
 
-  if (ctx.kycProfile) {
+  const holder = ctx.policyHolder
+  if (holder) {
+    const dob = holder.dateOfBirth ? toDate(holder.dateOfBirth) : null
+    policyCustomerList.push({
+      AddrProvince: holder.address.province,
+      AddressLine1: holder.address.line1,
+      AddressLine2: holder.address.line2 || undefined,
+      City: holder.address.city,
+      DateOfBirth: dob ? formatLocalDate(dob) : '',
+      Email: holder.email,
+      FirstName: holder.firstName,
+      Gender: holder.gender,
+      IdNo: holder.idNumber,
+      IdTypeCode: holder.idType,
+      IsPolicyHolder: 'Y',
+      LastName: holder.lastName,
+      MiddleName: holder.middleName || undefined,
+      // A resumed quote may return names only.
+      Mobile: holder.mobileNumber ? `+63${holder.mobileNumber}` : '',
+      PostCode: holder.address.zipCode,
+      Suffix: holder.suffix && holder.suffix !== 'No Suffix' ? holder.suffix : undefined,
+      Title: holder.gender === 'F' ? 'Miss' : 'Mister',
+    })
+  } else if (ctx.kycProfile) {
     const k = ctx.kycProfile
     policyCustomerList.push({
       AddrProvince: k.state,
@@ -434,7 +506,7 @@ export function igwFullQuoteToPolicyData(
       Gender: t.gender,
       IdNo: t.idNumber,
       IdTypeCode: t.idType,
-      IsPolicyHolder: !ctx.kycProfile && isCoveredLead ? 'Y' : 'N',
+      IsPolicyHolder: !holder && !ctx.kycProfile && isCoveredLead ? 'Y' : 'N',
       LastName: t.lastName,
       MiddleName: t.middleName || undefined,
       Mobile: `+63${t.mobileNumber}`,

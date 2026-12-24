@@ -1051,8 +1051,8 @@ function TripDetailsFormInner({
                     required
                     maxDate={
                       departure
-                        ? format(subYears(parseISO(departure), 18), 'yyyy-MM-dd')
-                        : format(subYears(new Date(), 18), 'yyyy-MM-dd')
+                        ? format(subYears(parseISO(departure), 1), 'yyyy-MM-dd')
+                        : format(subYears(new Date(), 1), 'yyyy-MM-dd')
                     }
                   />
                   {fieldErrors['travellers.0.dateOfBirth'] ? (

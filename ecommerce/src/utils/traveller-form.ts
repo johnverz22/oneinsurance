@@ -1,6 +1,8 @@
 import {
   PersonalInfoFormData,
+  PolicyHolderFormData,
   formatValidators,
+  policyHolderSchema,
   travelersInfoSchema,
 } from '@/types/travel-insurance/travel-insurance-request'
 import { toLocalIsoDate, ageOn } from '@/utils/travel/age'
@@ -81,7 +83,7 @@ export function validateTravellers(
   travellers: PersonalInfoFormData[],
   rules: TravellerFieldRules = DEFAULT_TRAVELLER_FIELD_RULES,
   canonicalDobs?: readonly string[],
-  departureIso?: string,
+  _departureIso?: string,
   leftOutIndices?: ReadonlySet<number>,
   requiredEmailIndex = 0
 ): Record<string, string> {
@@ -108,8 +110,6 @@ export function validateTravellers(
     }
   }
 
-  const isSingleTraveller = travellers.length === 1
-
   travellers.forEach((t, i) => {
     if (leftOutIndices?.has(i)) return
 
@@ -118,16 +118,6 @@ export function validateTravellers(
       add(`${i}.dateOfBirth`, 'Date of birth is required')
     } else if (canonicalDobs?.[i] && toLocalIsoDate(t.dateOfBirth) !== canonicalDobs[i]) {
       add(`${i}.dateOfBirth`, 'Birth date does not match your search')
-    } else if (isSingleTraveller && departureIso) {
-      // A single-traveller policy must be for an adult (≥ 18 on departure).
-      // Step 1 normally prevents this, but guard here as a fallback.
-      const age = ageOn(toLocalIsoDate(t.dateOfBirth), departureIso)
-      if (age !== null && age < 18) {
-        add(
-          `${i}.dateOfBirth`,
-          'A solo traveller must be 18 or older on the departure date. Edit travellers to add an adult.'
-        )
-      }
     }
 
     // Gender must be explicitly selected
@@ -146,6 +136,69 @@ export function validateTravellers(
     }
     if (rules.requiresAddressLine2 && !t.address.line2?.trim()) {
       add(`${i}.address.line2`, 'Address Line 2 is required')
+    }
+  })
+
+  return errors
+}
+
+export const emptyPolicyHolder = (): PolicyHolderFormData => ({
+  relationship: '',
+  firstName: '',
+  middleName: '',
+  lastName: '',
+  suffix: 'No Suffix',
+  // Left blank so the user must choose; the schema rejects blanks before submission.
+  gender: '' as 'M' | 'F',
+  dateOfBirth: null as unknown as Date,
+  idType: 'PAS',
+  idNumber: '',
+  idFrontUploaded: false,
+  idBackUploaded: false,
+  email: '',
+  mobileNumber: '',
+  address: { province: '', city: '', zipCode: '', line1: '', line2: '' },
+  is_data_sharing_consent: false,
+})
+
+/** Flat `"holder.<index>.<field path>"` → message. First message per field wins. */
+export function validatePolicyHolders(
+  holders: readonly PolicyHolderFormData[],
+  rules: TravellerFieldRules,
+  departureIso: string
+): Record<string, string> {
+  const errors: Record<string, string> = {}
+  const add = (key: string, message: string) => {
+    if (!(key in errors)) errors[key] = message
+  }
+
+  holders.forEach((h, i) => {
+    const prefix = `holder.${i}`
+    const dob = h.dateOfBirth
+    if (!(dob instanceof Date) || isNaN(dob.getTime())) {
+      add(`${prefix}.dateOfBirth`, 'Date of birth is required')
+    } else {
+      const age = ageOn(toLocalIsoDate(dob), departureIso)
+      if (age !== null && age < 18) {
+        add(`${prefix}.dateOfBirth`, 'Policy holder must be 18 or older on the departure date.')
+      }
+    }
+
+    const result = policyHolderSchema.safeParse(h)
+    if (!result.success) {
+      for (const issue of result.error.issues) {
+        add(`${prefix}.${issue.path.join('.')}`, issue.message)
+      }
+    }
+
+    if (rules.requiresIdFront && !h.idFrontUploaded) {
+      add(`${prefix}.idFrontUploaded`, 'Front ID upload is required')
+    }
+    if (rules.requiresIdBack && !h.idBackUploaded) {
+      add(`${prefix}.idBackUploaded`, 'Back ID upload is required')
+    }
+    if (rules.requiresAddressLine2 && !h.address.line2?.trim()) {
+      add(`${prefix}.address.line2`, 'Address Line 2 is required')
     }
   })
 

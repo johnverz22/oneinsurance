@@ -6,6 +6,13 @@
 
 ---
 
+**Implementation notes (24 Dec 2026)** — these override the sections below:
+
+- **One policy holder per quote, for every party type** (replaces §3, §7.1, §7.6). Individual ×2+ is a single full-quote request answered with `quotes[]`, not one call per child, and the request carries one `policyholder`. Confirm with backend that it applies to every member quote.
+- **ID images do not reach the backend yet** (affects §7.3, Q2). The BFF `full-quote` route skips file fields, for adult travellers too.
+- **`policyholder` is not in `api_docs_latest/full-quote-fe.md`.** Field names follow this plan.
+- The adult-only rule was also removed from the search form birth date limit and the lead picker.
+
 ## 1. Goal
 
 Allow a travel insurance quote where **every traveller is a child** (age 1–17 on departure date, per `deriveAgeGroup` / `isInsurableMalayan`). Infants under 1 remain uninsurable — the existing `age < 1` uninsurable guard stays untouched.
