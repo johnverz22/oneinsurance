@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { mapIgwResponseToInternal } from '../src/utils/mappers/travel-insurance/compare-quote'
 import {
   malayanFamilyCard,
@@ -8,77 +8,12 @@ import {
   malayanPartialUninsurableEntry,
   oonaCardWithAddons,
 } from './fixtures/travel/compare-cards'
+import { seedStoreAndGo } from './helpers/travel-seed'
 
 const LANDING_URL = '/DIRECT/travel-insurance'
 const PLANS_URL = '/DIRECT/travel-insurance/plans'
 const QUOTE_URL = '/DIRECT/travel-insurance/quote'
 const ISSUANCE_URL = '/DIRECT/travel-insurance/issuance?paid=1'
-
-async function seedStoreAndGo(
-  page: Page,
-  targetUrl: string,
-  opts: {
-    partyType?: 'individual' | 'family' | 'group'
-    travellers?: { id: string; dateOfBirth: string; isLead: boolean }[]
-    selectedPlan?: unknown
-    apiResponseData?: unknown
-  }
-) {
-  await page.goto(LANDING_URL)
-  await page.evaluate((o) => {
-    const store = {
-      state: {
-        travelDetails: {
-          partyType: o.partyType ?? 'individual',
-          travellers: o.travellers ?? [
-            { id: 't-0', dateOfBirth: '1988-03-12', isLead: true },
-            { id: 't-1', dateOfBirth: '2018-02-20', isLead: false },
-          ],
-          travelDetailList: [
-            {
-              DisplaySequence: 1,
-              PlaceOfOrgin: 'PHILIPPINES',
-              TravelCountry: 'JAPAN',
-              TravelCoverageArea: 'APAC',
-            },
-          ],
-          departureDate: '2026-12-20T00:00:00.000Z',
-          returnDate: '2026-12-23T00:00:00.000Z',
-          isAnnualMultiTrip: false,
-          agreedToTerms: true,
-        },
-        coverageOption: o.selectedPlan
-          ? {
-              carrierCode: (o.selectedPlan as { InsurerCode?: string }).InsurerCode || 'MIC',
-              selectedPlan: o.selectedPlan,
-            }
-          : { carrierCode: '' },
-        travelersInfo: [],
-        clientRequest: { id: 'req-e2e-1', status: 'success' },
-        step: 2,
-        highestVisitedStep: 3,
-      },
-      version: 2,
-    }
-    sessionStorage.setItem('travel-insurance-form', JSON.stringify(store))
-    if (o.apiResponseData) {
-      sessionStorage.setItem(
-        'policy-storage',
-        JSON.stringify({
-          state: {
-            apiResponse: {
-              success: true,
-              message: 'OK',
-              data: o.apiResponseData,
-            },
-          },
-          version: 0,
-        })
-      )
-    }
-  }, opts)
-  await page.goto(targetUrl)
-}
 
 test.describe('Travel multi-traveller E2E matrix (T8.1 & T8.2)', () => {
   test('Step 1: cover panel, single traveler DOB only, multi-traveler routes to /travelers setup page', async ({
@@ -94,37 +29,41 @@ test.describe('Travel multi-traveller E2E matrix (T8.1 & T8.2)', () => {
     expect(overflow).toBe(false)
 
     // Single traveler: birth date only (no "Lead traveler", no "Age group" field), button = "Find plans"
-    await expect(page.getByLabel(/Traveler birth date/i)).toBeVisible()
+    await expect(page.locator('#trip-birth')).toBeVisible()
     await expect(page.getByText('Lead traveler')).toHaveCount(0)
     await expect(page.getByRole('button', { name: /Find plans/i })).toBeVisible()
 
-    // Increment travelers to 2 -> landing hides table & changes CTA to "Set up travelers"
-    await page.getByRole('button', { name: /Increase travelers/i }).click()
-    await expect(page.getByRole('button', { name: /Set up travelers/i })).toBeVisible()
-    await expect(page.getByText(/Travelers \(2\)/i)).toHaveCount(0)
+    // Increment travelers to 2 -> landing hides table & shows party type selector
+    await page.getByRole('button', { name: /Increase travellers/i }).click()
+    await expect(page.getByLabel(/Party type/i)).toBeVisible()
+    await expect(page.getByText(/Travellers \(2\)/i)).toHaveCount(0)
 
     // Navigate to Step 1 /travelers setup page with seeded trip
     await seedStoreAndGo(page, '/DIRECT/travel-insurance/travelers', {
       partyType: 'group',
       travellers: [
-        { id: 't-0', dateOfBirth: '1988-03-12', isLead: true },
-        { id: 't-1', dateOfBirth: '2008-12-21', isLead: false },
+        { id: 't-0', dateOfBirth: '1988-03-12', isLead: true, displayIndex: 1 },
+        { id: 't-1', dateOfBirth: '2012-12-21', isLead: false, displayIndex: 2 },
       ],
     })
-    await expect(page.getByRole('heading', { name: 'Travelers', exact: true })).toBeVisible()
-    await expect(page.getByText(/Travelers \(2\)/i)).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Travellers', exact: true })).toBeVisible()
+    await expect(page.getByLabel(/Traveller 2 birth date/i)).toBeVisible()
 
-    // Child DOB -> Age group auto-selects Child & lead radio disabled
-    const dob2 = page.getByLabel(/Traveler 2 birth date/i)
-    await dob2.fill('2008-12-21')
-    await expect(page.getByLabel(/Traveler 2 age group/i)).toHaveValue('child')
-    const leadRadio2 = page.getByRole('radio', { name: /Set Traveler 2 as lead/i })
+    // Child DOB -> Age group shows Child & principal radio disabled
+    await expect(page.getByLabel(/Traveller 2 age group/i).first()).toContainText(/Child/i)
+    const leadRadio2 = page.getByRole('radio', { name: /Set Traveller 2 as principal/i })
     await expect(leadRadio2).toBeDisabled()
 
-    // Adult DOB -> Age group auto-selects Adult & lead radio enabled
-    await dob2.fill('2008-12-10')
-    await expect(page.getByLabel(/Traveler 2 age group/i)).toHaveValue('adult')
-    await expect(leadRadio2).toBeEnabled()
+    // Adult DOB seeded -> Age group shows Adult & principal radio enabled
+    await seedStoreAndGo(page, '/DIRECT/travel-insurance/travelers', {
+      partyType: 'group',
+      travellers: [
+        { id: 't-0', dateOfBirth: '1988-03-12', isLead: true, displayIndex: 1 },
+        { id: 't-1', dateOfBirth: '1995-12-10', isLead: false, displayIndex: 2 },
+      ],
+    })
+    await expect(page.getByLabel(/Traveller 2 age group/i).first()).toContainText(/Adult/i)
+    await expect(page.getByRole('radio', { name: /Set Traveller 2 as principal/i })).toBeEnabled()
   })
 
   test('Plans page: Malayan Individual x2 breakdown, Oona shared, partial notice beside plans, no Pacific Cross', async ({
@@ -170,8 +109,8 @@ test.describe('Travel multi-traveller E2E matrix (T8.1 & T8.2)', () => {
     await expect(page.getByText(/Pacific Cross/i)).toHaveCount(0)
 
     // Malayan Individual x3 partial card counts only covered travellers
-    await expect(page.getByText(/2 policies · paid once/i)).toBeVisible()
-    await expect(page.getByText(/Total for 2 travellers/i)).toBeVisible()
+    await expect(page.getByText(/2 policies · paid once/i).first()).toBeVisible()
+    await expect(page.getByText(/Total for 2 travellers/i).first()).toBeVisible()
 
     // Left-out traveller renders as Not covered with no price on their row
     const partialCard = page.locator('.travel-plan-card', { hasText: /TM CSL ASIAN 500K/i }).first()
@@ -274,7 +213,7 @@ test.describe('Travel multi-traveller E2E matrix (T8.1 & T8.2)', () => {
       ],
     })
 
-    await expect(page.getByText(/One policy for 3 travelers/i)).toBeVisible({ timeout: 15000 })
+    await expect(page.getByText(/One policy for 3 travellers/i)).toBeVisible({ timeout: 15000 })
   })
 
   test('Step 3 Quote page: locked DOB, Lead badge, per-traveller add-ons, PremiumSummary', async ({
@@ -302,9 +241,9 @@ test.describe('Travel multi-traveller E2E matrix (T8.1 & T8.2)', () => {
     await expect(dobInput).toHaveAttribute('readonly', '')
     await expect(dobInput).toHaveValue('1988-03-12')
 
-    // Lead badge on Traveler 1
+    // Principal badge on Traveler 1
     await expect(
-      page.locator('[data-applicant-index="0"]').getByText('Lead', { exact: true })
+      page.locator('[data-applicant-index="0"]').getByText('Principal', { exact: true })
     ).toBeVisible()
 
     // Per-traveller add-ons inside Traveler 1 card
@@ -363,7 +302,7 @@ test.describe('Travel multi-traveller E2E matrix (T8.1 & T8.2)', () => {
     })
 
     await expect(
-      page.getByRole('heading', { name: /Payment received, being processed/i })
+      page.getByRole('heading', { name: /Payment received, policy not issued yet/i })
     ).toBeVisible({ timeout: 15000 })
     await expect(page.getByRole('button', { name: /Pay/i })).toHaveCount(0)
   })

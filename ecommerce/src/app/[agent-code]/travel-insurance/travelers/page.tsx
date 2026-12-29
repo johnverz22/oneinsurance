@@ -115,7 +115,7 @@ function TravellersSetupContent({ agentCode }: { agentCode: string }) {
   const [pendingTravellers, setPendingTravellers] = useState<TravellerEntry[] | null>(null)
 
   // Reactively clear stale field errors and the banner whenever the user
-  // fixes a DOB, changes the lead, adds or removes a traveller.
+  // fixes a DOB, changes the principal, adds or removes a traveller.
   // We re-run validateTravellerSet with the current state and drop any error
   // key that is no longer present in the fresh result, then also clear
   // formError when no errors remain.
@@ -137,7 +137,7 @@ function TravellersSetupContent({ agentCode }: { agentCode: string }) {
       if (fresh['travellers.lead']) {
         const leadIdx = travellers.findIndex((t) => t.isLead)
         if (leadIdx >= 0) {
-          freshExpanded[`travellers.${leadIdx}.ageGroup`] = 'Lead traveller must be 18 or older.'
+          freshExpanded[`travellers.${leadIdx}.ageGroup`] = 'Principal traveller must be 18 or older.'
         }
       }
 
@@ -226,7 +226,7 @@ function TravellersSetupContent({ agentCode }: { agentCode: string }) {
       const { travellers: ensured, reassignedToIndex } = ensureLead(updated, departureIso)
       if (reassignedToIndex !== null) {
         setPartyNotice(
-          `Lead changed to Traveller ${ensured[reassignedToIndex]?.displayIndex ?? reassignedToIndex + 1}.`
+          `Principal changed to Traveller ${ensured[reassignedToIndex]?.displayIndex ?? reassignedToIndex + 1}.`
         )
       }
       return ensured
@@ -254,7 +254,7 @@ function TravellersSetupContent({ agentCode }: { agentCode: string }) {
       const { travellers: ensured, reassignedToIndex } = ensureLead(next, departureIso)
       if (reassignedToIndex !== null) {
         setPartyNotice(
-          `Lead changed to Traveller ${ensured[reassignedToIndex]?.displayIndex ?? reassignedToIndex + 1}.`
+          `Principal changed to Traveller ${ensured[reassignedToIndex]?.displayIndex ?? reassignedToIndex + 1}.`
         )
       }
       return ensured
@@ -285,12 +285,12 @@ function TravellersSetupContent({ agentCode }: { agentCode: string }) {
       }
 
       if (localErrors['travellers.lead']) {
-        // Flag the offending lead row (child lead).
+        // Flag the offending principal row (child principal).
         const leadIdx = travellers.findIndex((t) => t.isLead)
         if (leadIdx >= 0) {
           const key = `travellers.${leadIdx}.ageGroup`
           if (!expanded[key]) {
-            expanded[key] = 'Lead traveller must be 18 or older.'
+            expanded[key] = 'Principal traveller must be 18 or older.'
           }
         }
       }
@@ -393,7 +393,7 @@ function TravellersSetupContent({ agentCode }: { agentCode: string }) {
         Travellers
       </h1>
       <p className="mt-2 text-base text-[var(--text-sub)]">
-        Review each traveller&apos;s birth date and age group, then confirm who will be the lead traveller.
+        Review each traveller&apos;s birth date and age group, then confirm who will be the principal traveller.
       </p>
 
       <form noValidate onSubmit={handleContinue} className="mt-6 space-y-5">

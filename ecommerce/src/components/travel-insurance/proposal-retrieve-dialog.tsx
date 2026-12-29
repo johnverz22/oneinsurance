@@ -7,13 +7,20 @@ import {
   ProposalRetrieveForm,
   ResumeOtpPanel,
   type RetrieveNotice,
+  type VerifiedConfirmPayload,
 } from '@/components/travel-insurance/proposal-retrieve'
-import { loadProposalIntoStore } from '@/utils/proposal-loader'
+import { sendVerify } from '@/utils/proposal-loader'
+
+interface VerificationState {
+  reference: string
+  sentTo: string
+  expiresInSeconds: number
+}
 
 /**
- * Landing-page retrieval modal. Holds the whole flow — proposal search, then
- * email-code verification when the resume request can't find a token — and
- * forwards to the review / policy / issuance routes on success.
+ * Landing-page retrieval modal. Calls `POST /api/travel-insurance/verify`
+ * with either a proposal number or a cover note number, shows the 6-digit OTP
+ * panel on 202, and routes to `/policy` or `/review` after `confirmVerify`.
  */
 export function ProposalRetrieveDialog({
   open,
@@ -27,10 +34,10 @@ export function ProposalRetrieveDialog({
   const router = useRouter()
   const dialogRef = useRef<HTMLDialogElement>(null)
 
-  const [proposalNo, setProposalNo] = useState('')
+  const [reference, setReference] = useState('')
   const [notice, setNotice] = useState<RetrieveNotice>(null)
   const [loading, setLoading] = useState(false)
-  const [verificationFor, setVerificationFor] = useState<string | null>(null)
+  const [verification, setVerification] = useState<VerificationState | null>(null)
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -41,10 +48,10 @@ export function ProposalRetrieveDialog({
 
   useEffect(() => {
     if (open) return
-    setProposalNo('')
+    setReference('')
     setNotice(null)
     setLoading(false)
-    setVerificationFor(null)
+    setVerification(null)
   }, [open])
 
   const startNewQuote = () => {
@@ -52,54 +59,61 @@ export function ProposalRetrieveDialog({
     router.push(`/${agentCode}/travel-insurance`)
   }
 
-  const search = async (no: string) => {
+  const search = async (ref: string) => {
     if (loading) return
-    setProposalNo(no)
+    const clean = ref.trim()
+    setReference(clean)
     setNotice(null)
     setLoading(true)
-    const result = await loadProposalIntoStore(no)
+    const result = await sendVerify(clean)
     setLoading(false)
 
-    if (result.status === 'ok') {
-      onClose()
-      router.push(
-        `/${agentCode}/travel-insurance/review?proposal=${encodeURIComponent(result.proposalNo)}`
-      )
+    if (result.status === 'sent') {
+      setVerification({
+        reference: clean,
+        sentTo: result.sentTo,
+        expiresInSeconds: result.expiresInSeconds,
+      })
       return
     }
 
-    // Already paid/issued elsewhere — continue the post-payment journey.
-    if (result.status === 'issued' && result.next === 'policy') {
-      onClose()
+    if (result.status === 'expired') {
+      setNotice({ kind: 'expired', message: result.message })
+      return
+    }
+
+    if (result.status === 'being_issued' || result.status === 'paid_not_issued') {
+      setNotice({ kind: 'issued', message: result.message })
+      return
+    }
+
+    if (result.status === 'unavailable') {
+      setNotice({ kind: 'unavailable', message: result.message })
+      return
+    }
+
+    if (result.status === 'rate_limited') {
+      setNotice({
+        kind: 'unavailable',
+        message: `Please wait ${result.retryAfterSeconds} seconds before trying again.`,
+      })
+      return
+    }
+
+    setNotice({ kind: 'error', message: result.message })
+  }
+
+  const verified = (result: VerifiedConfirmPayload) => {
+    onClose()
+    if (result.next === 'policy_page') {
       router.push(`/${agentCode}/travel-insurance/policy`)
       return
     }
-    if (result.status === 'issued' && result.next === 'issuance') {
-      onClose()
-      const params = new URLSearchParams({ paid: '1' })
-      if (result.paymentRef) params.set('txn', result.paymentRef)
-      if (result.resumeState) params.set('state', result.resumeState)
-      if (result.streamPath) params.set('stream', result.streamPath)
-      router.push(`/${agentCode}/travel-insurance/issuance?${params.toString()}`)
-      return
-    }
-
-    if (result.status === 'needs_verification') {
-      setVerificationFor(no)
-      return
-    }
-
-    setNotice({
-      kind: result.status,
-      message:
-        result.status === 'issued' && result.policyNo
-          ? `${result.message} Policy number: ${result.policyNo}.`
-          : result.message,
-    })
-  }
-
-  const verified = () => {
-    if (verificationFor) void search(verificationFor)
+    const proposalNo =
+      result.data.proposal_number || result.data.lead_proposal_number || verification?.reference || reference
+    router.push(
+      `/${agentCode}/travel-insurance/review?proposal=${encodeURIComponent(proposalNo)}`
+    )
   }
 
   return (
@@ -120,17 +134,14 @@ export function ProposalRetrieveDialog({
       <div className="p-6 sm:p-8">
         <div className="flex items-start justify-between gap-5">
           <div className="flex items-start gap-3">
-            {verificationFor ? (
+            {verification ? (
               <Mail className="mt-1 size-6 shrink-0 text-[#006838] dark:text-[#d0e3c8]" aria-hidden />
             ) : (
               <FileSearch className="mt-1 size-6 shrink-0 text-[#006838] dark:text-[#d0e3c8]" aria-hidden />
             )}
             <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-[#006838] dark:text-[#d0e3c8]">
-                {verificationFor ? 'One more step' : 'Pick up where you left off'}
-              </p>
-              <h2 id="retrieve-dialog-title" className="mt-1 text-2xl font-bold tracking-tight">
-                {verificationFor ? 'Verify your email.' : 'Retrieve your proposal.'}
+              <h2 id="retrieve-dialog-title" className="text-2xl font-bold tracking-tight text-[#006838] dark:text-[#d0e3c8]">
+                {verification ? 'Verify your email' : 'Retrieve your proposal or cover note'}
               </h2>
             </div>
           </div>
@@ -144,25 +155,28 @@ export function ProposalRetrieveDialog({
           </button>
         </div>
 
-        {verificationFor ? (
+        {verification ? (
           <ResumeOtpPanel
-            proposalNo={verificationFor}
+            reference={verification.reference}
+            sentTo={verification.sentTo}
+            expiresInSeconds={verification.expiresInSeconds}
             onVerified={verified}
-            onCancel={() => setVerificationFor(null)}
+            onCancel={() => setVerification(null)}
             onNewQuote={startNewQuote}
           />
         ) : (
           <>
             <p className="mt-3 text-base leading-6 text-[var(--text-sub)]">
-              Enter your proposal reference to review your saved quote and proceed to policy payment.
+              Enter your proposal reference to review your saved quote and continue to payment. If your policy has been
+              issued, you can view your cover note.
             </p>
             <ProposalRetrieveForm
-              initialValue={proposalNo}
+              initialValue={reference}
               notice={notice}
               loading={loading}
               onSearch={(no) => void search(no)}
               onNewQuote={startNewQuote}
-              onRetry={() => void search(proposalNo)}
+              onRetry={() => void search(reference)}
             />
           </>
         )}

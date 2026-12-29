@@ -260,7 +260,13 @@ function ReviewRoute() {
             loading={false}
             verificationFor={loadResult?.status === 'needs_verification' ? target : null}
             onSearch={search_}
-            onVerified={() => setAttempt((a) => a + 1)}
+            onVerified={(res) => {
+              if (res.next === 'policy_page') {
+                router.replace(`${base}/policy`)
+              } else {
+                setAttempt((a) => a + 1)
+              }
+            }}
             onCancelVerification={() => {
               router.replace(`/${agentCode}/travel-insurance/review`)
             }}
@@ -1014,7 +1020,7 @@ function TravellerReview({
               <span>Traveller {displayIndex ?? index + 1}</span>
               {isLead && (
                 <span className="rounded-full bg-[#e2eddb] px-2 py-0.5 text-[11px] font-semibold text-[#006838] dark:bg-[#1c3020] dark:text-[#d0e3c8]">
-                  Lead
+                  Principal
                 </span>
               )}
               <span>· {ageGroupLabel}</span>

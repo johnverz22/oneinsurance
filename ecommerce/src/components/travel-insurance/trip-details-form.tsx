@@ -8,6 +8,7 @@ import { TripDateRangeField } from '@/components/travel-insurance/trip-date-rang
 import { BirthDateField } from '@/components/travel-insurance/birth-date-field'
 import { TermsAndConditionsModal } from '@/components/travel-insurance/terms-and-conditions-modal'
 import { TripSummaryModal } from '@/components/travel-insurance/trip-summary-modal'
+import { ScrollableModal, ModalFooter, outlineBtn, primaryBtn } from '@/components/ui/scrollable-modal'
 import { QuoteCoverPanel } from '@/components/travel-insurance/quote-cover-panel'
 import { TravellerList } from '@/components/travel-insurance/traveller-list'
 import { idFilesStore, useFullQuoteResponseStore, useTravelInsuranceStore } from '@/store/travel-insurance-store'
@@ -123,6 +124,10 @@ interface TripDetailsFormProps {
   onOpenRetrieve?: () => void
   variant?: 'page' | 'modal'
   onSubmitted?: () => void
+  /** Modal variant only: drives the ScrollableModal open state. */
+  modalOpen?: boolean
+  /** Modal variant only: closes the ScrollableModal (Cancel / X / Esc). */
+  onModalClose?: () => void
 }
 
 // Error keys → the focusable control for each field (comboboxes carry the id
@@ -177,6 +182,8 @@ function TripDetailsFormInner({
   onOpenRetrieve,
   variant = 'page',
   onSubmitted,
+  modalOpen = false,
+  onModalClose,
 }: TripDetailsFormProps) {
   const router = useRouter()
   const {
@@ -373,7 +380,7 @@ function TripDetailsFormInner({
   const destinationLabelOf = (code: string) =>
     allDestinationOptions.find((o) => o.value === code)?.label || code
 
-  // Reconcile lead whenever departure date changes
+  // Reconcile principal whenever departure date changes
   const handleDepartureChange = (nextDep: string) => {
     setDeparture(nextDep)
     if (nextDep && singleReturnDate && singleReturnDate < nextDep) {
@@ -382,7 +389,7 @@ function TripDetailsFormInner({
     const { travellers: nextTravellers, reassignedToIndex } = ensureLead(travellers, nextDep)
     setTravellers(nextTravellers)
     if (reassignedToIndex !== null) {
-      setPartyNotice(`Lead changed to Traveller ${reassignedToIndex + 1}.`)
+      setPartyNotice(`Principal changed to Traveller ${reassignedToIndex + 1}.`)
     }
   }
 
@@ -406,7 +413,7 @@ function TripDetailsFormInner({
       const { travellers: ensured, reassignedToIndex } = ensureLead(sliced, departure)
       if (reassignedToIndex !== null) {
         setPartyNotice(
-          `Lead changed to Traveller ${ensured[reassignedToIndex]?.displayIndex ?? reassignedToIndex + 1}.`
+          `Principal changed to Traveller ${ensured[reassignedToIndex]?.displayIndex ?? reassignedToIndex + 1}.`
         )
       }
       return ensured
@@ -440,7 +447,7 @@ function TripDetailsFormInner({
       )
       const { travellers: ensured, reassignedToIndex } = ensureLead(updated, departure)
       if (reassignedToIndex !== null) {
-        setPartyNotice(`Lead changed to Traveller ${reassignedToIndex + 1}.`)
+        setPartyNotice(`Principal changed to Traveller ${reassignedToIndex + 1}.`)
       }
       return ensured
     })
@@ -521,7 +528,7 @@ function TripDetailsFormInner({
     agentCode,
   ])
 
-  // Backend rows follow the request order (lead first); map them back to the on-screen rows.
+  // Backend rows follow the request order (principal first); map them back to the on-screen rows.
   const viewOnlyIds = useMemo(() => {
     if (viewOnlyRows === null) {
       // Not checked yet (or the check was skipped): fall back to the insured age band
@@ -554,7 +561,7 @@ function TripDetailsFormInner({
       const { travellers: ensured, reassignedToIndex } = ensureLead(next, departure)
       if (reassignedToIndex !== null) {
         setPartyNotice(
-          `Lead changed to Traveller ${ensured[reassignedToIndex]?.displayIndex ?? reassignedToIndex + 1}.`
+          `Principal changed to Traveller ${ensured[reassignedToIndex]?.displayIndex ?? reassignedToIndex + 1}.`
         )
       }
       return ensured
@@ -794,7 +801,13 @@ function TripDetailsFormInner({
             </div>
           </div>
 
-          <form onSubmit={handleSubmit} className="mt-4 flex flex-1 flex-col sm:mt-5" aria-label="Travel insurance trip details" noValidate>
+          <form
+            onSubmit={handleSubmit}
+            id={variant === 'modal' ? 'trip-details-modal-form' : undefined}
+            className="mt-4 flex flex-1 flex-col sm:mt-5"
+            aria-label="Travel insurance trip details"
+            noValidate
+          >
             {/*
               ── Row 1: Travelling from · Destination · [Return destination] ──
               flex-wrap so it stacks on mobile.
@@ -1188,20 +1201,20 @@ function TripDetailsFormInner({
                       </button>
                     </p>
                   )}
-                  <button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="btn-primary shrink-0 w-full sm:w-auto px-8 py-2.5 text-base font-semibold disabled:opacity-50"
-                  >
-                    <span>
-                      {isSubmitting
-                        ? 'Searching plans...'
-                        : variant === 'modal'
-                        ? 'Update search'
-                        : 'Find plans'}
-                    </span>
-                    {variant !== 'modal' && <ArrowRight className="size-4" aria-hidden="true" />}
-                  </button>
+                  {/* Modal variant submits via the static modal footer button
+                      (form="trip-details-modal-form"), not this inline one. */}
+                  {variant !== 'modal' && (
+                    <button
+                      type="submit"
+                      disabled={isSubmitting}
+                      className="btn-primary shrink-0 w-full sm:w-auto px-8 py-2.5 text-base font-semibold disabled:opacity-50"
+                    >
+                      <span>
+                        {isSubmitting ? 'Searching plans...' : 'Find plans'}
+                      </span>
+                      <ArrowRight className="size-4" aria-hidden="true" />
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -1213,7 +1226,32 @@ function TripDetailsFormInner({
 
   if (variant === 'modal') return (
     <>
-      {formBody}
+      <ScrollableModal
+        open={modalOpen}
+        onClose={onModalClose ?? (() => {})}
+        title="Modify your search"
+        titleId="modify-search-title"
+        maxWidth="max-w-3xl"
+        variant="compact"
+        closeLabel="Close modify search"
+        footer={
+          <ModalFooter>
+            <button type="button" onClick={onModalClose} className={outlineBtn}>
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="trip-details-modal-form"
+              disabled={isSubmitting}
+              className={`${primaryBtn} disabled:cursor-not-allowed disabled:opacity-50`}
+            >
+              {isSubmitting ? 'Searching plans…' : 'Update search'}
+            </button>
+          </ModalFooter>
+        }
+      >
+        {formBody}
+      </ScrollableModal>
       <TermsAndConditionsModal open={tcOpen} onClose={closeTc} />
     </>
   )

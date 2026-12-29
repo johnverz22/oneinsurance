@@ -19,7 +19,7 @@ import {
 } from '@/store/travel-insurance-store'
 import { selectCoveredCounts, selectCoveredTravellerViews, selectTravellerViews } from '@/store/travel-selectors'
 import { isChildOnlyTrip, sortByDisplayIndex } from '@/utils/travel/travellers'
-import { getLeftOutTravellerIndices } from '@/utils/travel/plan-view-model'
+import { buildPlanViewModel, getLeftOutTravellerIndices } from '@/utils/travel/plan-view-model'
 import { useFullQuoteRequest } from '@/app/data/mutations/full-quote-request'
 import { InsurerLogo } from '@/components/travel-insurance/insurer-logo'
 import { resolveInsurerLogo } from '@/utils/travel/insurer-logo'
@@ -236,50 +236,71 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
     () => isChildOnlyTrip(travelDetails.travellers, departureIso),
     [travelDetails.travellers, departureIso]
   )
-  const holderRules = useMemo(() => fieldRulesForCarrier(carrierCode), [carrierCode])
-  // On a child-only trip only the policy holder uploads an ID.
-  const fieldRules = useMemo(
-    () => (isChildOnly ? { ...holderRules, requiresIdFront: false, requiresIdBack: false } : holderRules),
-    [isChildOnly, holderRules]
+  // Rule 2: Insured travellers (both adult and child) require valid ID submission.
+  const fieldRules = useMemo(() => fieldRulesForCarrier(carrierCode), [carrierCode])
+  // Rule 1: Policy holders are not required for valid ID submission.
+  // id_type and id_number are always required by the IGW API when a policyholder
+  // is sent, regardless of insurer — enforced via policyHolderSchema.
+  const holderRules = useMemo(
+    () => ({ ...fieldRules, requiresIdFront: false, requiresIdBack: false }),
+    [fieldRules]
   )
 
-  // One holder per quote: a full-quote request carries a single `policyholder`,
-  // including Individual parties that come back as one quote per traveller.
-  const [policyHolder, setPolicyHolder] = useState<PolicyHolderFormData>(() => {
-    const saved = useTravelInsuranceStore.getState().policyHolders[0]
-    if (!saved) return emptyPolicyHolder()
-    return {
-      ...saved,
-      // Files live in memory only, so a reload loses them.
-      idFrontUploaded: !!holderIdFilesStore.get(0)?.frontId,
-      idBackUploaded: !!holderIdFilesStore.get(0)?.backId,
-    }
+  // Option A: backend currently accepts one top-level policyholder per quote for all party types.
+  const isIndividualMultiPolicy =
+    isChildOnly && travelDetails.partyType === 'individual' && coveredTotal > 1
+
+  const [policyHolders, setPolicyHolders] = useState<PolicyHolderFormData[]>(() => {
+    const savedList = useTravelInsuranceStore.getState().policyHolders
+    const saved = savedList[0]
+    if (!saved) return [emptyPolicyHolder()]
+    return [{ ...saved }]
   })
-  const [holderOpen, setHolderOpen] = useState(true)
+  const [openHolderIdx, setOpenHolderIdx] = useState<Set<number>>(() => new Set([0]))
+
+  const activeHolders = useMemo(() => {
+    if (!isChildOnly) return []
+    return [policyHolders[0] ?? emptyPolicyHolder()]
+  }, [isChildOnly, policyHolders])
 
   useEffect(() => {
-    updatePolicyHolders(isChildOnly ? [policyHolder] : [])
-  }, [isChildOnly, policyHolder, updatePolicyHolders])
+    updatePolicyHolders(activeHolders)
+  }, [activeHolders, updatePolicyHolders])
 
   const handleHolderChange = useCallback(
-    (update: (prev: PolicyHolderFormData) => PolicyHolderFormData) => {
+    (idx: number, update: (prev: PolicyHolderFormData) => PolicyHolderFormData) => {
       setServerErrors((prev) =>
-        Object.fromEntries(Object.entries(prev).filter(([k]) => !k.startsWith('holder.')))
+        Object.fromEntries(
+          Object.entries(prev).filter(([k]) => !k.startsWith(`holder.${idx}.`))
+        )
       )
-      setPolicyHolder(update)
+      setPolicyHolders((prev) => {
+        const next = [...prev]
+        while (next.length <= idx) next.push(emptyPolicyHolder())
+        next[idx] = update(next[idx])
+        const wasComplete =
+          Object.keys(validatePolicyHolders(prev, holderRules, departureIso)).length === 0
+        const isNowComplete =
+          Object.keys(validatePolicyHolders(next, holderRules, departureIso)).length === 0
+        const firstCoveredIdx = displayCoveredViews[0]?.index
+        if (!wasComplete && isNowComplete && firstCoveredIdx !== undefined) {
+          setOpenIdx((s) => new Set([...s, firstCoveredIdx]))
+        }
+        return next
+      })
     },
-    []
+    [displayCoveredViews, holderRules, departureIso]
   )
 
   /* Auto-expand next traveller when current completes */
   const clientErrors = useMemo(
-    () => validateTravellers(travellers, fieldRules, canonicalDobs, departureIso, leftOutIndices, coveredLeadIdx),
-    [travellers, fieldRules, canonicalDobs, departureIso, leftOutIndices, coveredLeadIdx]
+    () => validateTravellers(travellers, fieldRules, canonicalDobs, departureIso, leftOutIndices, coveredLeadIdx, isChildOnly),
+    [travellers, fieldRules, canonicalDobs, departureIso, leftOutIndices, coveredLeadIdx, isChildOnly]
   )
   const holderErrors = useMemo(
     (): Record<string, string> =>
-      isChildOnly ? validatePolicyHolders([policyHolder], holderRules, departureIso) : {},
-    [isChildOnly, policyHolder, holderRules, departureIso]
+      isChildOnly ? validatePolicyHolders(activeHolders, holderRules, departureIso) : {},
+    [isChildOnly, activeHolders, holderRules, departureIso]
   )
   const errors = useMemo(
     (): Record<string, string> => ({ ...serverErrors, ...clientErrors, ...holderErrors }),
@@ -300,9 +321,9 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
         const next = prev.map((p, j) => (j === i ? update(p) : p))
         // Auto-expand next covered traveller if this one just became error-free
         const wasComplete =
-          !Object.keys(validateTravellers(prev, fieldRules, canonicalDobs, departureIso, leftOutIndices, coveredLeadIdx)).some((k) => k.startsWith(`${i}.`))
+          !Object.keys(validateTravellers(prev, fieldRules, canonicalDobs, departureIso, leftOutIndices, coveredLeadIdx, isChildOnly)).some((k) => k.startsWith(`${i}.`))
         const isNowComplete =
-          !Object.keys(validateTravellers(next, fieldRules, canonicalDobs, departureIso, leftOutIndices, coveredLeadIdx)).some((k) => k.startsWith(`${i}.`))
+          !Object.keys(validateTravellers(next, fieldRules, canonicalDobs, departureIso, leftOutIndices, coveredLeadIdx, isChildOnly)).some((k) => k.startsWith(`${i}.`))
         const displayPos = displayCoveredViews.findIndex((tv) => tv.index === i)
         const nextIdx =
           displayPos >= 0 ? displayCoveredViews[displayPos + 1]?.index : undefined
@@ -312,13 +333,18 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
         return next
       })
     },
-    [displayCoveredViews, fieldRules, canonicalDobs, departureIso, leftOutIndices, coveredLeadIdx]
+    [displayCoveredViews, fieldRules, canonicalDobs, departureIso, leftOutIndices, coveredLeadIdx, isChildOnly]
   )
 
   const provider = COMPANIES.find((c) => c.carrierCode === carrierCode)
   const insurer = provider?.companyName || plan.CarrierProductName || carrierCode
   const logo = resolveInsurerLogo(carrierCode, plan.LogoUrl)
   const basePremiumStr = String(plan.DuePremium || plan.GrossPremium || plan.BeforeVatPremium || '0')
+  const planVm = useMemo(
+    () => buildPlanViewModel(plan, travellerViews, travelDetails.partyType),
+    [plan, travellerViews, travelDetails.partyType]
+  )
+  const policyTotalFormatted = formatPHP(plan.DuePremium ?? planVm.total ?? 0)
   const planName = (plan.CarrierPlanDesc || plan.CarrierProductName || '').trim()
 
   const benefitGroups = useMemo(() => groupBenefits(plan), [plan])
@@ -375,7 +401,13 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
     if (keys.length) {
       const bad = new Set(keys.map(travellerOf))
       setOpenIdx((prev) => new Set([...prev, ...bad]))
-      if (keys.some((k) => k.startsWith('holder.'))) setHolderOpen(true)
+      const badHolders = keys
+        .map((k) => k.match(/^holder\.(\d+)\./)?.[1])
+        .filter((v): v is string => v !== undefined)
+        .map(Number)
+      if (badHolders.length) {
+        setOpenHolderIdx((prev) => new Set([...prev, ...badHolders]))
+      }
       // Focus + scroll to the first invalid field; the role=alert summary
       // above the form announces the error count on its own.
       focusFirstError(keys)
@@ -390,21 +422,23 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
     setCompareAgainBanner(null)
     setServerErrors({})
     try {
-      const holder = isChildOnly ? policyHolder : null
+      const holders = isChildOnly ? activeHolders : []
       const request = mapToIgwFullQuoteRequest(
-        { travelDetails, coverageOption, travelersInfo: travellers, policyHolder: holder },
+        {
+          travelDetails,
+          coverageOption,
+          travelersInfo: travellers,
+          policyHolder: holders[0] ?? null,
+        },
         clientRequest.id ?? '',
         agentCode
       )
       const response = await requestFullQuote({
         fullQuoteRequest: request,
-        // Child-only trips send the holder's ID images and no traveller images.
-        idImages: (holder
-          ? Array.from(holderIdFilesStore.values()).map((f) => ({ person: holder, ...f }))
-          : Array.from(idFilesStore.entries())
-              .filter(([i]) => !leftOutIndices.has(i) && travellers[i])
-              .map(([i, f]) => ({ person: travellers[i], ...f }))
-        )
+        // Insured travellers (both adult and child) submit their ID images.
+        idImages: Array.from(idFilesStore.entries())
+          .filter(([i]) => !leftOutIndices.has(i) && travellers[i])
+          .map(([i, f]) => ({ person: travellers[i], ...f }))
           .filter((f) => f.frontId && f.backId)
           .map(({ person, frontId, backId }) => ({
             fileName: `${person.firstName.toLowerCase()}-${person.lastName.toLowerCase()}`,
@@ -444,6 +478,23 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
             principalLogError = true
             continue
           }
+          const holderTravellerMatch = key.match(/^travellers\.(\d+)\.policyholder\.(.+)$/)
+          if (holderTravellerMatch) {
+            const hIdx = Number(holderTravellerMatch[1])
+            const path = holderTravellerMatch[2]
+              .replace('address.postal_code', 'address.zipCode')
+              .replace(/address\.(city|province)_code/, 'address.$1')
+              .replace('date_of_birth', 'dateOfBirth')
+              .replace('first_name', 'firstName')
+              .replace('middle_name', 'middleName')
+              .replace('last_name', 'lastName')
+              .replace('id_type', 'idType')
+              .replace('id_number', 'idNumber')
+              .replace(/^mobile$/, 'mobileNumber')
+            mappedErrors[`holder.${hIdx}.${path}`] = msg
+            otherDetails.push(msg)
+            continue
+          }
           if (key.startsWith('policyholder.')) {
             const path = key
               .slice('policyholder.'.length)
@@ -477,7 +528,9 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
           setAttempted(true)
           const bad = new Set(Object.keys(mappedErrors).map(travellerOf))
           setOpenIdx((prev) => new Set([...prev, ...bad]))
-          if (Object.keys(mappedErrors).some((k) => k.startsWith('holder.'))) setHolderOpen(true)
+          if (Object.keys(mappedErrors).some((k) => k.startsWith('holder.'))) {
+            setOpenHolderIdx((prev) => new Set([...prev, 0]))
+          }
           setReviewOpen(false)
           focusFirstError(Object.keys(mappedErrors))
           return
@@ -503,7 +556,7 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
         travelDetails,
         coverageOption,
         travelersInfo: travellers,
-        policyHolder: holder,
+        policyHolder: holders[0] ?? null,
       })
       const apiResponse: FullQuoteResponse = { success: true, message: response.message, data: policyData }
       FullQuoteResponseSchema.parse(apiResponse)
@@ -674,98 +727,184 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
             </div>
 
             {/* Traveller form */}
-            <form noValidate className="space-y-5" onSubmit={handleReview} id="traveller-form">
-              <div className="flex flex-wrap items-end justify-between gap-3">
-                <div>
-                  <h2 className="text-lg font-semibold sm:text-xl">Traveller information</h2>
-                  <p className="mt-1.5 text-base leading-6 text-[var(--text-muted)]">
-                    Enter details as shown on each traveller&apos;s ID.
-                  </p>
-                  {isChildOnly ? (
-                    <p className="mt-1.5 text-base leading-6 text-[var(--text-muted)]">
-                      All travellers are children, so an adult policy holder is required.
-                      {coveredTotal > 1 && ' One policy holder covers all of them on this quote.'}
-                    </p>
-                  ) : coveredTotal > 1 && coveredLeadView ? (
-                    <p className="mt-1.5 text-base leading-6 text-[var(--text-muted)]">
-                      Traveller {coveredLeadView.displayIndex} is the <strong className="font-semibold text-[var(--text-sub)]">Lead</strong> and policyholder for payment and policy correspondence.
-                    </p>
-                  ) : null}
-                </div>
-                <button
-                  type="button"
-                  onClick={handleEditTravellers}
-                  className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--primary)] underline underline-offset-4 hover:no-underline dark:text-[#d0e3c8]"
-                >
-                  Edit travellers
-                </button>
-              </div>
+            <form noValidate className="space-y-6" onSubmit={handleReview} id="traveller-form">
+              {(() => {
+                const renderTravellerCard = (
+                  tv: (typeof displayCoveredViews)[number],
+                  policyMeta?: { label?: string; premium?: string }
+                ) => {
+                  const i = tv.index
+                  const t = travellers[i]
+                  if (!t) return null
+                  return (
+                    <TravellerCard
+                      key={tv.id || i}
+                      index={i}
+                      displayIndex={t.displayIndex ?? tv.displayIndex}
+                      isLead={tv.isLead}
+                      ageGroup={tv.ageGroup ?? 'adult'}
+                      data={t}
+                      errors={errors}
+                      showErrors={attempted}
+                      open={openIdx.has(i)}
+                      onToggle={(open) =>
+                        setOpenIdx((prev) => {
+                          if (prev.has(i) === open) return prev
+                          const next = new Set(prev)
+                          if (open) next.add(i)
+                          else next.delete(i)
+                          return next
+                        })
+                      }
+                      onChange={(update) => handleTravellerChange(i, update)}
+                      onOpenAgreement={() => setAgreementOpen(true)}
+                      principalTraveller={!tv.isLead ? travellers[coveredLeadIdx] : undefined}
+                      rules={fieldRules}
+                      addonGroups={addonGroups}
+                      onEditTravellers={handleEditTravellers}
+                      onScanningChange={(scanning) =>
+                        setScanningTravellers((prev) => {
+                          const next = new Set(prev)
+                          if (scanning) next.add(i)
+                          else next.delete(i)
+                          return next
+                        })
+                      }
+                      isChildOnlyTrip={isChildOnly}
+                      policyHolder={isChildOnly ? (activeHolders[0] ?? emptyPolicyHolder()) : undefined}
+                      policyLabel={policyMeta?.label}
+                      policyPremium={policyMeta?.premium}
+                    />
+                  )
+                }
 
-              {displayCoveredViews.map((tv) => {
-                const i = tv.index
-                const t = travellers[i]
-                if (!t) return null
-                return (
-                  <TravellerCard
-                    key={tv.id || i}
-                    index={i}
-                    displayIndex={t.displayIndex ?? tv.displayIndex}
-                    isLead={tv.isLead}
-                    ageGroup={tv.ageGroup ?? 'adult'}
-                    data={t}
+                const renderHolderCard = (subtitle: string) => (
+                  <PolicyHolderCard
+                    index={0}
+                    subtitle={subtitle}
+                    data={activeHolders[0] ?? emptyPolicyHolder()}
                     errors={errors}
                     showErrors={attempted}
-                    open={openIdx.has(i)}
+                    open={openHolderIdx.has(0)}
                     onToggle={(open) =>
-                      setOpenIdx((prev) => {
-                        if (prev.has(i) === open) return prev
+                      setOpenHolderIdx((prev) => {
                         const next = new Set(prev)
-                        if (open) next.add(i)
-                        else next.delete(i)
+                        if (open) next.add(0)
+                        else next.delete(0)
                         return next
                       })
                     }
-                    onChange={(update) => handleTravellerChange(i, update)}
+                    onChange={(u) => handleHolderChange(0, u)}
                     onOpenAgreement={() => setAgreementOpen(true)}
-                    principalTraveller={!tv.isLead ? travellers[coveredLeadIdx] : undefined}
-                    rules={fieldRules}
-                    addonGroups={addonGroups}
-                    onEditTravellers={handleEditTravellers}
+                    rules={holderRules}
+                    departureIso={departureIso}
                     onScanningChange={(scanning) =>
                       setScanningTravellers((prev) => {
                         const next = new Set(prev)
-                        if (scanning) next.add(i)
-                        else next.delete(i)
+                        if (scanning) next.add(-1)
+                        else next.delete(-1)
                         return next
                       })
                     }
-                    isChildOnlyTrip={isChildOnly}
                   />
                 )
-              })}
 
-              {isChildOnly && (
-                <PolicyHolderCard
-                  index={0}
-                  data={policyHolder}
-                  errors={errors}
-                  showErrors={attempted}
-                  open={holderOpen}
-                  onToggle={setHolderOpen}
-                  onChange={handleHolderChange}
-                  onOpenAgreement={() => setAgreementOpen(true)}
-                  rules={holderRules}
-                  departureIso={departureIso}
-                  onScanningChange={(scanning) =>
-                    setScanningTravellers((prev) => {
-                      const next = new Set(prev)
-                      if (scanning) next.add(-1)
-                      else next.delete(-1)
-                      return next
-                    })
-                  }
-                />
-              )}
+                if (!isChildOnly) {
+                  return (
+                    <div className="space-y-5">
+                      <div className="flex flex-wrap items-end justify-between gap-3">
+                        <div>
+                          <h2 className="text-lg font-semibold sm:text-xl">Traveller information</h2>
+                          <p className="mt-1.5 text-base leading-6 text-[var(--text-muted)]">
+                            Enter details as shown on each traveller&apos;s ID.
+                          </p>
+                          {coveredTotal > 1 && coveredLeadView && (
+                            <p className="mt-1.5 text-base leading-6 text-[var(--text-muted)]">
+                              Traveller {coveredLeadView.displayIndex} is the{' '}
+                              <strong className="font-semibold text-[var(--text-sub)]">Principal</strong>{' '}
+                              and policyholder for payment and policy correspondence.
+                            </p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleEditTravellers}
+                          className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--primary)] underline underline-offset-4 hover:no-underline dark:text-[#d0e3c8]"
+                        >
+                          Edit travellers
+                        </button>
+                      </div>
+                      {displayCoveredViews.map((tv) => renderTravellerCard(tv))}
+                    </div>
+                  )
+                }
+
+                return (
+                  <>
+                    {/* 1. Policy holder (separate section above Traveller information) */}
+                    <section aria-labelledby="policy-holder-heading" className="space-y-4">
+                      <div>
+                        <h2 id="policy-holder-heading" className="text-lg font-semibold sm:text-xl">
+                          Policy holder
+                        </h2>
+                        <p className="mt-1.5 text-base leading-6 text-[var(--text-muted)]">
+                          {isIndividualMultiPolicy
+                            ? 'Adult responsible for payment and policy correspondence across all policies on this quote.'
+                            : 'Adult responsible for payment and policy correspondence. Contact and address prefill each child.'}
+                        </p>
+                      </div>
+                      {renderHolderCard(
+                        isIndividualMultiPolicy
+                          ? 'Adult · applies to all policies'
+                          : 'Adult · fill this first'
+                      )}
+                    </section>
+
+                    {/* 2. Child travellers (grouped by policy, no outer box) */}
+                    <section aria-labelledby="traveller-info-heading" className="space-y-4 pt-2">
+                      <div className="flex flex-wrap items-end justify-between gap-3">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <h2 id="traveller-info-heading" className="text-lg font-semibold sm:text-xl">
+                              Traveller information
+                            </h2>
+                            {!isIndividualMultiPolicy && (
+                              <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--subtle)] px-2.5 py-0.5 text-xs font-semibold text-[var(--text-sub)]">
+                                Policy · covers {plural(coveredTotal, 'traveller')} · {policyTotalFormatted}
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-1.5 text-base leading-6 text-[var(--text-muted)]">
+                            {isIndividualMultiPolicy
+                              ? 'Each child gets their own policy. Enter details as shown on each child’s ID.'
+                              : 'Enter details as shown on each child’s ID.'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleEditTravellers}
+                          className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--primary)] underline underline-offset-4 hover:no-underline dark:text-[#d0e3c8]"
+                        >
+                          Edit travellers
+                        </button>
+                      </div>
+
+                      {isIndividualMultiPolicy
+                        ? displayCoveredViews.map((tv, idx) => {
+                            const rowPremium = planVm.rows.find((r) => r.index === tv.index)?.premium
+                            return renderTravellerCard(tv, {
+                              label: `Policy ${idx + 1}`,
+                              premium:
+                                rowPremium !== null && rowPremium !== undefined
+                                  ? formatPHP(rowPremium)
+                                  : undefined,
+                            })
+                          })
+                        : displayCoveredViews.map((tv) => renderTravellerCard(tv))}
+                    </section>
+                  </>
+                )
+              })()}
 
               {/* ── Desktop: notice above CTA (spec D) ── */}
               <div className="hidden sm:block lg:hidden">
@@ -908,7 +1047,7 @@ function QuoteContent({ agentCode, onEditTrip }: { agentCode: string; onEditTrip
         planName={planName}
         addons={chosenAddonNames}
         travellerViews={coveredTravellerViews}
-        policyHolder={isChildOnly ? policyHolder : null}
+        policyHolder={isChildOnly ? (activeHolders[0] ?? null) : null}
       />
     </>
   )

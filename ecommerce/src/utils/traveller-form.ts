@@ -85,7 +85,8 @@ export function validateTravellers(
   canonicalDobs?: readonly string[],
   _departureIso?: string,
   leftOutIndices?: ReadonlySet<number>,
-  requiredEmailIndex = 0
+  requiredEmailIndex = 0,
+  _isChildOnly = false
 ): Record<string, string> {
   const errors: Record<string, string> = {}
   const add = (key: string, message: string) => {
@@ -101,7 +102,7 @@ export function validateTravellers(
       if (leftOutIndices?.has(idx)) {
         continue
       }
-      // Only the effective lead requires an email; other covered travellers may omit it.
+      // Only the effective principal requires an email; other covered travellers may omit it.
       if (path[1] === 'email' && idx !== requiredEmailIndex && !travellers[idx]?.email?.trim()) {
         continue
       }
@@ -153,8 +154,6 @@ export const emptyPolicyHolder = (): PolicyHolderFormData => ({
   dateOfBirth: null as unknown as Date,
   idType: 'PAS',
   idNumber: '',
-  idFrontUploaded: false,
-  idBackUploaded: false,
   email: '',
   mobileNumber: '',
   address: { province: '', city: '', zipCode: '', line1: '', line2: '' },
@@ -165,7 +164,8 @@ export const emptyPolicyHolder = (): PolicyHolderFormData => ({
 export function validatePolicyHolders(
   holders: readonly PolicyHolderFormData[],
   rules: TravellerFieldRules,
-  departureIso: string
+  departureIso: string,
+  skipIndices?: ReadonlySet<number>
 ): Record<string, string> {
   const errors: Record<string, string> = {}
   const add = (key: string, message: string) => {
@@ -173,6 +173,7 @@ export function validatePolicyHolders(
   }
 
   holders.forEach((h, i) => {
+    if (skipIndices?.has(i)) return
     const prefix = `holder.${i}`
     const dob = h.dateOfBirth
     if (!(dob instanceof Date) || isNaN(dob.getTime())) {
@@ -191,12 +192,6 @@ export function validatePolicyHolders(
       }
     }
 
-    if (rules.requiresIdFront && !h.idFrontUploaded) {
-      add(`${prefix}.idFrontUploaded`, 'Front ID upload is required')
-    }
-    if (rules.requiresIdBack && !h.idBackUploaded) {
-      add(`${prefix}.idBackUploaded`, 'Back ID upload is required')
-    }
     if (rules.requiresAddressLine2 && !h.address.line2?.trim()) {
       add(`${prefix}.address.line2`, 'Address Line 2 is required')
     }

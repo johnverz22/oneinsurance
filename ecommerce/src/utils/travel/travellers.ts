@@ -78,7 +78,7 @@ export function reconcilePartyAndCount(
 
 export interface EnsureLeadResult {
   travellers: TravellerEntry[]
-  /** Index in `travellers` of the newly promoted lead, or null if unchanged. */
+  /** Index in `travellers` of the newly promoted principal, or null if unchanged. */
   reassignedToIndex: number | null
 }
 
@@ -92,8 +92,8 @@ export function isChildOnlyTrip(
 }
 
 /**
- * Ensure exactly one lead exists, and if `departureIso` is valid and the
- * current lead is not an adult (>= 18 on departure), auto-reassign to the
+ * Ensure exactly one principal exists, and if `departureIso` is valid and the
+ * current principal is not an adult (>= 18 on departure), auto-reassign to the
  * first adult row.
  */
 export function ensureLead(
@@ -133,7 +133,7 @@ export function ensureLead(
 }
 
 /**
- * Move the lead traveller to index 0 while preserving the relative entry order
+ * Move the principal traveller to index 0 while preserving the relative entry order
  * of all other travellers.
  */
 export function normalizeTravellerOrder(
@@ -165,7 +165,7 @@ export function nextDisplayIndex(travellers: readonly TravellerEntry[]): number 
 /**
  * Sort items by their 1-based `displayIndex` (falling back to array position)
  * so UI lists keep the user's original entry order even when the store holds
- * lead-first normalized order for the backend.
+ * principal-first normalized order for the backend.
  */
 export function sortByDisplayIndex<T extends { displayIndex?: number }>(
   items: readonly T[]
@@ -265,14 +265,14 @@ export function validateTravellerSet(
 
   const leads = travellers.filter((t) => t.isLead)
   if (leads.length !== 1) {
-    errors['travellers.lead'] = 'Exactly one traveller must be the lead.'
+    errors['travellers.lead'] = 'Exactly one traveller must be the principal.'
   } else if (
     hasDeparture &&
     !childOnly &&
     !errors['travellers.adult'] &&
     deriveAgeGroup(leads[0].dateOfBirth, departureIso) !== 'adult'
   ) {
-    errors['travellers.lead'] = 'Lead traveller must be 18 or older on the departure date.'
+    errors['travellers.lead'] = 'Principal traveller must be 18 or older on the departure date.'
   }
 
   return errors

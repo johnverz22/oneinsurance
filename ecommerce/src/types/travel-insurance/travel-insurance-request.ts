@@ -106,7 +106,7 @@ export const travelInsuranceSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['travellers'],
-        message: 'Exactly one traveller must be the lead',
+        message: 'Exactly one traveller must be the principal',
       })
     }
 
@@ -128,7 +128,7 @@ export const travelInsuranceSchema = z
         ctx.addIssue({
           code: 'custom',
           path: ['travellers'],
-          message: 'Lead traveller must be 18 or older on the departure date.',
+          message: 'Principal traveller must be 18 or older on the departure date.',
         })
       }
     }
@@ -403,15 +403,25 @@ export const personalInfoSchema = z
   })
 
 export const POLICY_HOLDER_RELATIONSHIPS = [
-  'Parent',
-  'Guardian',
-  'Grandparent',
-  'Sibling',
-  'Aunt/Uncle',
-  'Other',
+  { value: 'parent', label: 'Parent' },
+  { value: 'guardian', label: 'Guardian' },
+  { value: 'other', label: 'Other' },
 ] as const
 
-/** Adult who buys cover for a child-only trip. Not a traveller, not insured. */
+export function formatPolicyHolderRelationship(value: string): string {
+  const match = POLICY_HOLDER_RELATIONSHIPS.find(
+    (r) => r.value === value.toLowerCase()
+  )
+  if (match) return match.label
+  return value ? value.charAt(0).toUpperCase() + value.slice(1) : ''
+}
+
+/**
+ * Adult who buys cover for a child-only trip. Not a traveller, not insured.
+ * id_type and id_number are required by the IGW API whenever a policyholder
+ * object is sent — this applies to both Malayan and Oona.
+ * No ID image upload: the API has no image slot for the policyholder.
+ */
 export const policyHolderSchema = z
   .object({
     relationship: z.string().min(1, 'Relationship is required'),
@@ -424,8 +434,6 @@ export const policyHolderSchema = z
     idType: PhilippineIdType,
     idNumber: z.string().min(1, 'ID number is required'),
     idNumberMasked: z.boolean().optional(),
-    idFrontUploaded: z.boolean(),
-    idBackUploaded: z.boolean(),
     email: z.string().email('Enter a valid email'),
     mobileNumber: z.string().regex(/^9\d{9}$/, {
       message: 'Mobile number must start with 9 and be 10 digits long',
@@ -443,13 +451,16 @@ export const policyHolderSchema = z
     is_data_sharing_consent: z.boolean().refine((v) => v === true, { message: 'Required *' }),
   })
   .superRefine((data, ctx) => {
-    const result = formatValidators[data.idType]?.safeParse(data.idNumber)
-    if (data.idNumber && result && !result.success) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['idNumber'],
-        message: result.error.issues[0]?.message ?? `Invalid format for ${data.idType}`,
-      })
+    const validator = formatValidators[data.idType]
+    if (data.idNumber && validator) {
+      const result = validator.safeParse(data.idNumber)
+      if (!result.success) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['idNumber'],
+          message: result.error.issues[0]?.message ?? `Invalid format for ${data.idType}`,
+        })
+      }
     }
   })
 

@@ -3,15 +3,19 @@
 import { useEffect, useState } from 'react'
 import { format } from 'date-fns'
 import { Loader2 } from 'lucide-react'
-import { PH_ID_TYPES, PersonalInfoFormData, PolicyHolderFormData } from '@/types/travel-insurance/travel-insurance-request'
+import { formatPolicyHolderRelationship, PH_ID_TYPES, PersonalInfoFormData, PolicyHolderFormData } from '@/types/travel-insurance/travel-insurance-request'
 import type { TravellerView } from '@/types/travel-insurance/travellers'
 import { getCityNameByCityCode, getProvinceNameByProvCode } from '@/utils/address-util'
 import { titleCase } from '@/utils/trip-summary'
-import { ScrollableModal } from '@/components/ui/scrollable-modal'
+import {
+  ScrollableModal,
+  ModalFooter,
+  outlineBtn,
+  primaryBtn,
+} from '@/components/ui/scrollable-modal'
 import { sortByDisplayIndex } from '@/utils/travel/travellers'
 
-const outlineBtn =
-  'inline-flex min-h-11 items-center justify-center rounded-md border border-[#006838] px-4 py-2 text-sm font-semibold text-[#006838] hover:bg-[#f1f2f0] dark:border-[#707873] dark:text-[var(--text-main)] dark:hover:bg-[#303232]'
+// ─── DataSharingDialog ────────────────────────────────────────────────────────
 
 export function DataSharingDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
@@ -23,6 +27,13 @@ export function DataSharingDialog({ open, onClose }: { open: boolean; onClose: (
       descriptionId="data-sharing-intro"
       maxWidth="max-w-4xl"
       closeLabel="Close data sharing agreement"
+      footer={
+        <ModalFooter>
+          <button type="button" onClick={onClose} className={outlineBtn}>
+            Close
+          </button>
+        </ModalFooter>
+      }
     >
       <p id="data-sharing-intro" className="text-base leading-6">
         By agreeing, you authorise the use and sharing of the information provided for this insurance application,
@@ -35,14 +46,11 @@ export function DataSharingDialog({ open, onClose }: { open: boolean; onClose: (
         <li><strong>Your choices.</strong> You may request access or corrections, or ask about withdrawing consent, by contacting One Insurance. Withdrawal may affect the services that can be provided.</li>
         <li><strong>Other travellers.</strong> When providing information for another person, you confirm that you have their authority or are authorised to act for a minor.</li>
       </ol>
-      <div className="mt-6 flex justify-end sm:justify-start">
-        <button type="button" onClick={onClose} className={outlineBtn}>
-          Close
-        </button>
-      </div>
     </ScrollableModal>
   )
 }
+
+// ─── EditTravellersDialog ─────────────────────────────────────────────────────
 
 interface EditTravellersDialogProps {
   open: boolean
@@ -58,27 +66,28 @@ export function EditTravellersDialog({ open, onClose, onConfirm }: EditTraveller
       title="Edit travellers?"
       titleId="edit-travellers-title"
       maxWidth="max-w-md"
+      variant="compact"
       closeLabel="Close edit travellers dialog"
+      footer={
+        <ModalFooter>
+          <button type="button" onClick={onClose} className={outlineBtn}>
+            Keep editing
+          </button>
+          <button type="button" onClick={onConfirm} className={primaryBtn}>
+            Go back &amp; compare
+          </button>
+        </ModalFooter>
+      }
     >
       <p className="text-base leading-6 text-[var(--text-sub)]">
         You&apos;ll go back to Step 1 to change your search and compare plans again.
         All traveller details you&apos;ve entered will be lost.
       </p>
-      <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-        <button type="button" onClick={onClose} className={outlineBtn}>
-          Keep editing
-        </button>
-        <button
-          type="button"
-          onClick={onConfirm}
-          className="btn-primary inline-flex min-h-11 items-center justify-center px-5 py-3 text-base font-semibold"
-        >
-          Go back &amp; compare
-        </button>
-      </div>
     </ScrollableModal>
   )
 }
+
+// ─── ReviewDialog ─────────────────────────────────────────────────────────────
 
 export interface ReviewTrip {
   route: string
@@ -113,14 +122,10 @@ const Row = ({ label, value, wide }: { label: string; value?: string | null; wid
   </div>
 )
 
-function ApprovalForm({
-  onClose,
-  onSubmit,
-  submitting,
-  error,
-}: Pick<ReviewDialogProps, 'onClose' | 'onSubmit' | 'submitting' | 'error'>) {
+function useApproval(submitting: boolean) {
   const [approved, setApproved] = useState(false)
   const [slow, setSlow] = useState(false)
+
   useEffect(() => {
     if (!submitting) return
     const t = setTimeout(() => setSlow(true), 10_000)
@@ -129,65 +134,8 @@ function ApprovalForm({
       setSlow(false)
     }
   }, [submitting])
-  return (
-    <form
-      className="mt-6 border-t border-[#dfe7df] pt-6 dark:border-[#3d4140]"
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (approved && !submitting) onSubmit()
-      }}
-    >
-      <label className="flex items-start gap-3 text-base leading-6">
-        <input
-          type="checkbox"
-          checked={approved}
-          onChange={(e) => setApproved(e.target.checked)}
-          className="mt-1 size-4 shrink-0 accent-[#006838]"
-        />
-        <span>I have reviewed the details above and approve this application for submission.</span>
-      </label>
-      <p className="mt-3 text-xs leading-5 text-[var(--text-muted)] dark:text-[var(--text-sub)]">
-        Generated proposals cannot be edited. Changes after submission require cancellation and a new quote.
-      </p>
-      <p role="status" className="mt-3 text-sm text-[var(--text-muted)] dark:text-[var(--text-sub)]">
-        {submitting
-          ? slow
-            ? 'This is taking longer than usual. Please keep this page open — we will stop and let you retry after 60 seconds.'
-            : 'Verifying your details and generating your quote…'
-          : ''}
-      </p>
-      {error && !submitting && (
-        <div role="alert" className="mt-3 min-w-0 wrap-anywhere text-base leading-6 text-red-700 dark:text-red-300">
-          <p>{error.message}</p>
-          {error.details.length > 0 && (
-            <ul className="mt-1 list-disc pl-5">
-              {error.details.map((d) => (
-                <li key={d}>{d}</li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-      <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-        <button type="button" onClick={onClose} disabled={submitting} className={outlineBtn}>
-          Back to edit
-        </button>
-        <button
-          type="submit"
-          disabled={!approved || submitting}
-          className="btn-primary inline-flex min-h-11 items-center justify-center gap-2 px-5 py-3 text-base font-semibold disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {submitting ? (
-            <>
-              <Loader2 className="size-4 animate-spin" aria-hidden /> Generating quote…
-            </>
-          ) : (
-            error ? 'Try again →' : 'Approve and submit →'
-          )}
-        </button>
-      </div>
-    </form>
-  )
+
+  return { approved, setApproved, slow }
 }
 
 const sectionTitle = 'text-lg font-semibold text-[#006838] dark:text-[#d0e3c8]'
@@ -207,8 +155,8 @@ export function ReviewDialog({
   travellerViews,
   policyHolder,
 }: ReviewDialogProps) {
-  // Prevent backdrop-click dismissal while a submission is in flight
   const handleClose = () => !submitting && onClose()
+  const { approved, setApproved, slow } = useApproval(submitting)
 
   return (
     <ScrollableModal
@@ -217,6 +165,27 @@ export function ReviewDialog({
       title="Review your application"
       titleId="application-review-title"
       closeLabel="Close application review"
+      footer={
+        <ModalFooter>
+          <button type="button" onClick={handleClose} disabled={submitting} className={outlineBtn}>
+            Back to edit
+          </button>
+          <button
+            type="submit"
+            form="review-approval-form"
+            disabled={!approved || submitting}
+            className={`${primaryBtn} disabled:cursor-not-allowed disabled:opacity-50`}
+          >
+            {submitting ? (
+              <>
+                <Loader2 className="size-4 animate-spin" aria-hidden /> Generating quote…
+              </>
+            ) : (
+              error ? 'Try again →' : 'Approve and submit →'
+            )}
+          </button>
+        </ModalFooter>
+      }
     >
       <p className="text-base leading-6 text-[var(--text-muted)] dark:text-[var(--text-sub)]">
         Check the travel, identity and plan details below before approving and submitting your application.
@@ -243,7 +212,7 @@ export function ReviewDialog({
                 label="Full name"
                 value={[policyHolder.firstName, policyHolder.middleName, policyHolder.lastName, policyHolder.suffix !== 'No Suffix' ? policyHolder.suffix : ''].filter(Boolean).join(' ')}
               />
-              <Row label="Relationship" value={policyHolder.relationship} />
+              <Row label="Relationship" value={formatPolicyHolderRelationship(policyHolder.relationship)} />
               <Row label="Date of birth" value={policyHolder.dateOfBirth ? format(policyHolder.dateOfBirth, 'MMM d, yyyy') : ''} />
               <Row label="Email" value={policyHolder.email} />
               <Row label="Mobile" value={policyHolder.mobileNumber ? `+63 ${policyHolder.mobileNumber}` : ''} />
@@ -259,7 +228,6 @@ export function ReviewDialog({
                   policyHolder.address.zipCode,
                 ].filter(Boolean).join(', ')}
               />
-              <Row label="Front of ID" value={policyHolder.idFrontUploaded ? 'Uploaded' : ''} />
             </dl>
           </section>
         )}
@@ -274,12 +242,8 @@ export function ReviewDialog({
               })
             ).map(({ t, i, displayIndex, view }) => {
               const ageLabel = view?.ageGroup
-                ? view.ageGroup === 'child'
-                  ? 'Child'
-                  : 'Adult'
-                : i < adults
-                  ? 'Adult'
-                  : 'Child'
+                ? view.ageGroup === 'child' ? 'Child' : 'Adult'
+                : i < adults ? 'Adult' : 'Child'
               const name = [t.firstName, t.middleName, t.lastName, t.suffix && t.suffix !== 'No Suffix' ? t.suffix : '']
                 .filter(Boolean)
                 .join(' ')
@@ -294,9 +258,7 @@ export function ReviewDialog({
                 .join(', ')
               return (
                 <div key={i} className="rounded-md border border-[#dfe7df] bg-[#f1f2f0] p-4 dark:border-[#3d4140] dark:bg-[#303232]">
-                  <h4 className="font-semibold">
-                    Traveller {displayIndex} · {ageLabel}
-                  </h4>
+                  <h4 className="font-semibold">Traveller {displayIndex} · {ageLabel}</h4>
                   <dl className="mt-3 grid gap-4 text-sm sm:grid-cols-2">
                     <Row label="Full name" value={name} />
                     <Row label="Gender" value={t.gender === 'M' ? 'Male' : 'Female'} />
@@ -356,7 +318,48 @@ export function ReviewDialog({
         </section>
       </div>
 
-      <ApprovalForm onClose={handleClose} onSubmit={onSubmit} submitting={submitting} error={error} />
+      {/* Approval declaration lives in the body; the footer submit button
+          references this form via its id. */}
+      <form
+        id="review-approval-form"
+        className="mt-6 space-y-3 border-t border-[#dfe7df] pt-6 dark:border-[#3d4140]"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (approved && !submitting) onSubmit()
+        }}
+      >
+        <label className="flex items-start gap-3 text-base leading-6">
+          <input
+            type="checkbox"
+            checked={approved}
+            onChange={(e) => setApproved(e.target.checked)}
+            className="mt-1 size-4 shrink-0 accent-[#006838]"
+          />
+          <span>I have reviewed the details above and approve this application for submission.</span>
+        </label>
+        <p className="text-xs leading-5 text-[var(--text-muted)] dark:text-[var(--text-sub)]">
+          Generated proposals cannot be edited. Changes after submission require cancellation and a new quote.
+        </p>
+        {submitting && (
+          <p role="status" className="text-sm text-[var(--text-muted)] dark:text-[var(--text-sub)]">
+            {slow
+              ? 'This is taking longer than usual. Please keep this page open — we will stop and let you retry after 60 seconds.'
+              : 'Verifying your details and generating your quote…'}
+          </p>
+        )}
+        {error && !submitting && (
+          <div role="alert" className="min-w-0 wrap-anywhere text-base leading-6 text-red-700 dark:text-red-300">
+            <p>{error.message}</p>
+            {error.details.length > 0 && (
+              <ul className="mt-1 list-disc pl-5">
+                {error.details.map((d) => (
+                  <li key={d}>{d}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </form>
     </ScrollableModal>
   )
 }

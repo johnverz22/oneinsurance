@@ -54,7 +54,7 @@ interface TravellerCardProps {
   onToggle: (open: boolean) => void
   onChange: (update: (prev: PersonalInfoFormData) => PersonalInfoFormData) => void
   onOpenAgreement: () => void
-  /** Lead traveller (index 0) data for copying address/contact (omit for lead card itself) */
+  /** Principal traveller (index 0) data for copying address/contact (omit for principal card itself) */
   principalTraveller?: PersonalInfoFormData
   /** Selected insurer's field rules — drive required vs optional marking */
   rules: TravellerFieldRules
@@ -69,7 +69,14 @@ interface TravellerCardProps {
   onScanningChange?: (scanning: boolean) => void
   /** Child-only trip: the policy holder's ID is collected instead of the travellers'. */
   isChildOnlyTrip?: boolean
-  /** Whether this traveller is the effective Lead for the quote (defaults to index === 0). */
+  /**
+   * When true (total travellers === 1), the DOB must be an adult age (≥ 18 on
+   * departure). Used to show a proactive warning and restrict the date input max.
+   */
+  isSingleTraveller?: boolean
+  /** Departure date as YYYY-MM-DD — required for child-DOB max calculation. */
+  departureIso?: string
+  /** Whether this traveller is the effective Principal for the quote (defaults to index === 0). */
   isLead?: boolean
 }
 
@@ -189,9 +196,9 @@ export function TravellerCard({
     }
   }
 
-  // Keep synced with the lead traveller when "Same contact/address" is checked
-  // before the user fills in the lead traveller's card (e.g. when a non-lead
-  // Traveller 1 is rendered above Lead Traveller 2).
+  // Keep synced with the principal traveller when "Same contact/address" is checked
+  // before the user fills in the principal traveller's card (e.g. when a non-principal
+  // Traveller 1 is rendered above Principal Traveller 2).
   useEffect(() => {
     if (!sameContact || !principalTraveller) return
     if (
@@ -254,7 +261,7 @@ export function TravellerCard({
           <span>Traveller {displayNumber}</span>
           {isLead && (
             <span className="rounded-full bg-[#e2eddb] px-2 py-0.5 text-xs font-semibold text-[#006838] dark:bg-[#1c3020] dark:text-[#d0e3c8]">
-              Lead
+              Principal
             </span>
           )}
           <span className="font-normal text-[var(--text-muted)]">· {type}</span>
@@ -436,7 +443,7 @@ export function TravellerCard({
                   />
                   {!isLead && (
                     <p className="mt-1 text-xs text-[var(--text-muted)]">
-                      Optional. We&apos;ll use the lead&apos;s email.
+                      Optional. We&apos;ll use the principal&apos;s email.
                     </p>
                   )}
                   {errText('email')}

@@ -58,7 +58,7 @@ export interface AgeGroupCheckOutcome {
   /** Non-blocking warnings (e.g. insurer missing from row's insurable_by, empty insurable_by, empty insurers). */
   warnings: string[]
   /**
-   * Row indexes (backend request order, lead first) for which at least one insurer
+   * Row indexes (backend request order, principal first) for which at least one insurer
    * will not offer a plan, so some plans are view only for that traveller.
    * Only meaningful when `checked` is true.
    */

@@ -738,7 +738,7 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
       const t = travelersInfo[tv.index]
       const n = [t?.firstName, t?.middleName, t?.lastName].filter(Boolean).join(' ') || 'Name not provided'
       const ageLabel = tv.ageGroup === 'child' ? 'Child' : 'Adult'
-      return `${n} (${ageLabel}${tv.isLead && travellerViews.length > 1 ? ', Lead' : ''})`
+      return `${n} (${ageLabel}${tv.isLead && travellerViews.length > 1 ? ', Principal' : ''})`
     })
     .join(', ')
 
@@ -1206,7 +1206,7 @@ function PaymentContent({ agentCode }: { agentCode: string }) {
                   Payer details
                 </h3>
                 <p className="mt-1 text-base leading-6 text-[var(--text-muted)]">
-                  Prefilled from the lead traveller. All fields are required. You will be redirected to the secure
+                  Prefilled from the principal traveller. All fields are required. You will be redirected to the secure
                   payment page to complete payment.
                 </p>
                 <div className="mt-4 grid gap-5 sm:grid-cols-2">

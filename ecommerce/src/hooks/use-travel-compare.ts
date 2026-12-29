@@ -63,7 +63,8 @@ export function mapCompare422Errors(
     }
 
     if (key === 'travellers') {
-      if (firstMsg.toLowerCase().includes('lead')) {
+      const msg = firstMsg.toLowerCase()
+      if (msg.includes('lead') || msg.includes('principal')) {
         fieldErrors['travellers.lead'] = firstMsg
         banner = firstMsg
       } else {

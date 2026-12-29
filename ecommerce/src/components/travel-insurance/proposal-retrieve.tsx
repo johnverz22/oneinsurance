@@ -4,22 +4,21 @@ import { useEffect, useRef, useState } from 'react'
 import {
   AlertCircle,
   ArrowLeft,
+  ArrowRight,
   FileSearch,
   Loader2,
   Mail,
   RefreshCw,
 } from 'lucide-react'
 import {
-  requestResumeOtp,
-  verifyResumeOtp,
+  confirmVerify,
+  sendVerify,
+  type VerifyConfirmResult,
 } from '@/utils/proposal-loader'
 
 export type RetrieveNotice =
   | { kind: 'error' | 'expired' | 'issued' | 'unavailable'; message: string }
   | null
-
-const GENERIC_SENT_COPY =
-  'If this quotation can still be resumed, we have emailed a 6-digit code to the main traveller. It can take a few minutes. If nothing arrives, the quotation may have expired or already be completed. You can start a new quotation.'
 
 export function RetrieveNoticeAlert({
   notice,
@@ -84,7 +83,7 @@ export function RetrieveNoticeAlert({
 }
 
 /**
- * The proposal-number form (no heading — callers own the surrounding header).
+ * The proposal or cover-note number form (no heading — callers own the surrounding header).
  */
 export function ProposalRetrieveForm({
   initialValue = '',
@@ -97,7 +96,7 @@ export function ProposalRetrieveForm({
   initialValue?: string
   notice: RetrieveNotice
   loading: boolean
-  onSearch: (proposalNo: string) => void
+  onSearch: (reference: string) => void
   onNewQuote: () => void
   /** Called when the user retries after an `unavailable` notice. */
   onRetry?: () => void
@@ -120,7 +119,7 @@ export function ProposalRetrieveForm({
         }}
       >
         <label htmlFor="proposal-search" className="block text-sm font-medium">
-          Proposal or policy reference <span aria-hidden className="text-red-600">*</span>
+          Proposal or cover note number <span aria-hidden className="text-red-600">*</span>
         </label>
         <div className="mt-2 flex flex-col gap-3 sm:flex-row">
           <input
@@ -133,7 +132,7 @@ export function ProposalRetrieveForm({
             autoCapitalize="characters"
             aria-invalid={empty || undefined}
             aria-describedby={empty ? 'proposal-search-error' : undefined}
-            placeholder="e.g. MIC-TMPHPC2-261019-000001"
+            placeholder="e.g. OI-DEMO-0001"
             className="ui-form-field min-h-11 w-full sm:flex-1"
           />
           <button
@@ -143,16 +142,19 @@ export function ProposalRetrieveForm({
           >
             {loading ? (
               <>
-                <Loader2 className="size-4 animate-spin" aria-hidden /> Searching…
+                <Loader2 className="size-4 animate-spin" aria-hidden /> Retrieving…
               </>
             ) : (
-              'Search'
+              <>
+                Retrieve
+                <ArrowRight className="size-4" aria-hidden />
+              </>
             )}
           </button>
         </div>
         {empty && (
           <p id="proposal-search-error" role="alert" className="mt-1 text-xs text-red-700 dark:text-red-300">
-            Please enter a proposal number
+            Please enter a proposal or cover note number
           </p>
         )}
       </form>
@@ -171,19 +173,26 @@ export function ProposalRetrieveForm({
   )
 }
 
+export type VerifiedConfirmPayload = Extract<VerifyConfirmResult, { status: 'verified' }>
+
 /**
- * Email-code verification panel. Used when the resume request cannot find a
- * token (another device, or the token expired). The screen must not promise an
- * email — OI deliberately never reveals whether the proposal exists.
+ * Email-code verification panel for both proposal numbers and cover note numbers.
  */
 export function ResumeOtpPanel({
-  proposalNo,
+  reference,
+  sentTo: initialSentTo,
+  expiresInSeconds: initialExpiresInSeconds = 600,
+  autoSend = false,
   onVerified,
   onCancel,
   onNewQuote,
 }: {
-  proposalNo: string
-  onVerified: () => void
+  reference: string
+  sentTo?: string
+  expiresInSeconds?: number
+  /** Auto-send OTP on mount when the caller hasn't already called `sendVerify`. */
+  autoSend?: boolean
+  onVerified: (result: VerifiedConfirmPayload) => void
   onCancel?: () => void
   onNewQuote: () => void
 }) {
@@ -191,8 +200,10 @@ export function ResumeOtpPanel({
   const [sending, setSending] = useState(false)
   const [verifying, setVerifying] = useState(false)
   const [locked, setLocked] = useState(false)
-  const [cooldownUntil, setCooldownUntil] = useState(0)
-  const [now, setNow] = useState(0)
+  const [sentTo, setSentTo] = useState(initialSentTo ?? '')
+  const [expiresInSeconds, setExpiresInSeconds] = useState(initialExpiresInSeconds)
+  const [cooldownUntil, setCooldownUntil] = useState(() => (initialSentTo ? Date.now() + 60_000 : 0))
+  const [now, setNow] = useState(() => Date.now())
   const [fieldError, setFieldError] = useState('')
   const [message, setMessage] = useState<{ tone: 'info' | 'error'; text: string } | null>(null)
   const sentRef = useRef(false)
@@ -219,13 +230,14 @@ export function ResumeOtpPanel({
     setSending(true)
     setFieldError('')
     setMessage(null)
-    const result = await requestResumeOtp(proposalNo)
+    const result = await sendVerify(reference)
     setSending(false)
 
     if (result.status === 'sent') {
+      setSentTo(result.sentTo)
+      setExpiresInSeconds(result.expiresInSeconds)
       setCooldownUntil(Date.now() + 60_000)
       setNow(Date.now())
-      setMessage({ tone: 'info', text: GENERIC_SENT_COPY })
       return
     }
 
@@ -242,12 +254,11 @@ export function ResumeOtpPanel({
     setMessage({ tone: 'error', text: result.message })
   }
 
-  // Auto-send code immediately on mount when entering this screen
   useEffect(() => {
-    if (sentRef.current) return
+    if (!autoSend || sentRef.current) return
     sentRef.current = true
     void sendCode()
-  }, [])
+  }, [autoSend])
 
   const verify = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -260,11 +271,11 @@ export function ResumeOtpPanel({
     setFieldError('')
     setMessage(null)
     setVerifying(true)
-    const result = await verifyResumeOtp(proposalNo, clean)
+    const result = await confirmVerify(reference, clean)
     setVerifying(false)
 
     if (result.status === 'verified') {
-      onVerified()
+      onVerified(result)
       return
     }
     if (result.status === 'invalid_format') {
@@ -276,15 +287,30 @@ export function ResumeOtpPanel({
       setMessage({ tone: 'error', text: result.message })
       return
     }
+    if (result.status === 'state_changed') {
+      setMessage({ tone: 'error', text: result.message })
+      return
+    }
     setMessage({ tone: 'error', text: result.message })
   }
+
+  const expiryMinutes = Math.max(1, Math.round(expiresInSeconds / 60))
 
   return (
     <>
       <div className="flex items-center justify-between gap-2">
         <p className="mt-2 text-base leading-6 text-[var(--text-sub)]">
-          Enter the 6-digit code sent to the email on file for{' '}
-          <span className="font-semibold text-[var(--text-main)] break-all">{proposalNo}</span>.
+          {sentTo ? (
+            <>
+              A code has been sent to <strong className="font-semibold text-[var(--text-main)]">{sentTo}</strong>. It
+              expires in {expiryMinutes} minutes.
+            </>
+          ) : (
+            <>
+              Enter the 6-digit code sent to the email on file for{' '}
+              <span className="font-semibold text-[var(--text-main)] break-all">{reference}</span>.
+            </>
+          )}
         </p>
         {sending && (
           <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-[var(--text-muted)] dark:text-[var(--text-sub)]">
@@ -371,7 +397,7 @@ export function ResumeOtpPanel({
             className="inline-flex min-h-11 items-center gap-1.5 font-semibold text-[var(--text-sub)] hover:text-[var(--text-main)]"
           >
             <ArrowLeft className="size-4" aria-hidden />
-            Use a different proposal
+            Use a different number
           </button>
         ) : (
           <span />
@@ -389,14 +415,16 @@ export function ResumeOtpPanel({
 }
 
 /**
- * Full page panel used by the review route. Shows the proposal form, or the
- * email-code panel when `verificationFor` is set.
+ * Full page panel used by the review route. Shows the proposal/cover-note form,
+ * or the email-code panel when `verificationFor` is set.
  */
 export function ProposalRetrieve({
   initialValue = '',
   notice,
   loading,
   verificationFor,
+  sentTo,
+  expiresInSeconds,
   onSearch,
   onVerified,
   onCancelVerification,
@@ -406,10 +434,12 @@ export function ProposalRetrieve({
   initialValue?: string
   notice: RetrieveNotice
   loading: boolean
-  /** Proposal that must be verified with an emailed code before resuming. */
+  /** Proposal or cover note number that must be verified with an emailed code before resuming. */
   verificationFor?: string | null
-  onSearch: (proposalNo: string) => void
-  onVerified?: () => void
+  sentTo?: string
+  expiresInSeconds?: number
+  onSearch: (reference: string) => void
+  onVerified?: (result: VerifiedConfirmPayload) => void
   onCancelVerification?: () => void
   onNewQuote: () => void
   /** Called when the user retries after an `unavailable` notice. */
@@ -425,12 +455,12 @@ export function ProposalRetrieve({
         )}
         <div>
           <h1 id="retrieve-title" className="text-2xl font-semibold tracking-tight">
-            {verificationFor ? 'Verify with an email code' : 'Retrieve your proposal'}
+            {verificationFor ? 'Verify with an email code' : 'Retrieve your proposal or cover note'}
           </h1>
           {!verificationFor && (
             <p className="mt-2 text-base leading-6 text-[var(--text-sub)]">
-              Enter your proposal number to review your saved quote and continue to payment. You can also scan the QR
-              code on your proposal.
+              Enter your proposal reference to review your saved quote and continue to payment. If your policy has been
+              issued, you can view your cover note.
             </p>
           )}
         </div>
@@ -438,8 +468,11 @@ export function ProposalRetrieve({
 
       {verificationFor ? (
         <ResumeOtpPanel
-          proposalNo={verificationFor}
-          onVerified={() => onVerified?.()}
+          reference={verificationFor}
+          sentTo={sentTo}
+          expiresInSeconds={expiresInSeconds}
+          autoSend={!sentTo}
+          onVerified={(res) => onVerified?.(res)}
           onCancel={onCancelVerification}
           onNewQuote={onNewQuote}
         />

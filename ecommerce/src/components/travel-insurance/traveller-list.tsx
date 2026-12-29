@@ -1,7 +1,7 @@
 'use client'
 
 import { format, parseISO, subYears } from 'date-fns'
-import { Info, Plus, X } from 'lucide-react'
+import { Check, Info, Plus, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { AgeGroup, PartyType, TravellerEntry } from '@/types/travel-insurance/travellers'
 import { ageOn, deriveAgeGroup } from '@/utils/travel/age'
@@ -66,7 +66,7 @@ export function TravellerList({
 
       <div
         role="radiogroup"
-        aria-label="Lead traveller"
+        aria-label="Principal traveller"
         className="mt-1 divide-y divide-[var(--border)]"
       >
         {travellers.map((traveller, idx) => {
@@ -91,18 +91,18 @@ export function TravellerList({
                 {/*
                  * Mobile  (< sm): 2-column grid [1fr_auto]
                  *   Row 1 (order 1–2): "Traveller N · Adult · age"  |  X button
-                 *   Row 2 (order 3–4): date field (flex-1)           |  Lead/Make lead (w-[96px])
+                 *   Row 2 (order 3–4): date field (flex-1)           |  Principal/Make principal (w-[120px])
                  *   Row 3 (order 5):   full-width notice
                  *
                  * sm–lg: 5-column grid
-                 *   [76px | date | age-group pill | lead button | X]
+                 *   [76px | date | age-group pill | principal button | X]
                  *
                  * lg+:    4-column grid — the age-group pill moves inside the date
                  *   field (BirthDateField `badge`, same treatment as the trip-days
                  *   badge inside the travel dates field)
-                 *   [76px | date + age badge | lead button | X]
+                 *   [76px | date + age badge | principal button | X]
                  */}
-                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 py-3 sm:grid-cols-[76px_minmax(0,1fr)_128px_104px_44px] sm:gap-x-3 sm:gap-y-2 lg:grid-cols-[76px_minmax(0,1fr)_104px_44px]">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 py-3 sm:grid-cols-[76px_minmax(0,1fr)_128px_136px_44px] sm:gap-x-3 sm:gap-y-2 lg:grid-cols-[76px_minmax(0,1fr)_136px_44px]">
 
                   {/* ── Row 1 mobile: label (full width) ── */}
                   <div className="order-1 col-span-2 flex min-w-0 items-baseline gap-x-3 sm:col-span-1">
@@ -119,7 +119,7 @@ export function TravellerList({
                     )}
                   </div>
 
-                  {/* ── Row 2 mobile: date field | Lead | X ── */}
+                  {/* ── Row 2 mobile: date field | Principal | X ── */}
                   {/* Birth date — lg+ carries the Adult/Child age badge inline */}
                   <div className="order-2 min-w-0 sm:order-2 sm:col-span-1">
                     <label htmlFor={dobInputId} className="sr-only">
@@ -147,18 +147,18 @@ export function TravellerList({
                     />
                   </div>
 
-                  {/* Lead + Remove — single flex group on mobile (auto column),
-                      spans lead+remove columns on desktop */}
+                  {/* Principal + Remove — single flex group on mobile (auto column),
+                      spans principal+remove columns on desktop */}
                   <div className="order-3 flex items-center gap-1 sm:order-4 sm:col-span-2 sm:gap-2">
-                    {/* Lead pill */}
+                    {/* Principal pill */}
                     <label
-                      title={!canBeLead ? 'A lead must be 18 or older' : undefined}
+                      title={!canBeLead ? 'A principal must be 18 or older' : undefined}
                       className={cn(
-                        'relative inline-flex h-11 w-[96px] shrink-0 items-center justify-center rounded-md px-3 text-sm font-semibold transition-colors sm:flex-1',
+                        'relative inline-flex h-11 w-[120px] shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-md px-3 text-sm font-semibold transition-colors sm:w-auto sm:flex-1',
                         'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-0 has-[:focus-visible]:outline-[var(--primary)]',
                         traveller.isLead
-                          ? 'bg-[var(--primary)] text-white'
-                          : 'border border-[var(--field-border)] bg-[var(--card)] text-[var(--text-main)] hover:bg-[var(--subtle)]',
+                          ? 'text-[var(--primary)]'
+                          : 'text-[var(--text-sub)] hover:text-[var(--primary)]',
                         canBeLead ? 'cursor-pointer' : 'cursor-not-allowed opacity-45'
                       )}
                     >
@@ -168,10 +168,11 @@ export function TravellerList({
                         checked={traveller.isLead}
                         disabled={!canBeLead}
                         onChange={() => onChangeLead(idx)}
-                        aria-label={`Set Traveller ${displayNo} as lead`}
+                        aria-label={`Set Traveller ${displayNo} as principal`}
                         className="peer sr-only"
                       />
-                      <span>{traveller.isLead ? 'Lead' : 'Make lead'}</span>
+                      {traveller.isLead && <Check className="size-4" aria-hidden="true" />}
+                      <span>{traveller.isLead ? 'Principal' : 'Make principal'}</span>
                     </label>
 
                     {/* Remove */}
@@ -187,7 +188,7 @@ export function TravellerList({
                     </button>
                   </div>
 
-                  {/* Age group — sm to lg only (col 3, before lead+remove).
+                  {/* Age group — sm to lg only (col 3, before principal+remove).
                       lg+ the pill moves into the date field badge, so the
                       column drops out of the grid entirely. */}
                   <div

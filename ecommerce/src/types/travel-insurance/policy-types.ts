@@ -233,16 +233,71 @@ export type FullQuoteResponse = z.infer<typeof FullQuoteResponseSchema>
 // Issue Quote v2 — new flat response shape
 // ---------------------------------------------------------------------------
 
-export const IssueQuoteTravellerSchema = z.object({
-  is_principal_applicant: z.boolean().optional(),
-  first_name: z.string(),
-  middle_name: z.string().nullable().optional(),
-  last_name: z.string(),
-  suffix: z.string().nullable().optional(),
-  date_of_birth: z.string().optional(),
-  age_group: z.string().optional(),
-  selected_addons: z.array(z.string()).optional(),
-  certificate_number: z.string().nullable().optional(),
+export const IssueQuoteTravellerSchema = z
+  .object({
+    is_principal_applicant: z.boolean().optional(),
+    first_name: z.string(),
+    middle_name: z.string().nullable().optional(),
+    last_name: z.string(),
+    suffix: z.string().nullable().optional(),
+    date_of_birth: z.string().optional(),
+    age_group: z.string().optional(),
+    gender: z.string().nullable().optional(),
+    email: z.string().nullable().optional(),
+    mobile: z.string().nullable().optional(),
+    address: z
+      .object({
+        line1: z.string().nullable().optional(),
+        line2: z.string().nullable().optional(),
+        city: z.string().nullable().optional(),
+        province: z.string().nullable().optional(),
+        postal_code: z.string().nullable().optional(),
+      })
+      .passthrough()
+      .nullable()
+      .optional(),
+    has_beneficiary: z.boolean().optional(),
+    beneficiary: z
+      .object({
+        first_name: z.string().nullable().optional(),
+        middle_name: z.string().nullable().optional(),
+        last_name: z.string().nullable().optional(),
+        relationship: z.string().nullable().optional(),
+      })
+      .passthrough()
+      .nullable()
+      .optional(),
+    selected_addons: z.array(z.string()).optional(),
+    certificate_number: z.string().nullable().optional(),
+  })
+  .passthrough()
+
+// ---------------------------------------------------------------------------
+// Plan coverages (issue / resume answer — step-22 contract)
+// ---------------------------------------------------------------------------
+
+/** Coverage limit as full-quote/issue answer it (resume sends only type/amount/notes). */
+export const CoverageLimitSchema = z.object({
+  type: z.string().nullable().optional(),
+  amount: z.string().nullable().optional(),
+  sub_limit_amount: z.string().nullable().optional(),
+  sub_limit_per: z.string().nullable().optional(),
+  per_unit: z.string().nullable().optional(),
+  per_unit_size: z.number().nullable().optional(),
+  max_units: z.number().nullable().optional(),
+  waiting_period_hours: z.number().nullable().optional(),
+  notes: z.string().nullable().optional(),
+})
+
+/** One plan coverage row: included benefit, add-on benefit, or unselectable extra. */
+export const IssueCoverageSchema = z.object({
+  category: z.string().nullable().optional(),
+  name: z.string(),
+  is_included: z.boolean().nullable().optional(),
+  is_optional: z.boolean().optional(),
+  addon_code: z.string().nullable().optional(),
+  insurer_addon_code: z.string().nullable().optional(),
+  limit: CoverageLimitSchema.nullable().optional(),
 })
 
 export const IssueQuoteDataSchema = z.object({
@@ -277,6 +332,7 @@ export const IssueQuoteDataSchema = z.object({
     .object({
       code: z.string().optional(),
       name: z.string().optional(),
+      sum_insured: z.string().nullable().optional(),
     })
     .optional(),
   premium: z
@@ -290,6 +346,7 @@ export const IssueQuoteDataSchema = z.object({
       status: z.string().optional(),
       reference: z.string().nullable().optional(),
       amount: z.string().optional(),
+      brand: z.string().nullable().optional(),
       paid_at: z.string().nullable().optional(),
     })
     .passthrough()
@@ -304,6 +361,10 @@ export const IssueQuoteDataSchema = z.object({
     })
     .optional(),
   travellers: z.array(IssueQuoteTravellerSchema).optional(),
+  /** Plan coverages on the answer itself (single quote). Groups carry them per member. */
+  coverages: z.array(IssueCoverageSchema).optional(),
+  /** Insurer cover-note reference when the insurer issues one */
+  cover_note_no: z.string().nullable().optional(),
   quotes: z
     .array(
       z
@@ -312,6 +373,8 @@ export const IssueQuoteDataSchema = z.object({
           policy_no: z.string().nullable().optional(),
           status: z.string().optional(),
           certificate_url: z.string().nullable().optional(),
+          cover_note_no: z.string().nullable().optional(),
+          coverages: z.array(IssueCoverageSchema).optional(),
           premium: z
             .object({
               amount: z.string().optional(),
@@ -335,6 +398,59 @@ export const IssueQuoteResponseSchema = z.object({
 export type IssueQuoteResponse = z.infer<typeof IssueQuoteResponseSchema>
 export type IssueQuoteData = z.infer<typeof IssueQuoteDataSchema>
 export type IssueQuoteTraveller = z.infer<typeof IssueQuoteTravellerSchema>
+export type IssueCoverage = z.infer<typeof IssueCoverageSchema>
+export type CoverageLimit = z.infer<typeof CoverageLimitSchema>
+
+// ---------------------------------------------------------------------------
+// Verify & Verify Confirm (step-23 — proposal or cover note lookup)
+// ---------------------------------------------------------------------------
+
+export const VerifyScopeSchema = z.enum(['quotation', 'member'])
+export const VerifyReferenceTypeSchema = z.enum(['proposal', 'cover_note'])
+export const VerifyNextSchema = z.enum(['resume_full_quote', 'policy_page']).nullable()
+
+export const VerifyDataSchema = z
+  .object({
+    reference: z.string().optional(),
+    reference_type: VerifyReferenceTypeSchema.optional(),
+    state: z.string(),
+    scope: VerifyScopeSchema.optional(),
+    next: VerifyNextSchema.optional(),
+    sent_to: z.string().nullable().optional(),
+    expires_in_seconds: z.number().optional(),
+  })
+  .passthrough()
+
+export const VerifyResponseSchema = z.object({
+  success: z.boolean(),
+  message: z.string().optional(),
+  data: VerifyDataSchema.nullable().optional(),
+  errors: z.record(z.string(), z.array(z.string())).optional(),
+})
+
+export const VerifyConfirmDataSchema = IssueQuoteDataSchema.extend({
+  state: z.string().optional(),
+  resumable: z.boolean().optional(),
+  scope: VerifyScopeSchema.optional(),
+  next: VerifyNextSchema.optional(),
+  reference: z.string().optional(),
+  reference_type: VerifyReferenceTypeSchema.optional(),
+  resume_token: z.string().optional(),
+  expires_at: z.string().nullable().optional(),
+  quote: z.record(z.string(), z.unknown()).optional(),
+}).passthrough()
+
+export const VerifyConfirmResponseSchema = z.object({
+  success: z.boolean(),
+  message: z.string().optional(),
+  data: VerifyConfirmDataSchema.nullable().optional(),
+  errors: z.record(z.string(), z.array(z.string())).optional(),
+})
+
+export type VerifyData = z.infer<typeof VerifyDataSchema>
+export type VerifyResponse = z.infer<typeof VerifyResponseSchema>
+export type VerifyConfirmData = z.infer<typeof VerifyConfirmDataSchema>
+export type VerifyConfirmResponse = z.infer<typeof VerifyConfirmResponseSchema>
 
 // For requests
 export interface FullQuoteRequest {

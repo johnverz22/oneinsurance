@@ -3,19 +3,19 @@
 import { useMemo } from 'react'
 import { format, subYears } from 'date-fns'
 import { AlertCircle, CheckCircle2, ChevronDown } from 'lucide-react'
-import { IdUpload } from '@/components/travel-insurance/id-upload'
+import { BirthDateField } from '@/components/travel-insurance/birth-date-field'
 import { SectionHeading } from '@/components/travel-insurance/traveller-card'
 import { citiesMunicipalities } from '@/constants/phil-city-mun'
 import { provinces } from '@/constants/phil-prov'
-import { holderIdFilesStore } from '@/store/travel-insurance-store'
 import {
-  PH_ID_TYPES,
   POLICY_HOLDER_RELATIONSHIPS,
   PolicyHolderFormData,
   SuffixEnum,
+  PH_ID_TYPES,
+  PhilippineIdTypeEnum,
+  getIdFormatDescription,
 } from '@/types/travel-insurance/travel-insurance-request'
 import { getZipCodeByCityCode } from '@/utils/address-util'
-import type { IdOcrResult } from '@/utils/paddle-ocr-types'
 import { parseLocalIsoDate } from '@/utils/travel/age'
 import { setPath, TravellerFieldRules } from '@/utils/traveller-form'
 
@@ -31,6 +31,10 @@ interface PolicyHolderCardProps {
   rules: TravellerFieldRules
   departureIso: string
   onScanningChange?: (scanning: boolean) => void
+  /** Optional card heading override (e.g. "Policy holder · Traveller 1"). */
+  title?: string
+  /** Optional muted subtitle next to the heading (e.g. "Adult · fill this first"). */
+  subtitle?: string
 }
 
 const toInput = (d?: Date | null) =>
@@ -48,11 +52,14 @@ export function PolicyHolderCard({
   rules,
   departureIso,
   onScanningChange,
+  title = 'Policy holder',
+  subtitle,
 }: PolicyHolderCardProps) {
   const prefix = `holder-${index}`
   const key = (path: string) => `holder.${index}.${path}`
   const err = (path: string) => (showErrors ? errors[key(path)] : undefined)
   const missingCount = Object.keys(errors).filter((k) => k.startsWith(`holder.${index}.`)).length
+  const fullName = [data.firstName, data.lastName].map((s) => s.trim()).filter(Boolean).join(' ')
   const set = (path: string, value: unknown) => onChange((d) => setPath(d, path, value))
 
   const cities = useMemo(
@@ -61,7 +68,7 @@ export function PolicyHolderCard({
   )
 
   const departure = parseLocalIsoDate(departureIso)
-  const maxDob = departure ? format(subYears(departure, 18), 'yyyy-MM-dd') : undefined
+  const maxDob = format(subYears(departure ?? new Date(), 18), 'yyyy-MM-dd')
 
   const field = (path: string, optional?: boolean) => ({
     id: `${prefix}-${path}`,
@@ -109,22 +116,6 @@ export function PolicyHolderCard({
     </div>
   )
 
-  const applyOcr = (r: IdOcrResult) =>
-    onChange((d) => {
-      let next = d
-      if (r.first_name) next = setPath(next, 'firstName', r.first_name)
-      if (r.middle_name) next = setPath(next, 'middleName', r.middle_name)
-      if (r.last_name) next = setPath(next, 'lastName', r.last_name)
-      if (r.id_number) next = setPath(next, 'idNumber', r.id_number)
-      if (r.id_type && r.id_type in PH_ID_TYPES) next = setPath(next, 'idType', r.id_type)
-      return next
-    })
-
-  const onIdChange = (front: File | null, back: File | null) => {
-    holderIdFilesStore.set(index, { frontId: front, backId: back })
-    onChange((d) => ({ ...d, idFrontUploaded: !!front, idBackUploaded: !!back }))
-  }
-
   return (
     <div className="travel-applicant-card travel-kyc-disclosure">
       <button
@@ -134,9 +125,32 @@ export function PolicyHolderCard({
         aria-controls={`${prefix}-body`}
         className="flex w-full min-h-11 cursor-pointer items-center justify-between gap-4 text-left"
       >
-        <h3 className="min-w-0 text-base font-semibold">Policy holder</h3>
+        <h3 className="min-w-0 flex flex-wrap items-center gap-2 text-base font-semibold">
+          <span>{title}</span>
+          {subtitle && <span className="font-normal text-[var(--text-muted)]">· {subtitle}</span>}
+        </h3>
         <span className="flex shrink-0 items-center gap-3">
-          {showErrors &&
+          {!open ? (
+            missingCount === 0 ? (
+              <span className="flex items-center gap-1 rounded-full bg-[#e2eddb] px-2.5 py-0.5 text-xs font-semibold text-[var(--primary)] dark:bg-[#1c3020] dark:text-[#d0e3c8]">
+                <CheckCircle2 className="size-3.5" aria-hidden />
+                {fullName ? `${fullName} · Complete` : 'Complete'}
+              </span>
+            ) : (
+              <span
+                className={
+                  showErrors
+                    ? 'flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-700 dark:bg-red-900/20 dark:text-red-300'
+                    : 'rounded-full bg-[var(--subtle)] px-2.5 py-0.5 text-xs font-medium text-[var(--text-sub)]'
+                }
+              >
+                {showErrors && <AlertCircle className="size-3.5" aria-hidden />}
+                {fullName ? `${fullName} · ` : ''}
+                {missingCount} {missingCount === 1 ? 'field' : 'fields'} left
+              </span>
+            )
+          ) : (
+            showErrors &&
             (missingCount > 0 ? (
               <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-700 dark:bg-red-900/20 dark:text-red-300">
                 {missingCount} field{missingCount === 1 ? '' : 's'} incomplete
@@ -146,7 +160,8 @@ export function PolicyHolderCard({
                 <CheckCircle2 className="size-3.5" aria-hidden />
                 Complete
               </span>
-            ))}
+            ))
+          )}
           <ChevronDown
             className={`size-5 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
             aria-hidden
@@ -163,50 +178,14 @@ export function PolicyHolderCard({
             <select {...field('relationship')} value={data.relationship} onChange={(e) => set('relationship', e.target.value)}>
               <option value="" disabled>Select relationship</option>
               {POLICY_HOLDER_RELATIONSHIPS.map((r) => (
-                <option key={r} value={r}>{r}</option>
+                <option key={r.value} value={r.value}>{r.label}</option>
               ))}
             </select>
             {errText('relationship')}
           </div>
 
           <div className="mt-6">
-            <SectionHeading>1 &middot; ID</SectionHeading>
-            <IdUpload
-              label="ID images for the policy holder"
-              required={rules.requiresIdFront}
-              backRequired={rules.requiresIdBack}
-              initialFront={holderIdFilesStore.get(index)?.frontId ?? null}
-              initialBack={holderIdFilesStore.get(index)?.backId ?? null}
-              onChange={onIdChange}
-              onOcrResult={applyOcr}
-              onScanningChange={onScanningChange}
-            />
-            {err('idFrontUploaded') && (
-              <p role="alert" data-field={key('idFrontUploaded')} tabIndex={-1} className="mt-1.5 text-xs leading-5 text-red-700 dark:text-red-300">
-                {err('idFrontUploaded')}
-              </p>
-            )}
-            {err('idBackUploaded') && (
-              <p role="alert" data-field={key('idBackUploaded')} tabIndex={-1} className="mt-1.5 text-xs leading-5 text-red-700 dark:text-red-300">
-                {err('idBackUploaded')}
-              </p>
-            )}
-            <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <div>
-                {lbl('idType', 'ID type')}
-                <select {...field('idType')} value={data.idType} onChange={(e) => set('idType', e.target.value)}>
-                  {Object.entries(PH_ID_TYPES).map(([value, label]) => (
-                    <option key={value} value={value}>{label}</option>
-                  ))}
-                </select>
-                {errText('idType')}
-              </div>
-              {textInput('idNumber', 'ID number', data.idNumber, 50)}
-            </div>
-          </div>
-
-          <div className="mt-6">
-            <SectionHeading>2 &middot; Personal details</SectionHeading>
+            <SectionHeading>1 &middot; Personal details</SectionHeading>
             <div className="grid gap-4 sm:grid-cols-3">
               {textInput('firstName', 'First name', data.firstName, 100)}
               {textInput('middleName', 'Middle name', data.middleName ?? '', 100, true)}
@@ -232,16 +211,56 @@ export function PolicyHolderCard({
               </div>
               <div className="col-span-2 sm:col-span-1">
                 {lbl('dateOfBirth', 'Date of birth')}
-                <input
-                  {...field('dateOfBirth')}
-                  type="date"
-                  max={maxDob}
+                <BirthDateField
+                  id={`${prefix}-dateOfBirth`}
                   value={toInput(data.dateOfBirth)}
-                  onChange={(e) =>
-                    set('dateOfBirth', e.target.value ? parseLocalIsoDate(e.target.value) : null)
-                  }
+                  onChange={(iso) => set('dateOfBirth', iso ? parseLocalIsoDate(iso) : null)}
+                  error={Boolean(err('dateOfBirth'))}
+                  describedBy={err('dateOfBirth') ? `${prefix}-dateOfBirth-error` : undefined}
+                  required
+                  maxDate={maxDob}
                 />
                 {errText('dateOfBirth')}
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-6">
+            <SectionHeading>2 &middot; ID</SectionHeading>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                {lbl('idType', 'ID type')}
+                <select
+                  {...field('idType')}
+                  value={data.idType}
+                  onChange={(e) => {
+                    set('idType', e.target.value as PhilippineIdTypeEnum)
+                    set('idNumber', '')
+                  }}
+                >
+                  {Object.entries(PH_ID_TYPES).map(([code, label]) => (
+                    <option key={code} value={code}>{label}</option>
+                  ))}
+                </select>
+                {errText('idType')}
+              </div>
+              <div>
+                {lbl('idNumber', 'ID number')}
+                <input
+                  {...field('idNumber')}
+                  type="text"
+                  autoComplete="off"
+                  maxLength={100}
+                  placeholder={data.idType ? getIdFormatDescription(data.idType as PhilippineIdTypeEnum) : ''}
+                  value={data.idNumber}
+                  onChange={(e) => set('idNumber', e.target.value)}
+                />
+                {data.idType && (
+                  <p className="mt-1 text-xs text-[var(--text-muted)]">
+                    {getIdFormatDescription(data.idType as PhilippineIdTypeEnum)}
+                  </p>
+                )}
+                {errText('idNumber')}
               </div>
             </div>
           </div>

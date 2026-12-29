@@ -7,7 +7,11 @@ import { carrierCodeForInsurer, insurerDisplayName } from '@/utils/insurer-codes
 import { calculateAge } from '@/utils/calculate-age'
 import { findCountry } from '@/utils/trip-summary'
 import { toLocalIsoDate } from '@/utils/travel/age'
-import type { FullQuoteResponse, IssueQuoteResponse } from '@/types/travel-insurance/policy-types'
+import type {
+  FullQuoteResponse,
+  IssueQuoteResponse,
+  VerifyConfirmData,
+} from '@/types/travel-insurance/policy-types'
 import type { PartyType, TravellerEntry } from '@/types/travel-insurance/travellers'
 import {
   PH_ID_TYPES,
@@ -118,6 +122,216 @@ export function parseRetryAfter(value: string | null): number | undefined {
     return Math.max(0, Math.ceil((date.getTime() - Date.now()) / 1000))
   }
   return undefined
+}
+
+export type VerifySendResult =
+  | {
+      status: 'sent'
+      sentTo: string
+      expiresInSeconds: number
+      next: 'resume_full_quote' | 'policy_page'
+      scope: 'quotation' | 'member'
+    }
+  | {
+      status:
+        | 'not_found'
+        | 'expired'
+        | 'being_issued'
+        | 'paid_not_issued'
+        | 'no_email'
+        | 'invalid'
+        | 'unavailable'
+      message: string
+    }
+  | { status: 'rate_limited'; retryAfterSeconds: number; message?: string }
+
+export type VerifyConfirmResult =
+  | {
+      status: 'verified'
+      next: 'resume_full_quote' | 'policy_page'
+      scope: 'quotation' | 'member'
+      data: VerifyConfirmData
+    }
+  | { status: 'invalid'; message: string }
+  | { status: 'invalid_format'; message: string }
+  | { status: 'locked'; message: string; retryAfterSeconds?: number }
+  | { status: 'state_changed'; state: string; message: string }
+  | { status: 'error'; message: string }
+
+/**
+ * Step 1 of the unified verify flow (`POST /api/travel-insurance/verify`).
+ * Accepts either a proposal number or a cover note number.
+ */
+export async function sendVerify(reference: string): Promise<VerifySendResult> {
+  const clean = reference.trim()
+  if (!clean) {
+    return { status: 'invalid', message: 'Please enter a proposal or cover note number.' }
+  }
+
+  try {
+    const res = await fetch('/api/travel-insurance/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reference: clean }),
+      cache: 'no-store',
+    })
+    const body = await res.json().catch(() => null)
+    const data = body?.data
+    const state: string | undefined = data?.state
+
+    if (res.status === 429) {
+      return {
+        status: 'rate_limited',
+        retryAfterSeconds: parseRetryAfter(res.headers.get('retry-after')) ?? 60,
+        message: body?.message,
+      }
+    }
+
+    if (res.status === 202 || (res.ok && (state === 'resumable' || state === 'completed'))) {
+      return {
+        status: 'sent',
+        sentTo: typeof data?.sent_to === 'string' ? data.sent_to : '',
+        expiresInSeconds: Number(data?.expires_in_seconds) || 600,
+        next: data?.next === 'policy_page' ? 'policy_page' : 'resume_full_quote',
+        scope: data?.scope === 'member' ? 'member' : 'quotation',
+      }
+    }
+
+    if (res.status === 404 || state === 'not_found') {
+      return { status: 'not_found', message: body?.message || "We couldn't find that number." }
+    }
+    if (res.status === 410 || state === 'expired') {
+      return {
+        status: 'expired',
+        message: body?.message || 'This quote has expired. Start a new quote.',
+      }
+    }
+    if (state === 'paid' || state === 'issue_in_progress') {
+      return {
+        status: 'being_issued',
+        message:
+          body?.message || 'Payment received, being processed. Try again in a few minutes.',
+      }
+    }
+    if (state === 'paid_not_issued') {
+      return {
+        status: 'paid_not_issued',
+        message: body?.message || 'Payment received, contact support.',
+      }
+    }
+    if (state === 'no_email') {
+      return {
+        status: 'no_email',
+        message: body?.message || 'No email on file. Contact support.',
+      }
+    }
+    if (res.status === 422 || state === 'invalid') {
+      return {
+        status: 'invalid',
+        message:
+          body?.message || "That doesn't look like a proposal or cover note number.",
+      }
+    }
+
+    return {
+      status: 'unavailable',
+      message: body?.message || 'Service temporarily unavailable. Try again shortly.',
+    }
+  } catch {
+    return {
+      status: 'unavailable',
+      message: 'Service temporarily unavailable. Try again shortly.',
+    }
+  }
+}
+
+/**
+ * Step 2 of the unified verify flow (`POST /api/travel-insurance/verify/confirm`).
+ * Verifies the 6-digit code, stores the resume token in an httpOnly cookie (via BFF),
+ * and hydrates the appropriate store based on `data.next`.
+ */
+export async function confirmVerify(
+  reference: string,
+  code: string
+): Promise<VerifyConfirmResult> {
+  const cleanRef = reference.trim()
+  const cleanCode = code.trim()
+
+  try {
+    const res = await fetch('/api/travel-insurance/verify/confirm', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reference: cleanRef, code: cleanCode }),
+      cache: 'no-store',
+    })
+    const body = await res.json().catch(() => null)
+    const data = body?.data
+
+    if (res.status === 429) {
+      return {
+        status: 'locked',
+        message:
+          body?.message ||
+          'Too many attempts. Please try again later or contact support.',
+        retryAfterSeconds: parseRetryAfter(res.headers.get('retry-after')),
+      }
+    }
+
+    if (res.status === 422) {
+      const fieldMessage: string | undefined = body?.errors?.code?.[0]
+      if (fieldMessage) return { status: 'invalid_format', message: fieldMessage }
+      return {
+        status: 'invalid',
+        message: body?.message || 'The code is invalid or has expired.',
+      }
+    }
+
+    if (
+      res.status === 404 ||
+      res.status === 409 ||
+      res.status === 410 ||
+      res.status === 503 ||
+      (res.ok && data && data.next === null)
+    ) {
+      return {
+        status: 'state_changed',
+        state: typeof data?.state === 'string' ? data.state : 'unavailable',
+        message:
+          body?.message ||
+          'This quotation has changed since the code was sent. Please try again.',
+      }
+    }
+
+    if (res.ok && data) {
+      const confirmData = data as VerifyConfirmData
+      const next = confirmData.next === 'policy_page' ? 'policy_page' : 'resume_full_quote'
+      const scope = confirmData.scope === 'member' ? 'member' : 'quotation'
+      const pno = confirmData.proposal_number || confirmData.lead_proposal_number || cleanRef
+
+      if (next === 'policy_page') {
+        hydrateCompletedFromResume(body, pno)
+      } else {
+        hydrateFromQuotePayload(confirmData, pno)
+      }
+
+      return {
+        status: 'verified',
+        next,
+        scope,
+        data: confirmData,
+      }
+    }
+
+    return {
+      status: 'error',
+      message: body?.message || 'We could not verify the code. Please try again.',
+    }
+  } catch {
+    return {
+      status: 'error',
+      message: 'We could not reach the server. Check your connection and try again.',
+    }
+  }
 }
 
 /** Asks OI to email a resume code. The response never reveals existence. */
@@ -333,8 +547,12 @@ export function hydrateCompletedFromResume(
 ): string | null {
   const data: Raw | undefined = body?.data
   const policyNo = pickPolicyNo(data)
-  if (!data || !policyNo) return null
+  const coverNoteNo: string | undefined =
+    data?.cover_note_no ?? data?.quotes?.[0]?.cover_note_no ?? undefined
+  const isCompleted = data?.state === 'completed' || data?.status === 'completed'
+  if (!data || (!policyNo && !coverNoteNo && !isCompleted)) return null
 
+  const effectivePolicyNo = policyNo ?? coverNoteNo ?? 'Pending'
   const pno = String(data.proposal_number || data.lead_proposal_number || proposalNo)
   if (!hydrateFromQuotePayload(data, pno)) {
     // Policy exists but the payload couldn't be mapped — still give
@@ -357,11 +575,16 @@ export function hydrateCompletedFromResume(
     policy_no: q.policy_no ?? q.policy_number,
   }))
 
+  const resolvedCoverages =
+    (Array.isArray(data.coverages) && data.coverages.length > 0 ? data.coverages : null) ??
+    (Array.isArray(quote.coverages) && quote.coverages.length > 0 ? quote.coverages : null)
+
   const issueData = {
     ...quote,
     ...data,
     proposal_number: pno,
-    policy_no: policyNo,
+    policy_no: policyNo ?? null,
+    ...(resolvedCoverages ? { coverages: resolvedCoverages } : {}),
     ...(normalizedQuotes ? { quotes: normalizedQuotes } : {}),
   }
 
@@ -371,9 +594,9 @@ export function hydrateCompletedFromResume(
     message: String(body?.message || ''),
     data: issueData,
   } as unknown as IssueQuoteResponse)
-  store.setPolicyNo(policyNo)
+  store.setPolicyNo(effectivePolicyNo)
   store.setStep(7)
-  return policyNo
+  return effectivePolicyNo
 }
 
 /**
@@ -723,7 +946,12 @@ const isIgwAddon = (c: Raw) => c.addon_code != null || c.is_optional === true
  */
 function extractCoveragesFromPayload(payload: Raw, quote: Raw): Raw[] {
   // ── 1. New structured coverages array (preferred) ──────────────────────────
-  for (const arr of [payload.coverages, quote.coverages]) {
+  for (const arr of [
+    payload.coverages,
+    quote.coverages,
+    payload.quotes?.[0]?.coverages,
+    quote.quotes?.[0]?.coverages,
+  ]) {
     if (Array.isArray(arr) && arr.length > 0) return arr
   }
 
@@ -832,7 +1060,7 @@ function hydrateFromQuotePayload(payload: Raw, proposalNo: string): boolean {
 
   let rawTravellers: Raw[] = []
   if (rawQuotes.length > 0) {
-    // Group response: lead is the member whose proposal_number equals the lead proposalNumber.
+    // Group response: principal is the member whose proposal_number equals the lead proposalNumber.
     const sortedQuotes = [...rawQuotes].sort((a, b) => {
       const aLead = asString(a.proposal_number) === proposalNumber ? 1 : 0
       const bLead = asString(b.proposal_number) === proposalNumber ? 1 : 0
@@ -896,7 +1124,7 @@ function hydrateFromQuotePayload(payload: Raw, proposalNo: string): boolean {
   const policyHolders: PolicyHolderFormData[] = rawHolder
     ? [
         {
-          relationship: asString(rawHolder.relationship),
+          relationship: asString(rawHolder.relationship).toLowerCase(),
           firstName: asString(rawHolder.first_name),
           middleName: asString(rawHolder.middle_name),
           lastName: asString(rawHolder.last_name),
@@ -906,8 +1134,6 @@ function hydrateFromQuotePayload(payload: Raw, proposalNo: string): boolean {
           idType: normalizeIdType(rawHolder.id_type),
           idNumber: asString(rawHolder.id_number),
           idNumberMasked: isMaskedId(asString(rawHolder.id_number)),
-          idFrontUploaded: false,
-          idBackUploaded: false,
           email: asString(rawHolder.email),
           mobileNumber: normalizeMobile(rawHolder.mobile),
           address: normalizeAddress(rawHolder.address),

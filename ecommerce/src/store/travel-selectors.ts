@@ -23,8 +23,8 @@ export function selectCounts(
 
 /**
  * Traveller views filtered to those covered by the selected plan.
- * When the original lead (index 0) is left out on a partial Individual plan,
- * the first covered traveller becomes the effective lead.
+ * When the original principal (index 0) is left out on a partial Individual plan,
+ * the first covered traveller becomes the effective principal.
  */
 export function selectCoveredTravellerViews(
   state: Pick<TravelInsuranceStoreState, 'travelDetails' | 'coverageOption'>

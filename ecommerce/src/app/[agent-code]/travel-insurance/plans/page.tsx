@@ -15,7 +15,7 @@ import { buildPlanViewModel, getLeftOutTravellerIndices } from '@/utils/travel/p
 import { emptyTraveller } from '@/utils/traveller-form'
 import { parseLocalIsoDate } from '@/utils/travel/age'
 import { sortByDisplayIndex } from '@/utils/travel/travellers'
-import { ScrollableModal } from '@/components/ui/scrollable-modal'
+import { ScrollableModal, ModalFooter, outlineBtn, primaryBtn } from '@/components/ui/scrollable-modal'
 import { TravellerPriceList } from '@/components/travel-insurance/traveller-price-list'
 import { InsurerLogo } from '@/components/travel-insurance/insurer-logo'
 import { PlanBadge } from '@/components/ui/plan-badge'
@@ -936,8 +936,27 @@ export default function Step2ChoosePlanPage() {
             eyebrow={`${pendingPartialPlan.carrierName} · ${pendingPartialPlan.planName}`}
             titleId="partial-plan-confirm-title"
             descriptionId="partial-plan-confirm-desc"
-            maxWidth="max-w-lg"
+            maxWidth="max-w-xl"
+            variant="compact"
             closeLabel="Close partial coverage confirmation"
+            footer={
+              <ModalFooter>
+                <button
+                  type="button"
+                  onClick={() => setPendingPartialPlan(null)}
+                  className={outlineBtn}
+                >
+                  Choose another plan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => confirmSelectPlan(pendingPartialPlan)}
+                  className={primaryBtn}
+                >
+                  Continue with covered {covered.length === 1 ? 'traveller' : 'travellers'} →
+                </button>
+              </ModalFooter>
+            }
           >
             <div id="partial-plan-confirm-desc" className="space-y-4 text-sm leading-6 text-[var(--text-sub)]">
               <p>
@@ -963,33 +982,17 @@ export default function Step2ChoosePlanPage() {
                   {covered.map((tv, idx) => (
                     <li key={tv.id || tv.index}>
                       {formatRow(tv)}
-                      {((!leadExcluded && tv.isLead) || (leadExcluded && idx === 0)) && ' · Lead'}
+                      {((!leadExcluded && tv.isLead) || (leadExcluded && idx === 0)) && ' · Principal'}
                     </li>
                   ))}
                 </ul>
                 {nextLead && (
                   <p className="mt-2 text-xs text-[var(--text-muted)]">
-                    Because the original lead isn’t covered, Traveller {nextLead.displayIndex} will become the lead contact for this quote.
+                    Because the original principal isn’t covered, Traveller {nextLead.displayIndex} will become the principal contact for this quote.
                   </p>
                 )}
               </div>
 
-              <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
-                <button
-                  type="button"
-                  onClick={() => setPendingPartialPlan(null)}
-                  className="inline-flex min-h-11 items-center justify-center rounded-md border border-[#006838] px-4 py-2 text-sm font-semibold text-[#006838] hover:bg-[#f1f2f0] dark:border-[#707873] dark:text-[var(--text-main)] dark:hover:bg-[#303232]"
-                >
-                  Choose another plan
-                </button>
-                <button
-                  type="button"
-                  onClick={() => confirmSelectPlan(pendingPartialPlan)}
-                  className="btn-primary inline-flex min-h-11 items-center justify-center px-5 py-2.5 text-sm font-semibold"
-                >
-                  Continue with covered {covered.length === 1 ? 'traveller' : 'travellers'} →
-                </button>
-              </div>
             </div>
           </ScrollableModal>
         )

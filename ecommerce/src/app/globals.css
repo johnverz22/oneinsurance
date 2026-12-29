@@ -65,6 +65,10 @@
   --warn-text: #7c2d12;
   /* Modal body horizontal padding on desktop (~1 inch at standard 96 dpi) */
   --modal-body-padding: 96px;
+  /* Modal header/footer horizontal padding — tighter than body, suits chrome */
+  --modal-chrome-padding-x: 2rem;
+  /* Gap between X button and modal right border */
+  --modal-close-gap: 1.5rem;
 }
 
 .dark {
@@ -3044,7 +3048,7 @@ input.ui-number-field::-webkit-inner-spin-button {
 .dark :is(.issued-eyebrow,.issued-copy,.issued-copy-status,.issued-email svg,.issued-benefit-group>summary,.issued-document-note svg,.issued-paid>p:first-of-type,.issued-receipt-total){color:#d0e3c8}
 .dark :is(.issued-badge,.issued-confirmation__icon){color:#d0e3c8;background:#303b32}
 @media (width<=1023px){.issued-layout{grid-template-columns:minmax(0,1fr) 280px;gap:24px}.issued-reference{gap:8px;padding:16px}.issued-section-top{flex-wrap:wrap}.issued-document-button{padding-inline:8px}}
-@media (width<=767px){.issued-layout{grid-template-columns:minmax(0,1fr)}.issued-sidebar{position:static}.issued-confirmation{gap:16px}.issued-confirmation__icon{width:44px;height:44px}.issued-references{grid-template-columns:minmax(0,1fr)}.issued-reference+.issued-reference{border-left:0;border-top:1px solid var(--plan-border)}.issued-trip-facts{grid-template-columns:1fr 1fr}}
+@media (width<=767px){.issued-layout{grid-template-columns:minmax(0,1fr)}.issued-sidebar{position:static;order:-1}.issued-confirmation{gap:16px}.issued-confirmation__icon{width:44px;height:44px}.issued-references{grid-template-columns:minmax(0,1fr)}.issued-reference+.issued-reference{border-left:0;border-top:1px solid var(--plan-border)}.issued-trip-facts{grid-template-columns:1fr 1fr}}
 @media (width<=540px){.issued-confirmation{display:block}.issued-confirmation__icon{margin-bottom:20px}.issued-document-switch{grid-template-columns:minmax(0,1fr)}.issued-facts{gap:20px 16px}.issued-benefit-row{grid-template-columns:minmax(0,1fr);gap:4px;font-size:1rem}.issued-benefit-row dd{text-align:left}}
 @media (prefers-reduced-motion:reduce){[data-issued-page] *,[data-issued-page] :before,[data-issued-page] :after{transition-duration:0s!important;animation-duration:0s!important}}
 @keyframes travel-issuance-spin{to{transform:rotate(360deg)}}
@@ -3061,7 +3065,8 @@ input.ui-number-field::-webkit-inner-spin-button {
 .issued-confirmation .issued-eyebrow{margin:0}
 
 /* ── One policy per traveller (N travellers = N policies) ── */
-@media (width>=768px){.issued-references--two{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (width>=768px){.issued-references--two{grid-template-columns:repeat(2,minmax(0,1fr))}.issued-references--four{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (width>=1024px){.issued-references--four{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .issued-insurer-docs__grid--single{grid-template-columns:1fr}
 .issued-policies{border:1px solid var(--plan-border);background:var(--plan-surface);border-radius:8px;padding:24px;margin-bottom:24px}
 .issued-policies__header{justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:16px;display:flex}
@@ -3071,6 +3076,7 @@ input.ui-number-field::-webkit-inner-spin-button {
 .issued-policies__all:focus-visible,.issued-policy__pdf:focus-visible,.issued-policy__ecoc:focus-visible,.issued-policy-tab:focus-visible{outline:2px solid #006838;outline-offset:0}
 .issued-policies__list{margin:0;padding:0;list-style:none}
 .issued-policy{border-top:1px solid var(--plan-border);grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1.2fr) 270px;align-items:center;gap:20px;padding:18px 0;display:grid}
+.issued-policy--with-cover-note{grid-template-columns:minmax(0,1.1fr) minmax(0,.95fr) minmax(0,1.05fr) minmax(0,1.05fr) auto}
 .issued-policy__ref{min-width:0}
 .issued-policy__actions{flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;display:flex}
 .issued-copy--inline{min-height:32px;padding:2px 0;font-size:.875rem}

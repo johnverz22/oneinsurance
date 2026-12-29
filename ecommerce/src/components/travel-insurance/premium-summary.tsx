@@ -16,7 +16,7 @@ import type { PartyType, TravellerView } from '@/types/travel-insurance/travelle
 import { formatPHP, toCents } from '@/utils/travel/money'
 import { sortByDisplayIndex } from '@/utils/travel/travellers'
 import { formatPartyType } from '@/utils/trip-summary'
-import { ScrollableModal } from '@/components/ui/scrollable-modal'
+import { ScrollableModal, ModalFooter, outlineBtn } from '@/components/ui/scrollable-modal'
 
 export interface PremiumSummaryGroupMember {
   proposalNo: string
@@ -282,7 +282,7 @@ function TravellerRowHeading({
       )}
       {isLead && (
         <span className="rounded-full bg-[#e2eddb] px-2 py-0.5 text-[11px] leading-4 font-semibold text-[#006838] dark:bg-[#1c3020] dark:text-[#d0e3c8]">
-          Lead
+          Principal
         </span>
       )}
     </div>
@@ -322,18 +322,17 @@ export function PremiumBreakdownModal({
       title="Price breakdown"
       titleId="premium-breakdown-title"
       maxWidth="max-w-lg"
+      variant="compact"
       closeLabel="Close price breakdown"
+      footer={
+        <ModalFooter>
+          <button type="button" onClick={onClose} className={outlineBtn}>
+            Close
+          </button>
+        </ModalFooter>
+      }
     >
       <PremiumSummary {...summaryProps} headingId="premium-breakdown-sheet-plan" />
-      <div className="mt-6 flex justify-end">
-        <button
-          type="button"
-          onClick={onClose}
-          className="inline-flex min-h-11 items-center justify-center rounded-md border border-[var(--primary)] px-4 py-2 text-sm font-semibold text-[var(--primary)] hover:bg-[var(--subtle)] dark:border-[#707873] dark:text-[var(--text-main)]"
-        >
-          Close
-        </button>
-      </div>
     </ScrollableModal>
   )
 }

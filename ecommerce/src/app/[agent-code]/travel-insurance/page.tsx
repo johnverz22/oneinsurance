@@ -90,7 +90,7 @@ const FAQS: FaqItem[] = [
   {
     id: 'retrieve-existing-proposal',
     q: 'Can I retrieve an existing proposal or policy?',
-    a: 'Yes. Use the “Retrieve proposal” button in the header or form with your proposal reference number (e.g. MIC-TMPHPC2-261019-000001) to resume your saved quotation anytime.',
+    a: 'Yes. Use the “Retrieve proposal” button in the header or form with your proposal reference number (e.g. MIC-TMPHPC2-261019-000001) or cover note number (e.g. IGW-CN-261222-000007) to resume your saved quotation or view your issued cover note anytime.',
   },
 ]
 

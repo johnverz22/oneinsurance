@@ -33,8 +33,8 @@ describe('PremiumSummary', () => {
 
     expect(html).toContain('Traveller 1')
     expect(html).toContain('· Adult')
-    expect(html).toContain('Lead')
-    expect(html.indexOf('· Adult')).toBeLessThan(html.indexOf('Lead'))
+    expect(html).toContain('Principal')
+    expect(html.indexOf('· Adult')).toBeLessThan(html.indexOf('Principal'))
     expect(html).toContain('Traveller 2')
     expect(html).toContain('· Child')
     expect(html).toContain('MIC-TMPHPC5-261217-000003')
@@ -62,8 +62,8 @@ describe('PremiumSummary', () => {
 
     expect(html).toContain('Traveller 1')
     expect(html).toContain('· Adult')
-    expect(html).toContain('Lead')
-    expect(html.indexOf('· Adult')).toBeLessThan(html.indexOf('Lead'))
+    expect(html).toContain('Principal')
+    expect(html.indexOf('· Adult')).toBeLessThan(html.indexOf('Principal'))
     expect(html).toContain('COVID-19')
     expect(html).toContain('Traveller 2')
     expect(html).toContain('· Child')

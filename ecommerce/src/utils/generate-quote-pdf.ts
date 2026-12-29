@@ -466,7 +466,7 @@ export async function createQuotePDF(
 
   if (members.length > 1) {
     // One proposal set per traveller, each starting on a fresh page with that
-    // traveller's own proposal number. The QR/resume link stays on the lead's
+    // traveller's own proposal number. The QR/resume link stays on the principal's
     // number — member numbers cannot be resumed directly.
     quiet = true
     const prepared = members.map((m) => {
@@ -1082,7 +1082,7 @@ function renderQuote(
             const addonText = info?.selectedAddons?.length
               ? ` · Add-ons: ${info.selectedAddons.join(', ')}`
               : ''
-            const leadSuffix = i === 0 ? ' (Lead)' : ''
+            const leadSuffix = i === 0 ? ' (Principal)' : ''
             const memberNo = proposalByTraveller.get(i)
             const nameCell = memberNo
               ? `${t.name}${leadSuffix}${addonText}\nProposal ${memberNo}`
@@ -1151,7 +1151,7 @@ function renderQuote(
           const name =
             travellers[m.travellerIndex]?.name ||
             `Traveller ${displayNo}`
-          const leadTag = m.travellerIndex === 0 ? ' (Lead)' : ''
+          const leadTag = m.travellerIndex === 0 ? ' (Principal)' : ''
           rows.push({
             cells: [`${name}${leadTag} · ${m.proposalNo}`, money(Number(m.premium) || 0)],
           })

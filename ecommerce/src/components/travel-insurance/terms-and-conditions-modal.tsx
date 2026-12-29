@@ -1,6 +1,6 @@
 'use client'
 
-import { ScrollableModal } from '@/components/ui/scrollable-modal'
+import { ScrollableModal, ModalFooter, primaryBtn } from '@/components/ui/scrollable-modal'
 
 const SECTIONS: { title: string; body: React.ReactNode }[] = [
   {
@@ -97,6 +97,13 @@ export function TermsAndConditionsModal({ open, onClose }: TermsAndConditionsMod
       titleId="tc-modal-title"
       descriptionId="tc-modal-desc"
       closeLabel="Close Terms and Conditions"
+      footer={
+        <ModalFooter>
+          <button type="button" onClick={onClose} className={primaryBtn}>
+            Close
+          </button>
+        </ModalFooter>
+      }
     >
       <p className="text-base leading-6 text-[var(--text-sub)] dark:text-[var(--text-sub)]">
         By clicking the agreement checkbox, you acknowledge and agree to the following terms
@@ -118,17 +125,6 @@ export function TermsAndConditionsModal({ open, onClose }: TermsAndConditionsMod
           laws of the Republic of the Philippines. We reserve the right to amend these terms
           at any time, and all revisions shall be communicated through our official channels.
         </p>
-      </div>
-
-      {/* Close CTA at bottom */}
-      <div className="mt-8 flex justify-end">
-        <button
-          type="button"
-          onClick={onClose}
-          className="inline-flex min-h-11 items-center justify-center rounded-md bg-[#006838] px-6 py-2.5 text-sm font-semibold text-white hover:bg-[#00552e] active:bg-[#004525] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#006838]"
-        >
-          Close
-        </button>
       </div>
     </ScrollableModal>
   )
