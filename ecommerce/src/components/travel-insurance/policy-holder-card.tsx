@@ -185,7 +185,47 @@ export function PolicyHolderCard({
           </div>
 
           <div className="mt-6">
-            <SectionHeading>1 &middot; Personal details</SectionHeading>
+            <SectionHeading>1 &middot; ID</SectionHeading>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                {lbl('idType', 'ID type')}
+                <select
+                  {...field('idType')}
+                  value={data.idType}
+                  onChange={(e) => {
+                    set('idType', e.target.value as PhilippineIdTypeEnum)
+                    set('idNumber', '')
+                  }}
+                >
+                  {Object.entries(PH_ID_TYPES).map(([code, label]) => (
+                    <option key={code} value={code}>{label}</option>
+                  ))}
+                </select>
+                {errText('idType')}
+              </div>
+              <div>
+                {lbl('idNumber', 'ID number')}
+                <input
+                  {...field('idNumber')}
+                  type="text"
+                  autoComplete="off"
+                  maxLength={100}
+                  placeholder={data.idType ? getIdFormatDescription(data.idType as PhilippineIdTypeEnum) : ''}
+                  value={data.idNumber}
+                  onChange={(e) => set('idNumber', e.target.value)}
+                />
+                {data.idType && (
+                  <p className="mt-1 text-xs text-[var(--text-muted)]">
+                    {getIdFormatDescription(data.idType as PhilippineIdTypeEnum)}
+                  </p>
+                )}
+                {errText('idNumber')}
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-6">
+            <SectionHeading>2 &middot; Personal details</SectionHeading>
             <div className="grid gap-4 sm:grid-cols-3">
               {textInput('firstName', 'First name', data.firstName, 100)}
               {textInput('middleName', 'Middle name', data.middleName ?? '', 100, true)}
@@ -221,46 +261,6 @@ export function PolicyHolderCard({
                   maxDate={maxDob}
                 />
                 {errText('dateOfBirth')}
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-6">
-            <SectionHeading>2 &middot; ID</SectionHeading>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                {lbl('idType', 'ID type')}
-                <select
-                  {...field('idType')}
-                  value={data.idType}
-                  onChange={(e) => {
-                    set('idType', e.target.value as PhilippineIdTypeEnum)
-                    set('idNumber', '')
-                  }}
-                >
-                  {Object.entries(PH_ID_TYPES).map(([code, label]) => (
-                    <option key={code} value={code}>{label}</option>
-                  ))}
-                </select>
-                {errText('idType')}
-              </div>
-              <div>
-                {lbl('idNumber', 'ID number')}
-                <input
-                  {...field('idNumber')}
-                  type="text"
-                  autoComplete="off"
-                  maxLength={100}
-                  placeholder={data.idType ? getIdFormatDescription(data.idType as PhilippineIdTypeEnum) : ''}
-                  value={data.idNumber}
-                  onChange={(e) => set('idNumber', e.target.value)}
-                />
-                {data.idType && (
-                  <p className="mt-1 text-xs text-[var(--text-muted)]">
-                    {getIdFormatDescription(data.idType as PhilippineIdTypeEnum)}
-                  </p>
-                )}
-                {errText('idNumber')}
               </div>
             </div>
           </div>
